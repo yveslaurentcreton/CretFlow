@@ -58,6 +58,10 @@ internal static class ConnectionCalendarEndpoints
             CreateConnectionCalendarOutcome.Conflict => TypedResults.Problem(
                 title: "Google created the calendar, but the connection changed while CretFlow stored it. Delete the calendar in Google Calendar and try again.",
                 statusCode: StatusCodes.Status409Conflict),
+            CreateConnectionCalendarOutcome.NotStored notStored => TypedResults.Problem(
+                title: "Google created the calendar, but CretFlow could not store it. Find it in Google Calendar before you try again.",
+                statusCode: StatusCodes.Status500InternalServerError,
+                extensions: new Dictionary<string, object?> { ["calendarCreated"] = true, ["calendarId"] = notStored.CalendarId }),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }

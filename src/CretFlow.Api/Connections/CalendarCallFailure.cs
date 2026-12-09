@@ -39,15 +39,17 @@ internal sealed partial class GoogleCalendarCalls(
     public Task<CalendarCall> ListOwnedAsync(Guid connectionId, CancellationToken cancellationToken) =>
         CallAsync(connectionId, "the calendar list", (token, cancellation) => _calendarApi.ListOwnedCalendarsAsync(token, cancellation), cancellationToken);
 
-    // Sent once. When no answer came, Google may have created the calendar all the same; the owner sees it there.
-    public Task<CalendarCall> CreateAsync(Guid connectionId, string name, CancellationToken cancellationToken) =>
-        CallAsync(connectionId, "the calendar insert", (token, cancellation) => _calendarApi.CreateCalendarAsync(token, name, cancellation), cancellationToken);
+    // Sent once. The access token is had on the request's token; the insert itself is sent on sendToken, which the
+    // caller does not tie to the browser. When no answer came, Google may have created the calendar all the same.
+    public Task<CalendarCall> CreateAsync(Guid connectionId, string name, CancellationToken cancellationToken, CancellationToken sendToken) =>
+        CallAsync(connectionId, "the calendar insert", (token, cancellation) => _calendarApi.CreateCalendarAsync(token, name, cancellation), cancellationToken, sendToken);
 
     private async Task<CalendarCall> CallAsync(
         Guid connectionId,
         string operation,
         Func<string, CancellationToken, Task<GoogleCalendarAnswer>> call,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken? sendToken = null)
     {
         var token = await _accessTokenSource.GetAccessTokenAsync(connectionId, cancellationToken);
         if (token is not AccessTokenResult.Issued issued)
@@ -55,7 +57,7 @@ internal sealed partial class GoogleCalendarCalls(
             return new CalendarCall.Failed(TokenFailure(token));
         }
 
-        var answer = await call(issued.AccessToken, cancellationToken);
+        var answer = await call(issued.AccessToken, sendToken ?? cancellationToken);
         return answer is GoogleCalendarAnswer.Calendars or GoogleCalendarAnswer.Calendar
             ? new CalendarCall.Answered(answer)
             : new CalendarCall.Failed(GoogleFailure(connectionId, operation, answer));

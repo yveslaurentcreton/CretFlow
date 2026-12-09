@@ -5,6 +5,7 @@ using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Google;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -145,6 +146,69 @@ public sealed class GoogleCalendarTests : IDisposable
         Assert.Single(_calendar.Requests, request => request.Method == HttpMethod.Post);
         Assert.Contains(application.Logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains(created.Id, StringComparison.Ordinal) && entry.Message.Contains(connectionId.ToString(), StringComparison.Ordinal));
         Assert.DoesNotContain(application.Logs.Entries, entry => entry.Message.Contains("Contoso", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Create_BrowserLeavesWhileGoogleHoldsTheInsertsAnswer_StoresTheCalendarAllTheSame()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedAsync(browser, "created");
+        var inserted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _calendar.AfterInsert = async () =>
+        {
+            _calendar.AfterInsert = null;
+            inserted.SetResult();
+            await release.Task;
+        };
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        // Act
+        var request = browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" }, leaving.Token);
+        await inserted.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        // Cancelling aborts the request at the server before Google's answer is released; the test server finishes
+        // the client's task only once the server is done.
+        await leaving.CancelAsync();
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken));
+        var stored = await WaitForAsync(() => application.Logs.Entries.Any(entry => entry.Message.Contains("made its target", StringComparison.Ordinal) || entry.Level >= LogLevel.Warning && entry.Message.Contains("created-1@", StringComparison.Ordinal)));
+
+        // Assert
+        Assert.True(stored, "The use case did not finish after the browser left.");
+        var created = AssertOneCreatedCalendar("Contoso", calendarId: null);
+        var listed = Assert.Single(await CalendarsAsync(browser, connectionId));
+        Assert.Equal(created.Id, listed.GetProperty("id").GetString());
+        Assert.True(listed.GetProperty("target").GetBoolean());
+        Assert.Single(_calendar.Requests, request => request.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Create_SaveFailsAfterTheInsert_LogsTheCalendarsIdAndAnswersThatGoogleCreatedIt()
+    {
+        // Arrange
+        using var application = Application().WithServices(services =>
+            services.AddScoped<IUnitOfWork>(provider => new InterferedUnitOfWork(provider.GetRequiredService<CretFlowDbContext>(), _interference, _directory)));
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedAsync(browser, "created");
+        _interference.FailNextSave = true;
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" });
+
+        // Assert
+        var created = AssertOneCreatedCalendar("Contoso", calendarId: null);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Contains("Google created the calendar", problem.GetProperty("title").GetString(), StringComparison.Ordinal);
+        Assert.True(problem.GetProperty("calendarCreated").GetBoolean());
+        Assert.Equal(created.Id, problem.GetProperty("calendarId").GetString());
+        var entry = Assert.Single(application.Logs.Entries, entry => entry.Level >= LogLevel.Warning && entry.Message.Contains(created.Id, StringComparison.Ordinal));
+        Assert.Contains(connectionId.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(DbUpdateException), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(application.Logs.Entries, entry => entry.Message.Contains("synthetic database failure", StringComparison.OrdinalIgnoreCase) || entry.Message.Contains("Contoso", StringComparison.Ordinal));
+        Assert.Empty(await CalendarsAsync(browser, connectionId));
     }
 
     [Fact]
@@ -466,9 +530,28 @@ public sealed class GoogleCalendarTests : IDisposable
         return answers;
     }
 
+    private static async Task<bool> WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                return false;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        return true;
+    }
+
     private sealed class Interference
     {
         public int Remaining { get; set; }
+
+        // The next save fails as a database error would, before anything is written.
+        public bool FailNextSave { get; set; }
     }
 
     // Before each of the next saves, another writer saves every connection, as a refresh or a re-authorization would.
@@ -480,6 +563,12 @@ public sealed class GoogleCalendarTests : IDisposable
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
+            if (_interference.FailNextSave)
+            {
+                _interference.FailNextSave = false;
+                throw new DbUpdateException("A synthetic database failure.");
+            }
+
             if (_interference.Remaining > 0)
             {
                 _interference.Remaining--;
