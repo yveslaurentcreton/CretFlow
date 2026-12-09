@@ -175,6 +175,7 @@ describe('App', () => {
     // Arrange
     const fetch = server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
     const page = await renderAt('/');
+    await type(page, '#setup-code', 'K7QF-2MXP-9RTD-4HWN');
     await type(page, '#setup-name', 'Alex Example');
     await type(page, '#setup-user', 'alex@example.com');
     await type(page, '#setup-password', 'elevenchars');
@@ -202,6 +203,7 @@ describe('App', () => {
       },
     });
     const page = await renderAt('/');
+    await type(page, '#setup-code', 'K7QF-2MXP-9RTD-4HWN');
     await type(page, '#setup-name', 'Alex Example');
     await type(page, '#setup-user', 'alex@example.com');
     await type(page, '#setup-password', 'example-password-1');
@@ -212,13 +214,86 @@ describe('App', () => {
 
     // Assert
     expect(headersOf(fetch, 'POST /api/setup')?.['X-XSRF-TOKEN']).toBe('example-token');
+    const call = fetch.mock.calls.find(([input, init]) => String(input) === '/api/setup' && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      setupCode: 'K7QF-2MXP-9RTD-4HWN',
+      displayName: 'Alex Example',
+      userName: 'alex@example.com',
+      password: 'example-password-1',
+    });
     expect(page.querySelector('h1')?.textContent).toBe('Overview');
+  });
+
+  it('render_NoSessionAndNoOwner_AsksForTheSetupCodeFirstAndSaysWhereToFindIt', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const fields = [...page.querySelectorAll('form input')].map((input) => input.id);
+    expect(fields[0]).toBe('setup-code');
+    expect(page.querySelector('label[for="setup-code"]')?.textContent).toBe('Setup code');
+    expect(page.querySelector('#setup-code-hint')?.textContent).toBe(
+      'CretFlow writes a new setup code to its container log at every start until the owner exists. Find it with docker logs cretflow.',
+    );
+    expect(page.querySelector('#setup-code-hint code')?.textContent).toBe('docker logs cretflow');
+    expect(page.querySelector('#setup-code')?.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('submitSetup_WrongSetupCode_ShowsTheMessageAtTheCodeField', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 401 },
+      'GET /api/setup': { status: 204 },
+      'POST /api/setup': { status: 400, body: { errors: { setupCode: ['The setup code is not correct.'] } } },
+    });
+    const page = await renderAt('/');
+    await type(page, '#setup-code', 'K7QF-2MXP-9RTD-4HVN');
+    await type(page, '#setup-name', 'Alex Example');
+    await type(page, '#setup-user', 'alex@example.com');
+    await type(page, '#setup-password', 'example-password-1');
+    await type(page, '#setup-repeat', 'example-password-1');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    const code = page.querySelector('#setup-code');
+    expect(code?.getAttribute('aria-invalid')).toBe('true');
+    expect(code?.getAttribute('aria-describedby')).toBe('setup-code-error setup-code-hint');
+    expect(page.querySelector('#setup-code-error')?.textContent).toBe(
+      'This setup code is not valid. Copy it again from the container log; a restart creates a new code.',
+    );
+    expect(page.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(document.activeElement).toBe(code);
+    expect(page.querySelector('h1')?.textContent).toBe('Create the owner account');
+  });
+
+  it('submitSetup_TooManyRequests_AsksToWait', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 }, 'POST /api/setup': { status: 429 } });
+    const page = await renderAt('/');
+    await type(page, '#setup-code', 'K7QF-2MXP-9RTD-4HWN');
+    await type(page, '#setup-name', 'Alex Example');
+    await type(page, '#setup-user', 'alex@example.com');
+    await type(page, '#setup-password', 'example-password-1');
+    await type(page, '#setup-repeat', 'example-password-1');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('Too many attempts. Wait a minute, then try again.');
+    expect(page.querySelector('#setup-code')?.getAttribute('aria-invalid')).toBeNull();
   });
 
   it('submitSetup_PasswordsDiffer_SaysSoAndCreatesNothing', async () => {
     // Arrange
     const fetch = server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
     const page = await renderAt('/');
+    await type(page, '#setup-code', 'K7QF-2MXP-9RTD-4HWN');
     await type(page, '#setup-name', 'Alex Example');
     await type(page, '#setup-user', 'alex@example.com');
     await type(page, '#setup-password', 'example-password-1');

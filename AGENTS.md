@@ -171,8 +171,24 @@ cookie session, anti-forgery, the sign-in rate limit and the lockout.
   files it loads.
 - Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` needs a valid
   anti-forgery token, or it is answered 400 before the endpoint runs.
+- While no owner exists, every start creates a new setup code in memory
+  (`SetupCode`) and writes it to standard output in a log line of its own,
+  category `CretFlow.SetupCode`, which the OpenTelemetry log pipeline
+  excludes. `POST /api/setup` requires it; nothing else logs it. Tests read it
+  from the captured log (`CretFlowApplication.AnnouncedSetupCode`), the
+  end-to-end test from the container log.
+- One owner, one step at a time: sign-in, password change and sign-out run
+  through `OwnerAccountGate`, so failures that arrive together are all
+  counted. Every sign-in checks the password against the owner's hash,
+  whatever user name it gives, and counts a failure against the owner.
+  Sign-out renews the security stamp, which ends every session.
+- Sign-in, password change and setup share the sign-in rate limit of 5
+  requests a minute per address; a wrong current password counts towards the
+  lockout like a failed sign-in.
 - The lockout and the sign-in rate limit read the application's
-  `TimeProvider`; tests move a `FakeTimeProvider` instead of waiting.
+  `TimeProvider`; tests move a `FakeTimeProvider` instead of waiting. Tests
+  that must prove equal or serialized work count it (`PasswordHasherProbe`);
+  no test measures time.
 - `Browser` in the API tests is a cookie-keeping client that sends the
   anti-forgery token as the frontend does; `Browser.WithOwnerAsync` creates
   the owner and signs in.

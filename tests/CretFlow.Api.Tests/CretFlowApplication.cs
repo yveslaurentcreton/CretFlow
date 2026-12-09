@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,8 +9,10 @@ using Microsoft.Extensions.Logging;
 namespace CretFlow.Api.Tests;
 
 // The API in memory on the data and keys directories of one test.
-internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
+internal sealed partial class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
 {
+    public const string SetupCodeLogCategory = "CretFlow.SetupCode";
+
     private readonly TestDirectory _directory = directory;
     public const string PublicUrl = "https://cretflow.contoso.example/";
 
@@ -46,6 +49,14 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
 
     public void Start() => _ = Services;
 
+    // The setup code as the owner reads it: from the log line of this start that announces it.
+    public string AnnouncedSetupCode()
+    {
+        Start();
+        var announcement = Assert.Single(Logs.Entries, entry => entry.Category == SetupCodeLogCategory);
+        return SetupCodePattern().Match(announcement.Message).Value;
+    }
+
     // The host logs why it did not start before the entry point ends and disposes it.
     public Exception StartFailure()
     {
@@ -76,4 +87,7 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
             }
         });
     }
+
+    [GeneratedRegex("[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}")]
+    private static partial Regex SetupCodePattern();
 }

@@ -273,10 +273,12 @@ public sealed class SignInTests : IDisposable
     private CretFlowApplication Application() =>
         new CretFlowApplication(_directory).WithTimeProvider(_clock).WithoutHostedService<DailyBackupService>();
 
-    private static async Task SetUpOwnerAndSignOutAsync(CretFlowApplication application)
+    // The setup shares the sign-in rate limit, so the clock moves on to a fresh window after it.
+    private async Task SetUpOwnerAndSignOutAsync(CretFlowApplication application)
     {
         using var owner = await Browser.WithOwnerAsync(application);
         Assert.Equal(HttpStatusCode.NoContent, await owner.StatusAsync(HttpMethod.Delete, "/api/session"));
+        _clock.Advance(SignInRateLimitWindow);
     }
 
     // Five attempts fit in one rate-limit window, so the clock moves on to the next window after five.

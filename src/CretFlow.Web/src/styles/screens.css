@@ -33,6 +33,9 @@
 .reqs { list-style: none; margin: var(--cf-space-2) 0 0; padding: 0; font-size: var(--cf-text-xs); color: var(--cf-text-muted); display: grid; gap: 2px; }
 .reqs li { display: flex; gap: 6px; align-items: center; }
 .reqs li.ok { color: var(--cf-ok); }
+.setup-code { padding-bottom: var(--cf-space-5); margin-bottom: var(--cf-space-5); border-bottom: 1px solid var(--cf-line); }
+.setup-code .input { letter-spacing: .08em; }
+.setup-code .hint code { padding: 1px 5px; border-radius: var(--cf-radius-sm); background: var(--cf-surface-sunken); color: var(--cf-text-2); white-space: nowrap; }
 .form-done { margin-top: var(--cf-space-4); display: flex; gap: var(--cf-space-2); align-items: center; font-size: var(--cf-text-sm); color: var(--cf-ok); }
 
 .account, .settings { max-width: 760px; }

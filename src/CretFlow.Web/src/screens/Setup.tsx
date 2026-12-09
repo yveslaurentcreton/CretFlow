@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { createOwner, type CreateOwnerOutcome } from '../api/setup';
 import { Icon, Logo } from '../app/Icon';
 import { t } from '../messages/messages';
@@ -9,11 +9,14 @@ export function Setup({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const [wrongCode, setWrongCode] = useState(false);
+  const codeInput = useRef<HTMLInputElement>(null);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setError(undefined);
+    setWrongCode(false);
     if (!meetsPasswordRule(password)) {
       setError(t('password.tooShort', { length: passwordMinimumLength }));
       return;
@@ -26,6 +29,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
 
     setSubmitting(true);
     const outcome = await createOwner({
+      setupCode: String(form.get('setupCode')),
       displayName: String(form.get('displayName')),
       userName: String(form.get('userName')),
       password,
@@ -36,8 +40,16 @@ export function Setup({ onDone }: { onDone: () => void }) {
       return;
     }
 
+    if (outcome.kind === 'wrong-code') {
+      setWrongCode(true);
+      codeInput.current?.focus();
+      return;
+    }
+
     setError(errorFor(outcome));
   };
+
+  const [hintBefore, hintAfter] = t('setup.code.hint').split('{command}');
 
   return (
     <div className="auth">
@@ -50,6 +62,34 @@ export function Setup({ onDone }: { onDone: () => void }) {
         <h1>{t('setup.title')}</h1>
         <p>{t('setup.intro')}</p>
         <form onSubmit={(event) => void submit(event)}>
+          <div className="field setup-code">
+            <label htmlFor="setup-code">{t('setup.code')}</label>
+            <input
+              ref={codeInput}
+              className={wrongCode ? 'input mono invalid' : 'input mono'}
+              id="setup-code"
+              name="setupCode"
+              placeholder={t('setup.code.placeholder')}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              aria-invalid={wrongCode ? true : undefined}
+              aria-describedby={wrongCode ? 'setup-code-error setup-code-hint' : 'setup-code-hint'}
+              onChange={() => setWrongCode(false)}
+              required
+            />
+            {wrongCode ? (
+              <div className="field-error" id="setup-code-error" role="alert">
+                <Icon name="alert" size="xs" />
+                <span>{t('setup.code.wrong')}</span>
+              </div>
+            ) : null}
+            <p className="hint" id="setup-code-hint">
+              {hintBefore}
+              <code>{t('setup.code.command')}</code>
+              {hintAfter}
+            </p>
+          </div>
           <div className="field">
             <label htmlFor="setup-name">{t('setup.displayName')}</label>
             <input className="input" id="setup-name" name="displayName" autoComplete="name" maxLength={100} required />
@@ -94,9 +134,13 @@ export function Setup({ onDone }: { onDone: () => void }) {
   );
 }
 
-function errorFor(outcome: Extract<CreateOwnerOutcome, { kind: 'invalid' | 'failed' }>): string {
+function errorFor(outcome: Extract<CreateOwnerOutcome, { kind: 'invalid' | 'rate-limited' | 'failed' }>): string {
   if (outcome.kind === 'failed') {
     return t('setup.failed');
+  }
+
+  if (outcome.kind === 'rate-limited') {
+    return t('setup.rateLimited');
   }
 
   if (outcome.fields.includes('password')) {

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -113,6 +114,9 @@ internal static partial class HostSetup
                 .AddHttpClientInstrumentation())
             .WithLogging()
             .UseOtlpExporter();
+
+        // The setup code is for the console of this machine only; it never leaves with the exported logs.
+        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>(SetupCodeAnnouncement.LogCategory, LogLevel.None);
     }
 
     private static void TrustOnly(ForwardedHeadersOptions forwarded, IReadOnlyList<string> trustedProxies)
