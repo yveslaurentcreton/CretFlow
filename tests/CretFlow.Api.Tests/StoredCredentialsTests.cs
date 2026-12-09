@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using CretFlow.Api.Connections;
+using CretFlow.Api.Data;
 using CretFlow.Connectors.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
 
@@ -128,6 +131,47 @@ public sealed class StoredCredentialsTests : IDisposable
         Assert.Equal(ContosoRefreshToken, ConnectionSeed.Unprotect(application, CredentialKind.RefreshToken, stored["Contoso"].RefreshToken!));
     }
 
+    // The second instance's clock is fake and starts before the first instance's lease ends, so the second cannot take
+    // the lease while the first runs. Its check and its lease renewal tick on the same schedule in either order, so
+    // the check may see the taken lease one tick later.
+    [Fact]
+    public async Task SecondInstance_EmptyKeyRingWhileTheFirstHoldsTheLease_ChangesNoConnectionUntilItTakesTheLease()
+    {
+        // Arrange
+        await SeedThreeConnectionsAsync();
+        var before = StoredValues();
+        var emptyKeys = Path.Combine(_directory.Root, "keys-empty");
+        Directory.CreateDirectory(emptyKeys);
+        using var first = new CretFlowApplication(_directory).WithSyntheticProfiles();
+        first.Start();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.Zero));
+        using var second = new CretFlowApplication(_directory).WithSyntheticProfiles().WithSetting("CRETFLOW_KEYS_DIR", emptyKeys).WithTimeProvider(time);
+        using var browser = new Browser(second);
+        Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
+        var whileTheFirstRuns = await ListAsync(browser);
+        var storedWhileTheFirstRuns = StoredValues();
+
+        // Act
+        first.Dispose();
+        var lease = second.Services.GetRequiredService<InstanceLeaseHolder>();
+        time.Advance(InstanceLeaseHolder.RenewalInterval);
+        await Eventually.WaitUntilAsync("the second instance to take the lease", () => lease.IsHeld);
+        time.Advance(InstanceLeaseHolder.RenewalInterval);
+        await Eventually.WaitUntilAsync("the second instance to set the connections aside", async _ =>
+            (await ListAsync(browser))["Fabrikam"] == ("reauthorizationRequired", "keysMissing"));
+        var afterTheLease = await ListAsync(browser);
+
+        // Assert
+        Assert.Equal(("connected", null), whileTheFirstRuns["Contoso"]);
+        Assert.Equal(("connected", null), whileTheFirstRuns["Fabrikam"]);
+        Assert.Equal(("reauthorizationRequired", "grantRejected"), whileTheFirstRuns["Northwind Traders"]);
+        Assert.Equal(before, storedWhileTheFirstRuns);
+        Assert.Equal(("reauthorizationRequired", "keysMissing"), afterTheLease["Contoso"]);
+        Assert.Equal(("reauthorizationRequired", "keysMissing"), afterTheLease["Fabrikam"]);
+        Assert.Equal(("reauthorizationRequired", "grantRejected"), afterTheLease["Northwind Traders"]);
+        Assert.Equal(before, StoredValues());
+    }
+
     private async Task SeedThreeConnectionsAsync()
     {
         using var application = new CretFlowApplication(_directory).WithSyntheticProfiles();
@@ -153,6 +197,11 @@ public sealed class StoredCredentialsTests : IDisposable
     {
         using var browser = new Browser(application);
         Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
+        return await ListAsync(browser);
+    }
+
+    private static async Task<Dictionary<string, (string? State, string? Reason)>> ListAsync(Browser browser)
+    {
         using var response = await browser.SendAsync(HttpMethod.Get, "/api/connections");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
