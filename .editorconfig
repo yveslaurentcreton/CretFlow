@@ -1,0 +1,40 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{cs,csx}]
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+# The C# code style of the dotnet profile in CretAI: these rules fail the build.
+csharp_prefer_braces = true:warning
+csharp_style_var_for_built_in_types = true:warning
+csharp_style_var_when_type_is_apparent = true:warning
+csharp_style_var_elsewhere = true:warning
+csharp_style_expression_bodied_methods = when_on_single_line:warning
+csharp_style_expression_bodied_properties = when_on_single_line:warning
+dotnet_naming_rule.private_fields_are_camel_case_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_are_camel_case_underscore.style = camel_case_underscore
+dotnet_naming_rule.private_fields_are_camel_case_underscore.severity = suggestion
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.camel_case_underscore.capitalization = camel_case
+dotnet_naming_style.camel_case_underscore.required_prefix = _
+
+[*Tests.cs]
+# Test names read as sentences.
+dotnet_diagnostic.CA1707.severity = none
+
+[*.{csproj,props,targets,slnx,xml}]
+indent_size = 2

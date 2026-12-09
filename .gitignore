@@ -1,0 +1,42 @@
+# Local machine state and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vs/
+.idea/
+.vscode/
+!.vscode/extensions.json
+*.user
+*.suo
+
+# Local environment and credentials: never committed
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+*.pem
+*.pfx
+*.p12
+
+# Local data: databases, logs and the state of a running instance
+/data/
+/.data/
+/.local/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+
+# .NET
+bin/
+obj/
+artifacts/
+TestResults/
+*.binlog
+
+# Node.js and the frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
