@@ -3,12 +3,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Access;
 
-internal sealed partial class SetUpOwner(OwnerUserManager userManager, SignInManager<OwnerUser> signInManager, ILogger<SetUpOwner> logger)
+internal sealed partial class SetUpOwner(
+    OwnerUserManager userManager,
+    SignInManager<OwnerUser> signInManager,
+    SetupCode setupCode,
+    ILogger<SetUpOwner> logger)
 {
     private const string DuplicateUserNameCode = nameof(IdentityErrorDescriber.DuplicateUserName);
 
     private readonly OwnerUserManager _userManager = userManager;
     private readonly SignInManager<OwnerUser> _signInManager = signInManager;
+    private readonly SetupCode _setupCode = setupCode;
     private readonly ILogger<SetUpOwner> _logger = logger;
 
     public async Task<SetUpOwnerOutcome> ExecuteAsync(SetUpOwnerRequest request, CancellationToken cancellationToken)
@@ -46,6 +51,7 @@ internal sealed partial class SetUpOwner(OwnerUserManager userManager, SignInMan
             return new SetUpOwnerOutcome.Rejected(IdentityErrors.ByField(created));
         }
 
+        _setupCode.Retire();
         await _signInManager.SignInAsync(owner, isPersistent: true);
         LogOwnerCreated(_logger);
         return new SetUpOwnerOutcome.Created();
@@ -55,7 +61,7 @@ internal sealed partial class SetUpOwner(OwnerUserManager userManager, SignInMan
     private static partial void LogOwnerCreated(ILogger logger);
 }
 
-internal sealed record SetUpOwnerRequest(string DisplayName, string UserName, string Password);
+internal sealed record SetUpOwnerRequest(string DisplayName, string UserName, string Password, string? SetupCode);
 
 internal abstract record SetUpOwnerOutcome
 {

@@ -16,7 +16,7 @@ followed by the name of the variable and the form it expects.
 | `CRETFLOW_DATA_DIR` | no | `/data` | The directory of the database and its backups. |
 | `CRETFLOW_KEYS_DIR` | no | `/keys` | The directory of the key ring that protects the sign-in cookies and, later, the stored credentials. |
 | `CRETFLOW_MIGRATE_ON_START` | no | `true` | `true` upgrades the database schema at start, after a backup. `false` refuses to start while the schema is out of date; run `migrate` instead. See [Upgrade](upgrade.md). |
-| `CRETFLOW_TRUSTED_PROXIES` | no | none | The IP addresses or networks of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers CretFlow trusts, separated by commas, for example `192.0.2.1`. Without it, CretFlow trusts no forwarded headers. |
+| `CRETFLOW_TRUSTED_PROXIES` | behind a reverse proxy or a tunnel | none | The IP addresses or networks of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers CretFlow trusts, separated by commas, for example `192.0.2.1`; a network is written with its prefix length, such as `/24`. Without it, CretFlow trusts no forwarded headers: behind a proxy every client then has the proxy's address, and the sign-in limits count them all together, so one client can keep the owner from signing in. **Required** when a reverse proxy or a tunnel forwards the requests. CretFlow logs a warning once per start when forwarded headers arrive from an address that is not listed. |
 | `CRETFLOW_DEMO` | no | `false` | Reserved for the demo connector, which is not available yet. Accepts `true` or `false`. |
 | `ASPNETCORE_HTTP_PORTS` | no | `8080` | The port CretFlow listens on inside the container. The health check asks the first port listed. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | none | When set, CretFlow exports logs, traces and metrics with OpenTelemetry over OTLP to this address, for example `http://otel-collector.example.com:4317`. Without it, nothing leaves the machine. The other standard `OTEL_` variables, such as `OTEL_EXPORTER_OTLP_PROTOCOL`, apply as well. |
@@ -39,4 +39,12 @@ as in the compose example, are created with that owner by the image. Keep
 
 CretFlow writes its logs as JSON lines to standard output, with UTC
 timestamps. They carry ids, counts, codes and durations, never a password,
-token or calendar content. Read them with `docker compose logs cretflow`.
+token or calendar content. Read them with `docker logs cretflow` or
+`docker compose logs cretflow`.
+
+The one secret in the log is the setup code of the first start: while no
+owner exists, every start writes a new one, so that the person who runs the
+container can create the owner account; see
+[Installation](installation.md#the-setup-code). It is written to standard
+output only: when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the exported logs
+leave that line out.

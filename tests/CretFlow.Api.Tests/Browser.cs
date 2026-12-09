@@ -12,10 +12,12 @@ internal sealed class Browser : IDisposable
     public const string OwnerUserName = "alex@example.com";
     public const string OwnerPassword = "example-password-1";
 
+    private readonly CretFlowApplication _application;
     private readonly Uri _baseAddress;
 
     public Browser(CretFlowApplication application, Uri? baseAddress = null)
     {
+        _application = application;
         _baseAddress = baseAddress ?? new Uri("https://localhost/");
         Client = application.CreateDefaultClient(_baseAddress, new AntiforgeryHeader(this), new CookieContainerHandler(Cookies));
     }
@@ -38,10 +40,11 @@ internal sealed class Browser : IDisposable
 
     public string? Cookie(string name) => Cookies.GetCookies(_baseAddress)[name]?.Value;
 
+    // As the owner does: with the setup code that the log of this start announced.
     public async Task<HttpStatusCode> SetUpOwnerAsync(string userName = OwnerUserName, string password = OwnerPassword)
     {
         await StatusAsync(HttpMethod.Get, "/api/setup");
-        var status = await StatusAsync(HttpMethod.Post, "/api/setup", new { displayName = OwnerDisplayName, userName, password });
+        var status = await StatusAsync(HttpMethod.Post, "/api/setup", new { setupCode = _application.AnnouncedSetupCode(), displayName = OwnerDisplayName, userName, password });
         await StatusAsync(HttpMethod.Get, "/api/session");
         return status;
     }

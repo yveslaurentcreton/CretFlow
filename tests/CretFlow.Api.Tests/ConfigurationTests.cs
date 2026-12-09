@@ -87,7 +87,7 @@ public sealed class ConfigurationTests : IDisposable
         // Assert
         Assert.Equal(1, exitCode);
         var stopped = Assert.Single(logs.Entries, entry => entry.Level == LogLevel.Critical);
-        Assert.StartsWith("CretFlow did not start: ", stopped.Message, StringComparison.Ordinal);
+        Assert.StartsWith(CretFlowApplication.StartStoppedPrefix, stopped.Message, StringComparison.Ordinal);
         Assert.Contains($"{variable} must be true or false; 'maybe' is not.", stopped.Message, StringComparison.Ordinal);
     }
 

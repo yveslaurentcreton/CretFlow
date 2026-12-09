@@ -3,6 +3,7 @@ import { invalidFields, sendJson } from './http';
 export type SetupStatus = 'open' | 'done';
 
 export type NewOwner = {
+  setupCode: string;
   displayName: string;
   userName: string;
   password: string;
@@ -10,7 +11,9 @@ export type NewOwner = {
 
 export type CreateOwnerOutcome =
   | { kind: 'created' }
+  | { kind: 'wrong-code' }
   | { kind: 'invalid'; fields: string[] }
+  | { kind: 'rate-limited' }
   | { kind: 'closed' }
   | { kind: 'failed' };
 
@@ -39,7 +42,16 @@ export async function createOwner(owner: NewOwner): Promise<CreateOwnerOutcome> 
       return { kind: 'closed' };
     }
 
+    if (response.status === 429) {
+      return { kind: 'rate-limited' };
+    }
+
+    // A missing or wrong setup code is refused before anything else of the request is looked at.
     const fields = response.status === 400 ? await invalidFields(response) : [];
+    if (fields.includes('setupCode')) {
+      return { kind: 'wrong-code' };
+    }
+
     return fields.length === 0 ? { kind: 'failed' } : { kind: 'invalid', fields };
   } catch {
     return { kind: 'failed' };

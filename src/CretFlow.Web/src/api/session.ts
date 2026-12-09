@@ -17,6 +17,8 @@ export type SignInOutcome =
 export type ChangePasswordOutcome =
   | { kind: 'changed' }
   | { kind: 'wrong-current-password' }
+  | { kind: 'locked'; until: Date }
+  | { kind: 'rate-limited' }
   | { kind: 'invalid'; fields: string[] }
   | { kind: 'signed-out' }
   | { kind: 'failed' };
@@ -74,8 +76,13 @@ export async function changePassword(currentPassword: string, newPassword: strin
       return { kind: 'changed' };
     }
 
-    if (response.status === 401) {
-      return { kind: 'signed-out' };
+    switch (response.status) {
+      case 401:
+        return { kind: 'signed-out' };
+      case 423:
+        return { kind: 'locked', until: await lockedUntil(response) };
+      case 429:
+        return { kind: 'rate-limited' };
     }
 
     if (response.status !== 400) {

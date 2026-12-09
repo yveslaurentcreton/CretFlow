@@ -12,7 +12,7 @@ internal static class SessionEndpoints
         endpoints.MapGet("/api/session", GetSession).AllowAnonymous();
         endpoints.MapPost("/api/session", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimit.PolicyName);
         endpoints.MapDelete("/api/session", SignOutAsync);
-        endpoints.MapPut("/api/session/password", ChangePasswordAsync);
+        endpoints.MapPut("/api/session/password", ChangePasswordAsync).RequireRateLimiting(SignInRateLimit.PolicyName);
         return endpoints;
     }
 
@@ -47,21 +47,18 @@ internal static class SessionEndpoints
         {
             SignInOutcome.SignedIn => TypedResults.NoContent(),
             SignInOutcome.Rejected => TypedResults.Unauthorized(),
-            SignInOutcome.LockedOut lockedOut => TypedResults.Problem(
-                title: "The account is locked after too many failed sign-ins.",
-                statusCode: StatusCodes.Status423Locked,
-                extensions: new Dictionary<string, object?> { ["lockedUntil"] = lockedOut.Until }),
+            SignInOutcome.LockedOut lockedOut => Locked(lockedOut.Until),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
 
-    private static async Task<NoContent> SignOutAsync(SignOut signOut, CancellationToken cancellationToken)
+    private static async Task<NoContent> SignOutAsync(ClaimsPrincipal user, SignOut signOut, CancellationToken cancellationToken)
     {
-        await signOut.ExecuteAsync(cancellationToken);
+        await signOut.ExecuteAsync(user, cancellationToken);
         return TypedResults.NoContent();
     }
 
-    private static async Task<Results<NoContent, ValidationProblem, UnauthorizedHttpResult>> ChangePasswordAsync(
+    private static async Task<Results<NoContent, ValidationProblem, UnauthorizedHttpResult, ProblemHttpResult>> ChangePasswordAsync(
         ChangePasswordRequest request,
         ClaimsPrincipal user,
         IValidator<ChangePasswordRequest> validator,
@@ -85,9 +82,16 @@ internal static class SessionEndpoints
             ChangePasswordOutcome.Changed => TypedResults.NoContent(),
             ChangePasswordOutcome.WrongCurrentPassword => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]> { ["currentPassword"] = ["The current password is not correct."] }),
+            ChangePasswordOutcome.LockedOut lockedOut => Locked(lockedOut.Until),
             ChangePasswordOutcome.Rejected rejected => TypedResults.ValidationProblem(rejected.Errors),
             ChangePasswordOutcome.OwnerGone => TypedResults.Unauthorized(),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
+
+    // The same answer for every attempt during the lockout, whatever it gave.
+    private static ProblemHttpResult Locked(DateTimeOffset until) => TypedResults.Problem(
+        title: "The account is locked after too many failed sign-ins.",
+        statusCode: StatusCodes.Status423Locked,
+        extensions: new Dictionary<string, object?> { ["lockedUntil"] = until });
 }

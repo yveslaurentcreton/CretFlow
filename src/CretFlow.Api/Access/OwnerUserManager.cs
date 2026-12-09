@@ -22,6 +22,21 @@ internal sealed class OwnerUserManager(
 
     public Task<OwnerUser?> FindOwnerAsync() => FindByIdAsync(OwnerUser.TheOwnerId);
 
+    // The user name compared as Identity stores it, so a sign-in accepts what the owner typed at setup.
+    public bool IsOwnerUserName(OwnerUser owner, string userName) =>
+        string.Equals(NormalizeName(userName.Trim()), owner.NormalizedUserName, StringComparison.Ordinal);
+
+    // The end of the lockout while the account is locked; null otherwise.
+    public async Task<DateTimeOffset?> LockedUntilAsync(OwnerUser owner) =>
+        await IsLockedOutAsync(owner) ? await GetLockoutEndDateAsync(owner) ?? DateTimeOffset.MaxValue : null;
+
+    // The hashing work of a password check, for a sign-in before any owner exists.
+    public void HashWithoutOwner(string password)
+    {
+        ThrowIfDisposed();
+        _ = PasswordHasher.HashPassword(new OwnerUser(), password);
+    }
+
     public override async Task<bool> IsLockedOutAsync(OwnerUser user)
     {
         ThrowIfDisposed();

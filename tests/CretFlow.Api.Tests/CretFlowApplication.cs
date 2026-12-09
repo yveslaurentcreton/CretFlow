@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,8 +9,11 @@ using Microsoft.Extensions.Logging;
 namespace CretFlow.Api.Tests;
 
 // The API in memory on the data and keys directories of one test.
-internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
+internal sealed partial class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
 {
+    public const string SetupCodeLogCategory = "CretFlow.SetupCode";
+    public const string StartStoppedPrefix = "CretFlow did not start: ";
+
     private readonly TestDirectory _directory = directory;
     public const string PublicUrl = "https://cretflow.contoso.example/";
 
@@ -46,12 +50,24 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
 
     public void Start() => _ = Services;
 
-    // The host logs why it did not start before the entry point ends and disposes it.
+    // The setup code as the owner reads it: from the log line of this start that announces it.
+    public string AnnouncedSetupCode()
+    {
+        Start();
+        var announcement = Assert.Single(Logs.Entries, entry => entry.Category == SetupCodeLogCategory);
+        return SetupCodePattern().Match(announcement.Message).Value;
+    }
+
+    // The host logs why it did not start before the entry point ends and disposes it. Only a logged reason counts:
+    // an exception that ends the entry point unlogged leaves the owner a stack trace instead of the message, and
+    // whether it reaches the test at all depends on which thread is first.
     public Exception StartFailure()
     {
-        var thrown = Record.Exception(Start);
-        Assert.NotNull(thrown);
-        return Logs.Entries.LastOrDefault(entry => entry.Exception is not null && entry.Level >= LogLevel.Error)?.Exception ?? thrown;
+        Assert.NotNull(Record.Exception(Start));
+        var reason = Logs.Entries.LastOrDefault(entry => entry.Exception is not null && entry.Level >= LogLevel.Error)?.Exception;
+        Assert.NotNull(reason);
+        Assert.Contains(Logs.Entries, entry => entry.Level == LogLevel.Critical && entry.Message.StartsWith(StartStoppedPrefix, StringComparison.Ordinal));
+        return reason;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -76,4 +92,7 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
             }
         });
     }
+
+    [GeneratedRegex("[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}")]
+    private static partial Regex SetupCodePattern();
 }

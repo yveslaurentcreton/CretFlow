@@ -41,6 +41,12 @@ export function Account({ owner, onSessionEnded }: { owner: Owner; onSessionEnde
       case 'wrong-current-password':
         setResult({ kind: 'error', message: t('account.password.wrongCurrent') });
         return;
+      case 'locked':
+        setResult({ kind: 'error', message: t('account.password.locked', { time: outcome.until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) });
+        return;
+      case 'rate-limited':
+        setResult({ kind: 'error', message: t('account.password.rateLimited') });
+        return;
       case 'invalid':
         setResult({ kind: 'error', message: t('password.tooShort', { length: passwordMinimumLength }) });
         return;

@@ -49,6 +49,11 @@ button { cursor: pointer; }
 .input, .select, textarea.input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--cf-line-strong); border-radius: var(--cf-radius-md); background: var(--cf-surface); color: var(--cf-text); font-size: var(--cf-text-md); transition: border-color var(--cf-dur-fast); }
 .input:hover, .select:hover { border-color: var(--cf-text-faint); }
 .input:focus-visible, .select:focus-visible, textarea.input:focus-visible { border-color: var(--cf-accent); box-shadow: 0 0 0 3px var(--cf-accent-soft); }
+.input.mono { font-family: var(--cf-font-mono); font-size: var(--cf-text-sm); }
+.input.invalid, .input.invalid:hover { border-color: var(--cf-danger); }
+.input.invalid:focus-visible { border-color: var(--cf-danger); box-shadow: 0 0 0 3px var(--cf-danger-soft); }
+.field-error { display: flex; gap: 6px; align-items: flex-start; font-size: var(--cf-text-xs); line-height: 1.5; color: var(--cf-danger); }
+.field-error .ic { flex: none; margin-top: 2px; }
 .check { display: flex; gap: var(--cf-space-2); align-items: flex-start; font-size: var(--cf-text-md); cursor: pointer; }
 .check input { accent-color: var(--cf-accent); width: 16px; height: 16px; margin: 3px 0 0; }
 

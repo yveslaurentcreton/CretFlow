@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -40,6 +41,7 @@ internal static partial class HostSetup
         builder.AddTelemetry();
         builder.Services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<CretFlowOptions>>((forwarded, options) => TrustOnly(forwarded, options.Value.TrustedProxyEntries()));
+        builder.Services.AddSingleton<UntrustedProxyWarning>();
         builder.Services.AddHealthChecks();
 
         builder.Services.AddData();
@@ -50,6 +52,13 @@ internal static partial class HostSetup
 
     public static WebApplication MapCretFlow(this WebApplication app)
     {
+        // Resolved per request: resolving it here would read the options before the start has validated them,
+        // and an invalid setting would then end the start without its message.
+        app.Use((context, next) =>
+        {
+            context.RequestServices.GetRequiredService<UntrustedProxyWarning>().Inspect(context);
+            return next(context);
+        });
         app.UseForwardedHeaders();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -113,6 +122,9 @@ internal static partial class HostSetup
                 .AddHttpClientInstrumentation())
             .WithLogging()
             .UseOtlpExporter();
+
+        // The setup code is for the console of this machine only; it never leaves with the exported logs.
+        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>(SetupCodeAnnouncement.LogCategory, LogLevel.None);
     }
 
     private static void TrustOnly(ForwardedHeadersOptions forwarded, IReadOnlyList<string> trustedProxies)

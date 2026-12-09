@@ -52,6 +52,10 @@ internal static class AccessServiceCollectionExtensions
         services.AddSingleton<AntiforgeryTokens>();
         services.AddRateLimiter(rateLimiter => rateLimiter.AddSignInPolicy());
 
+        services.AddSingleton<OwnerAccountGate>();
+        services.AddSingleton<SetupCode>();
+        // After the database start (AddData), so the owner can be looked up.
+        services.AddHostedService<SetupCodeAnnouncement>();
         services.AddScoped<GetSetupStatus>();
         services.AddScoped<SetUpOwner>();
         services.AddScoped<SignIn>();
