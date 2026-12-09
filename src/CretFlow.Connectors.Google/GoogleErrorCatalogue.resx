@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="ConsentDeclined.Explanation" xml:space="preserve">
+    <value>The permissions were not granted: the consent was declined on Google's page.</value>
+  </data>
+  <data name="ConsentDeclined.Action" xml:space="preserve">
+    <value>Sign in again and allow every permission CretFlow lists.</value>
+  </data>
+  <data name="AdminPolicyEnforced.Explanation" xml:space="preserve">
+    <value>An administrator of the Google Workspace account restricts the permissions CretFlow asks for.</value>
+  </data>
+  <data name="AdminPolicyEnforced.Action" xml:space="preserve">
+    <value>Ask the Workspace administrator to allow this OAuth client and its calendar permissions, then sign in again.</value>
+  </data>
+  <data name="UserTypeInternal.Explanation" xml:space="preserve">
+    <value>The OAuth client belongs to a project whose consent screen has the user type Internal, which admits only accounts of that organization.</value>
+  </data>
+  <data name="UserTypeInternal.Action" xml:space="preserve">
+    <value>Sign in with an account of the project's organization, or use a project with the user type Personal, or External and published.</value>
+  </data>
+  <data name="ClientRejected.Explanation" xml:space="preserve">
+    <value>Google does not accept the OAuth client: its client id or client secret is wrong, or the client was deleted.</value>
+  </data>
+  <data name="ClientRejected.Action" xml:space="preserve">
+    <value>Check the client id and the client secret on the client's page in the Google Cloud console, and enter them again.</value>
+  </data>
+  <data name="GrantExpiredOrRevoked.Explanation" xml:space="preserve">
+    <value>Google refused the authorization: the sign-in code expired or was used, or the authorization expired or was revoked. When this happens about seven days after signing in, the Google project is probably in Testing, whose authorizations end after seven days.</value>
+  </data>
+  <data name="GrantExpiredOrRevoked.Action" xml:space="preserve">
+    <value>Sign in again. Give the project the user type Personal, or External with the publishing status In production, so the authorization lasts.</value>
+  </data>
+  <data name="RedirectUriMismatch.Explanation" xml:space="preserve">
+    <value>The redirect URI CretFlow sent is not registered in the OAuth client.</value>
+  </data>
+  <data name="RedirectUriMismatch.Action" xml:space="preserve">
+    <value>Register exactly the redirect URI CretFlow shows, with its port, under Authorized redirect URIs of the client.</value>
+  </data>
+  <data name="ClientUserMismatch.Explanation" xml:space="preserve">
+    <value>The project has the user type Personal, which admits only the Google account that created it, and another account signed in.</value>
+  </data>
+  <data name="ClientUserMismatch.Action" xml:space="preserve">
+    <value>Sign in with the account that created the project, or create the project with the account whose calendar CretFlow should use.</value>
+  </data>
+  <data name="DisallowedUserAgent.Explanation" xml:space="preserve">
+    <value>Google refuses to sign in from an embedded browser.</value>
+  </data>
+  <data name="DisallowedUserAgent.Action" xml:space="preserve">
+    <value>Open CretFlow in a regular browser and sign in from there.</value>
+  </data>
+</root>
