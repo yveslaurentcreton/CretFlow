@@ -7,7 +7,8 @@ namespace CretFlow.Api.Tests;
 
 // A profile for tests, registered for a provider in place of the connector's own. It refuses one client id with a
 // field error, stores client ids in lower case and requires one synthetic scope; it knows no real provider. Its
-// endpoints lie on a token host, so the HTTP client accepts them; the test host answers every request in memory.
+// endpoints lie on a provider host, so CretFlow accepts them; the test host answers every request in memory. A test can
+// point its sign-in page elsewhere.
 // It reads the account from a plainly synthetic id token, "synthetic-id-token|key|name", and explains one error. A
 // test can make it fail while it reads a token response.
 internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAuthorizationProfile
@@ -27,6 +28,8 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
     public bool UsesPkce => true;
 
     public bool FailsWhileReading { get; init; }
+
+    public Uri AuthorizationEndpoint { get; init; } = new(Endpoint, "authorize");
 
     public static void ReplaceProfiles(IServiceCollection services) => ReplaceProfiles(services, provider => new SyntheticAuthorizationProfile(provider));
 
@@ -49,7 +52,7 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
         return new ProviderSettingsValidation.Valid(candidate.Settings with { ClientId = candidate.Settings.ClientId.ToLowerInvariant() });
     }
 
-    public AuthorizationEndpoints GetEndpoints(ProviderSettings settings) => new(new Uri(Endpoint, "authorize"), new Uri(Endpoint, "token"));
+    public AuthorizationEndpoints GetEndpoints(ProviderSettings settings) => new(AuthorizationEndpoint, new Uri(Endpoint, "token"));
 
     public AuthorizationRedirect GetRedirect(ProviderSettings settings, Uri publicUrl)
     {

@@ -557,6 +557,32 @@ public sealed class AuthorizationTests : IDisposable
         Assert.Equal(winner.Account, StoredAccountKey("Contoso"));
     }
 
+    [Theory]
+    [InlineData("https://sign-in.contoso.example/authorize")]
+    [InlineData("http://login.microsoftonline.com/synthetic/authorize")]
+    [InlineData("https://login.microsoftonline.com:8443/synthetic/authorize")]
+    [InlineData("https://accounts.google.com.example/authorize")]
+    public async Task Start_ProfileWhoseSignInPageIsNotOnAnAuthorizationHost_FailsClosedWithoutPendingAuthorizationOrCookie(string authorizationEndpoint)
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory)
+            .WithSyntheticProfiles(provider => new SyntheticAuthorizationProfile(provider) { AuthorizationEndpoint = new Uri(authorizationEndpoint) })
+            .WithTokenEndpoint(_tokenEndpoint)
+            .WithTimeProvider(_clock);
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/authorization", new { redirectChoice = "public" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.DoesNotContain(authorizationEndpoint, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Null(browser.Cookie(AuthorizationRoutes.BrowserBindingCookieName));
+        Assert.Equal(0L, PendingAuthorizationCount());
+        Assert.Equal(0, _tokenEndpoint.RequestCount);
+    }
+
     [Fact]
     public async Task Start_UnknownConnectionOrNoRedirectChoice_IsRefused()
     {
@@ -604,6 +630,14 @@ public sealed class AuthorizationTests : IDisposable
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/connections/{connectionId}/authorization", new { redirectChoice = "public" });
         browser.SendsAntiforgeryToken = true;
         return status;
+    }
+
+    private long PendingAuthorizationCount()
+    {
+        using var connection = SqliteFile.Open(_directory.DatabasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM PendingAuthorizations";
+        return (long)command.ExecuteScalar()!;
     }
 
     private string? StoredAccountKey(string label)

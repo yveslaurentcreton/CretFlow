@@ -70,6 +70,22 @@ public sealed class ProviderHttpClientTests : IDisposable
     }
 
     [Theory]
+    [InlineData("https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/authorize", true)]
+    [InlineData("https://accounts.google.com/o/oauth2/v2/auth", true)]
+    [InlineData("http://login.microsoftonline.com/common/oauth2/v2.0/authorize", false)]
+    [InlineData("https://login.microsoftonline.com:8443/common/oauth2/v2.0/authorize", false)]
+    [InlineData("https://accounts.google.com.example/o/oauth2/v2/auth", false)]
+    [InlineData("https://oauth2.googleapis.com/token", false)]
+    public void IsAuthorizationEndpoint_SignInPage_IsAllowedOnlyForHttpsOnAnAuthorizationHost(string authorizationEndpoint, bool allowed)
+    {
+        // Act
+        var isAllowed = ProviderHttpClients.IsAuthorizationEndpoint(new Uri(authorizationEndpoint));
+
+        // Assert
+        Assert.Equal(allowed, isAllowed);
+    }
+
+    [Theory]
     [InlineData("https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/token", true)]
     [InlineData("https://oauth2.googleapis.com/token", true)]
     [InlineData("http://login.microsoftonline.com/common/oauth2/v2.0/token", false)]

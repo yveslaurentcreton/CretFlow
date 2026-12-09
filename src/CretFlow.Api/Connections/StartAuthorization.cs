@@ -63,6 +63,14 @@ internal sealed partial class StartAuthorization(
         }
 
         var settings = valid.Settings;
+        var authorizationEndpoint = profile.GetEndpoints(settings).AuthorizationEndpoint;
+        if (!ProviderHttpClients.IsAuthorizationEndpoint(authorizationEndpoint))
+        {
+            // Fails closed before anything is stored or a cookie set: the browser would carry the state there.
+            LogSignInPageRefused(_logger, connection.Id, authorizationEndpoint.IdnHost);
+            return new StartAuthorizationOutcome.Invalid(new() { ["provider"] = ["CretFlow cannot connect to this provider: its sign-in page is not on one of CretFlow's provider hosts."] });
+        }
+
         var reconfiguration = IsReconfiguration(connection, request, settings)
             ? new ConnectionReconfiguration(new ConnectionAppDetails(settings, Protect(details), details.SecretExpiresOn), profile.GetRequiredScopes(settings))
             : null;
@@ -196,6 +204,9 @@ internal sealed partial class StartAuthorization(
 
         return new Uri(QueryHelpers.AddQueryString(profile.GetEndpoints(settings).AuthorizationEndpoint.AbsoluteUri, parameters));
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The authorization of connection {ConnectionId} was not started: the profile's sign-in page on {Host} is not HTTPS on an authorization host")]
+    private static partial void LogSignInPageRefused(ILogger logger, Guid connectionId, string host);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Authorization {AuthorizationId} of connection {ConnectionId} started")]
     private static partial void LogStarted(ILogger logger, Guid authorizationId, Guid connectionId);

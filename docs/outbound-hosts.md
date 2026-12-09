@@ -12,7 +12,8 @@ usage statistics and no crash reports.
 When connections to Microsoft 365 and Google become available, CretFlow will
 connect only to these hosts, so you can restrict outbound traffic to them. Its
 token requests go only to `login.microsoftonline.com` and
-`oauth2.googleapis.com`, over HTTPS:
+`oauth2.googleapis.com`, over HTTPS, and it sends your browser to sign in
+only at `login.microsoftonline.com` and `accounts.google.com`, over HTTPS:
 
 | Host | For |
 | --- | --- |
