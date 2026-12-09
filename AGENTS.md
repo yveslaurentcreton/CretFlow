@@ -40,10 +40,10 @@ The API serves the production build from its web root, with a fallback to
 `index.html` for every page route; unknown `/api` paths answer 404. Build the
 frontend before `dotnet publish` so the build is part of the published output.
 
-CI runs build and tests on Linux, Windows and macOS, the formatting check on
-Linux, and the frontend checks above on Linux
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same before
-you push.
+CI runs build and tests on Linux and Windows for a pull request, and also on
+macOS for main, the formatting check on Linux, and the frontend checks above
+on Linux ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the
+same before you push; see [CI and releases](#ci-and-releases) for the rest.
 
 ## Container image
 
@@ -56,14 +56,15 @@ Node.js image equal to `.nvmrc` and the SDK image in the band of
 without emulation:
 
 ```sh
-docker buildx build --build-arg VERSION=0.1.0 -t cretflow:local --load .
-docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.1.0 -t cretflow:local .
+docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.0.0-dev -t cretflow:local .
 ```
 
-`VERSION` becomes the assembly version, the image label
+`VERSION` is required. It becomes the assembly version, the image label
 `org.opencontainers.image.version` and the version that Settings shows
-(`GET /api/settings/version`); outside the image build it is `0.0.0-dev`
-(`Directory.Build.props`). [`compose.yaml`](compose.yaml) is the example
+(`GET /api/settings/version`). Outside the image build the version is
+`0.0.0-dev` (`Directory.Build.props`); use that for a local image too, since
+only a release carries a released version. [`compose.yaml`](compose.yaml) is the example
 users start from; [`docs/`](docs/README.md) describes it. The image's health
 check runs `dotnet CretFlow.Api.dll healthcheck`, which asks `/healthz` on
 the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
@@ -75,7 +76,7 @@ Chromium through first start (with the setup code read from the container
 log, after a wrong code), sign-out, sign-in and a reload on a deep route:
 
 ```sh
-docker buildx build --build-arg VERSION=0.1.0 -t cretflow:e2e --load .
+docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
 cd tests/CretFlow.EndToEnd
 npm ci
 npx playwright install chromium
@@ -83,6 +84,39 @@ npm test
 ```
 
 `CRETFLOW_IMAGE` and `CRETFLOW_E2E_PORT` choose another image or port.
+
+## CI and releases
+
+Every pull request runs [`ci.yml`](.github/workflows/ci.yml) and
+[`hygiene.yml`](.github/workflows/hygiene.yml). On main,
+[`release.yml`](.github/workflows/release.yml) calls both for each commit, so
+the checks run once per commit, and releases only after they pass.
+
+- The image is built once per run, for `linux/amd64` and `linux/arm64`, into
+  an OCI archive kept as the run's artifact `image`. The end-to-end run (amd64),
+  the start on an arm64 runner (`/healthz` and the first-start page) and the
+  Trivy scan of both platforms all use that archive. The scan fails on a known
+  critical vulnerability; an accepted exception goes into
+  [`.trivyignore.yaml`](.trivyignore.yaml) with its reason, date and expiry.
+- Hygiene runs gitleaks, the tests of `scripts/`, the private-data check and
+  the link check: `node scripts/check-links.mjs` resolves every relative link
+  and anchor in the tracked Markdown files.
+- Release Please keeps a release pull request open from the Conventional
+  Commits on main ([`release-please-config.json`](release-please-config.json)).
+  Before 1.0, `feat` raises the minor version and `fix` the patch version.
+- The version has one source,
+  [`.release-please-manifest.json`](.release-please-manifest.json). For the
+  merge of a release pull request, `scripts/image-version.mjs` gives the image
+  build that version; every other build gets `0.0.0-dev`. CI checks that both
+  platforms of the image carry the version it decided.
+- After the merge of a release pull request passes its checks, Release Please
+  creates the tag `v<version>` and the GitHub release, and the archive that was
+  checked is copied unchanged to `ghcr.io/yveslaurentcreton/cretflow:<version>`.
+  The job summary records its digest. Only the version tag is published; no
+  `latest` tag.
+- Every action is pinned to a full commit SHA with its version in a comment;
+  jobs use the token GitHub provides with the least permissions, and no other
+  secret.
 
 ## Layout
 

@@ -50,6 +50,16 @@ Replace a reported value by a sample value. A new sample value goes into
 in the same change. The tests of the check run with
 `node --test "scripts/*.test.mjs"`.
 
+## Releases
+
+Releases are prepared by [Release Please](https://github.com/googleapis/release-please)
+from the Conventional Commits on `main`: it keeps a release pull request open
+with the next version and its release notes. Merging that pull request, after
+the checks of `main` pass, creates the tag `v<version>`, the GitHub release and
+the image `ghcr.io/yveslaurentcreton/cretflow:<version>` for `linux/amd64` and
+`linux/arm64`. The version comes from `.release-please-manifest.json` only;
+do not edit it, `CHANGELOG.md` or a version number by hand.
+
 ## Security
 
 Read [`SECURITY.md`](SECURITY.md) to report a vulnerability privately.
