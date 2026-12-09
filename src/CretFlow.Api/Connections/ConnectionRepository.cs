@@ -42,6 +42,15 @@ internal sealed class PendingAuthorizationRepository(CretFlowDbContext database)
     public Task<PendingAuthorization?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         _database.PendingAuthorizations.FirstOrDefaultAsync(pending => pending.Id == id, cancellationToken);
 
+    public Task<PendingAuthorization?> FindStartedByBrowserAsync(Guid connectionId, string browserBinding, CancellationToken cancellationToken)
+    {
+        var browserBindingHash = PendingAuthorization.Hash(browserBinding);
+        return _database.PendingAuthorizations
+            .Where(pending => pending.ConnectionId == connectionId && pending.BrowserBindingHash == browserBindingHash)
+            .OrderByDescending(pending => pending.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<PendingAuthorization>> ListCreatedUpToAsync(DateTime createdUpTo, CancellationToken cancellationToken) =>
         await _database.PendingAuthorizations.Where(pending => pending.CreatedAt <= createdUpTo).ToListAsync(cancellationToken);
 

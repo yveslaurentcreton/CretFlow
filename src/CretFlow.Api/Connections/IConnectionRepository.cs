@@ -25,6 +25,9 @@ internal interface IPendingAuthorizationRepository
 
     Task<PendingAuthorization?> FindAsync(Guid id, CancellationToken cancellationToken);
 
+    // The latest authorization of the connection that this browser started, by the plain value of its binding cookie.
+    Task<PendingAuthorization?> FindStartedByBrowserAsync(Guid connectionId, string browserBinding, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<PendingAuthorization>> ListCreatedUpToAsync(DateTime createdUpTo, CancellationToken cancellationToken);
 
     void Add(PendingAuthorization pendingAuthorization);

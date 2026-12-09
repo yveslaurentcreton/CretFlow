@@ -22,6 +22,7 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<StartAuthorization>();
         services.AddScoped<CompleteAuthorization>();
         services.AddScoped<GetAuthorization>();
+        services.AddScoped<CompletePastedAuthorization>();
         services.AddScoped<RefreshAccessToken>();
         services.AddScoped<RemoveOldAuthorizations>();
         services.AddScoped<GoogleCalendarCalls>();
@@ -35,6 +36,7 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddSingleton<IValidator<RenameConnectionRequest>, RenameConnectionRequestValidator>();
         services.AddSingleton<IValidator<ReplaceConnectionSecretRequest>, ReplaceConnectionSecretRequestValidator>();
         services.AddSingleton<IValidator<StartAuthorizationRequest>, StartAuthorizationRequestValidator>();
+        services.AddSingleton<IValidator<CompletePastedAuthorizationRequest>, CompletePastedAuthorizationRequestValidator>();
         services.AddSingleton<IValidator<CreateConnectionCalendarRequest>, CreateConnectionCalendarRequestValidator>();
         services.AddSingleton<IValidator<ChooseTargetCalendarRequest>, ChooseTargetCalendarRequestValidator>();
 

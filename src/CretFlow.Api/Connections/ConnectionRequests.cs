@@ -41,3 +41,9 @@ internal sealed record ReplaceConnectionSecretRequest(string? Secret, DateOnly? 
     // The secret never reaches a log, an exception or a debugger's view.
     public override string ToString() => nameof(ReplaceConnectionSecretRequest);
 }
+
+internal sealed record CompletePastedAuthorizationRequest(string? Address)
+{
+    // The address carries the provider's code and the state: never in a log, an exception or a debugger's view.
+    public override string ToString() => nameof(CompletePastedAuthorizationRequest);
+}

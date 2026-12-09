@@ -60,6 +60,16 @@ internal sealed class ReplaceConnectionSecretRequestValidator : AbstractValidato
     }
 }
 
+internal sealed class CompletePastedAuthorizationRequestValidator : AbstractValidator<CompletePastedAuthorizationRequest>
+{
+    public CompletePastedAuthorizationRequestValidator()
+    {
+        RuleFor(request => request.Address)
+            .Must(address => address is not null && address.AsSpan().Trim().Length <= PastedAddress.MaximumLength)
+            .WithMessage($"Paste the address from the browser's address bar, at most {PastedAddress.MaximumLength} characters.");
+    }
+}
+
 internal static class ConnectionValidationRules
 {
     public const int SecretMaximumLength = 512;
