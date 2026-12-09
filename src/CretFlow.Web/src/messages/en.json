@@ -94,5 +94,7 @@
   "account.password.submitting": "Changing the password",
   "account.password.changed": "The password was changed. Other browsers are signed out.",
   "account.password.wrongCurrent": "The current password is not correct.",
+  "account.password.locked": "Too many wrong passwords. The account is locked until {time}.",
+  "account.password.rateLimited": "Too many attempts. Wait a minute, then try again.",
   "account.password.failed": "Changing the password did not work. Try again in a moment."
 }

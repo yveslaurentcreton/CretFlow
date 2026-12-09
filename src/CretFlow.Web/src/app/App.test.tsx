@@ -354,6 +354,41 @@ describe('App', () => {
     expect(page.querySelector('[role="alert"]')?.textContent).toBe('The current password is not correct.');
   });
 
+  it('submitChangePassword_AccountLocked_SaysUntilWhen', async () => {
+    // Arrange
+    const until = new Date(2026, 11, 9, 14, 35);
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'PUT /api/session/password': { status: 423, body: { lockedUntil: until.toISOString() } },
+    });
+    const page = await renderAt('/settings/account');
+    await type(page, '#account-current', 'not-the-password');
+    await type(page, '#account-new', 'example-password-2');
+    await type(page, '#account-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    const time = until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe(`Too many wrong passwords. The account is locked until ${time}.`);
+  });
+
+  it('submitChangePassword_TooManyRequests_AsksToWait', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 200, body: owner }, 'PUT /api/session/password': { status: 429 } });
+    const page = await renderAt('/settings/account');
+    await type(page, '#account-current', 'not-the-password');
+    await type(page, '#account-new', 'example-password-2');
+    await type(page, '#account-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('Too many attempts. Wait a minute, then try again.');
+  });
+
   it('submitChangePassword_SessionEndedElsewhere_ShowsSignIn', async () => {
     // Arrange
     let signedIn = true;

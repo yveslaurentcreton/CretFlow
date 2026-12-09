@@ -12,7 +12,7 @@ internal static class SessionEndpoints
         endpoints.MapGet("/api/session", GetSession).AllowAnonymous();
         endpoints.MapPost("/api/session", SignInAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimit.PolicyName);
         endpoints.MapDelete("/api/session", SignOutAsync);
-        endpoints.MapPut("/api/session/password", ChangePasswordAsync);
+        endpoints.MapPut("/api/session/password", ChangePasswordAsync).RequireRateLimiting(SignInRateLimit.PolicyName);
         return endpoints;
     }
 
@@ -58,7 +58,7 @@ internal static class SessionEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task<Results<NoContent, ValidationProblem, UnauthorizedHttpResult>> ChangePasswordAsync(
+    private static async Task<Results<NoContent, ValidationProblem, UnauthorizedHttpResult, ProblemHttpResult>> ChangePasswordAsync(
         ChangePasswordRequest request,
         ClaimsPrincipal user,
         IValidator<ChangePasswordRequest> validator,
@@ -82,6 +82,7 @@ internal static class SessionEndpoints
             ChangePasswordOutcome.Changed => TypedResults.NoContent(),
             ChangePasswordOutcome.WrongCurrentPassword => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]> { ["currentPassword"] = ["The current password is not correct."] }),
+            ChangePasswordOutcome.LockedOut lockedOut => Locked(lockedOut.Until),
             ChangePasswordOutcome.Rejected rejected => TypedResults.ValidationProblem(rejected.Errors),
             ChangePasswordOutcome.OwnerGone => TypedResults.Unauthorized(),
             _ => throw new System.Diagnostics.UnreachableException(),
