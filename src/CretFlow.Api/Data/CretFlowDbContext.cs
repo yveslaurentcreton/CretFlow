@@ -14,6 +14,18 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
 
     public DbSet<PendingAuthorization> PendingAuthorizations => Set<PendingAuthorization>();
 
+    async Task<int> IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConcurrentUpdateException(exception);
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Identity maps its own tables first; the owner's own columns are in OwnerUserConfiguration.

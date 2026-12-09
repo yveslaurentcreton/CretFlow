@@ -261,6 +261,34 @@ endpoints under `/api/connections`.
   `SyntheticAuthorizationProfile` with `WithSyntheticProfiles()` in place of
   the connectors' own, and seed authorized connections with `ConnectionSeed`.
   No test calls a real provider.
+- The OAuth client is shared by both providers. `StartAuthorization`
+  (`POST /api/connections/{id}/authorization`) stores a pending authorization
+  with the SHA-256 of a random `state` and of the browser binding cookie
+  `CretFlow.Authorization`, and the PKCE verifier protected; app details given
+  for a re-authorization take effect only on success. `CompleteAuthorization`
+  is the completion for the redirect endpoint (`/oauth/callback` and
+  `/cretflow/oauth/callback`, anonymous, which look nothing up without the
+  owner's session) and for a pasted address. It marks the authorization used
+  in a save of its own before the code is redeemed (`UsedAt` is a concurrency
+  token), redeems once, checks scopes, account and the one-account-per-client
+  rule, and records the outcome that `GET .../authorization/{authorizationId}`
+  reads.
+- `IAccessTokenSource` is `ConnectionAccessTokenSource`: access tokens in
+  memory only (`AccessTokenCache`), refreshed by `RefreshAccessToken` when
+  less than 5 minutes remain, one refresh per connection at a time. A
+  rotated refresh token is stored in the save that records the refresh; a
+  failure that is not transient comes back as
+  `TokenRefreshOutcome.PermanentFailure` and leaves the state as it is.
+- `ProviderHttpClients` registers every outbound HTTP client, one named
+  client per host, and only for the hosts in
+  [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
+  fails for any other. Token requests go through `ITokenEndpointClient`, with
+  the standard resilience handler: a refresh is retried, a code redemption is
+  sent once. The host's request lines are kept at `Warning`, because they
+  quote the redirect's `code` and `state`.
+- API tests answer token requests with `FakeTokenEndpoint`
+  (`WithTokenEndpoint`); without it every outbound request of a test fails,
+  unless it stays on the machine.
 
 ## Logs and telemetry
 

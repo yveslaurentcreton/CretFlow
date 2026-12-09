@@ -6,11 +6,13 @@ internal sealed partial class RemoveConnection(
     IConnectionRepository connections,
     IConnectionUsage usage,
     IUnitOfWork unitOfWork,
+    AccessTokenCache accessTokens,
     ILogger<RemoveConnection> logger)
 {
     private readonly IConnectionRepository _connections = connections;
     private readonly IConnectionUsage _usage = usage;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
+    private readonly AccessTokenCache _accessTokens = accessTokens;
     private readonly ILogger<RemoveConnection> _logger = logger;
 
     public async Task<RemoveConnectionOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken)
@@ -28,6 +30,7 @@ internal sealed partial class RemoveConnection(
 
         _connections.Remove(connection);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        _accessTokens.Forget(id);
         LogRemoved(_logger, id);
         return new RemoveConnectionOutcome.Removed();
     }

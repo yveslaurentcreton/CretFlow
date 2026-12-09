@@ -23,5 +23,11 @@ internal interface IPendingAuthorizationRepository
     // By the plain state value of the redirect; only its hash is stored.
     Task<PendingAuthorization?> FindByStateAsync(string state, CancellationToken cancellationToken);
 
+    Task<PendingAuthorization?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<PendingAuthorization>> ListCreatedUpToAsync(DateTime createdUpTo, CancellationToken cancellationToken);
+
     void Add(PendingAuthorization pendingAuthorization);
+
+    void Remove(PendingAuthorization pendingAuthorization);
 }

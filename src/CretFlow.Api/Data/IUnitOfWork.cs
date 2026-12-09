@@ -2,5 +2,6 @@ namespace CretFlow.Api.Data;
 
 internal interface IUnitOfWork
 {
+    // Throws ConcurrentUpdateException when a row with a concurrency token was changed since it was read.
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 }

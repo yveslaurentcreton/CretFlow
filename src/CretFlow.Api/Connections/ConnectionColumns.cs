@@ -37,6 +37,14 @@ internal static class ConnectionColumns
         scopes => scopes == null ? 0 : scopes.Count,
         scopes => scopes == null ? null : scopes.ToFrozenSet(StringComparer.Ordinal));
 
+    public static ValueConverter<IReadOnlyList<long>, string> ErrorCodes { get; } =
+        new(codes => string.Join(' ', codes.Select(code => code.ToString(System.Globalization.CultureInfo.InvariantCulture))), value => value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(code => long.Parse(code, System.Globalization.CultureInfo.InvariantCulture)).ToList());
+
+    public static ValueComparer<IReadOnlyList<long>> ErrorCodesComparer { get; } = new(
+        (left, right) => left!.SequenceEqual(right!),
+        codes => codes.Count,
+        codes => codes.ToList());
+
     public static ValueConverter<ProviderSettings?, string> OptionalSettings { get; } =
         new(settings => JsonSerializer.Serialize(settings, SettingsJson), value => JsonSerializer.Deserialize<ProviderSettings>(value, SettingsJson));
 

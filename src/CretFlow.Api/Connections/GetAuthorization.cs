@@ -1,0 +1,81 @@
+using CretFlow.Connectors.Authorization;
+
+namespace CretFlow.Api.Connections;
+
+// The outcome of an authorization, as the wizard reads it: a failure carries the provider's code and description
+// with the explanation of the profile's catalogue, or CretFlow's own explanation when CretFlow refused the grant.
+internal sealed class GetAuthorization(
+    IPendingAuthorizationRepository pendingAuthorizations,
+    IConnectionRepository connections,
+    AuthorizationProfiles profiles,
+    TimeProvider timeProvider)
+{
+    private readonly IPendingAuthorizationRepository _pendingAuthorizations = pendingAuthorizations;
+    private readonly IConnectionRepository _connections = connections;
+    private readonly AuthorizationProfiles _profiles = profiles;
+    private readonly TimeProvider _timeProvider = timeProvider;
+
+    public async Task<AuthorizationState?> ExecuteAsync(Guid connectionId, Guid authorizationId, CancellationToken cancellationToken)
+    {
+        var pending = await _pendingAuthorizations.FindAsync(authorizationId, cancellationToken);
+        if (pending is null || pending.ConnectionId != connectionId)
+        {
+            return null;
+        }
+
+        var status = pending.StatusAt(_timeProvider.GetUtcNow().UtcDateTime);
+        var failure = status is PendingAuthorizationStatus.Failed ? await FailureAsync(pending, cancellationToken) : null;
+        return new AuthorizationState(pending.Id, pending.ConnectionId, status, pending.ExpiresAt, failure);
+    }
+
+    private async Task<AuthorizationFailure> FailureAsync(PendingAuthorization pending, CancellationToken cancellationToken)
+    {
+        var reason = pending.FailureReason!.Value;
+        if (reason is not AuthorizationFailureReason.ProviderError)
+        {
+            var (explanation, action) = OwnExplanation(reason, pending.FailureDetail);
+            return new AuthorizationFailure(reason, ProviderCode: null, OAuthError: null, Description: null, explanation, action, GuideSection: null, pending.FailureDetail);
+        }
+
+        var connection = await _connections.FindAsync(pending.ConnectionId, cancellationToken);
+        var profile = connection is null ? null : _profiles.Find(connection.Provider);
+        var providerError = new ProviderError(pending.OAuthError!, pending.ProviderDescription, pending.ProviderErrorCodes);
+        var catalogue = profile?.ExplainError(providerError);
+        return new AuthorizationFailure(
+            reason,
+            pending.ProviderCode,
+            pending.OAuthError,
+            pending.ProviderDescription,
+            catalogue?.Explanation,
+            catalogue?.Action,
+            catalogue?.GuideSection,
+            Detail: null);
+    }
+
+    private static (string Explanation, string Action) OwnExplanation(AuthorizationFailureReason reason, string? detail) => reason switch
+    {
+        AuthorizationFailureReason.ProviderUnavailable => ("The provider could not be reached or was busy, so the sign-in code was not redeemed.", "Try again."),
+        AuthorizationFailureReason.ScopeMissing => ($"The sign-in did not grant every permission CretFlow needs. Missing: {detail}.", "Sign in again and grant every permission on the consent screen."),
+        AuthorizationFailureReason.AccountMismatch => ("You signed in with another account than the one this connection uses.", "Sign in again with the account of this connection."),
+        AuthorizationFailureReason.AccountRejected => ($"The provider answered for an account this connection cannot use: {detail}", "Sign in with an account of the tenant you entered."),
+        AuthorizationFailureReason.DuplicateAccount => ("Another connection already uses this account through this app registration.", "Use the existing connection."),
+        AuthorizationFailureReason.RefreshTokenMissing => ("The provider issued no refresh token, so CretFlow could not keep the connection.", "Check the app registration and sign in again."),
+        AuthorizationFailureReason.CredentialsUnreadable => ("CretFlow cannot read the credentials of this sign-in with its current keys.", "Start the sign-in again, and enter the client secret again if you are asked."),
+        AuthorizationFailureReason.AppDetailsRefused => ($"The app details do not fit this registration: {detail}", "Correct the app details and sign in again."),
+        _ => throw new System.Diagnostics.UnreachableException(),
+    };
+}
+
+internal sealed record AuthorizationState(Guid AuthorizationId, Guid ConnectionId, PendingAuthorizationStatus Status, DateTime ExpiresAt, AuthorizationFailure? Failure);
+
+// ProviderCode, OAuthError and Description are the provider's, shown verbatim; Explanation, Action and GuideSection
+// come from the profile's catalogue for a provider error, which leaves them null for a code it does not know.
+internal sealed record AuthorizationFailure(
+    AuthorizationFailureReason Reason,
+    string? ProviderCode,
+    string? OAuthError,
+    string? Description,
+    string? Explanation,
+    string? Action,
+    string? GuideSection,
+    string? Detail);

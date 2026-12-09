@@ -6,14 +6,20 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace CretFlow.Api.Tests;
 
 // A profile for tests, registered for a provider in place of the connector's own. It refuses one client id with a
-// field error, stores client ids in lower case and requires one synthetic scope; it knows no real provider.
+// field error, stores client ids in lower case and requires one synthetic scope; it knows no real provider. Its
+// endpoints lie on a token host, so the HTTP client accepts them; the test host answers every request in memory.
+// It reads the account from a plainly synthetic id token, "synthetic-id-token|key|name", and explains one error.
 internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAuthorizationProfile
 {
     public const string RefusedClientId = "refused-by-the-synthetic-profile";
     public const string RefusalMessage = "The synthetic profile refuses this client id.";
     public const string RequiredScope = "synthetic.calendar.read";
+    public const string IdTokenPrefix = "synthetic-id-token";
+    public const string ExplainedError = "access_denied";
+    public const string Explanation = "The synthetic profile explains access_denied.";
+    public const string GuideSection = "synthetic-guide-section";
 
-    private static readonly Uri Endpoint = new("https://login.contoso.example/");
+    private static readonly Uri Endpoint = new("https://login.microsoftonline.com/synthetic/");
 
     public string ProviderKey { get; } = providerKey;
 
@@ -54,9 +60,16 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
 
     public IReadOnlyList<KeyValuePair<string, string>> GetTokenParameters(ProviderSettings settings, IReadOnlyList<string> requestedScopes) => [];
 
-    public TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context) =>
-        new TokenResponseReading.Accepted(GrantedScopes: null, Account: null, GrantLifetime: null);
+    public TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context)
+    {
+        var grantedScopes = context.Response.Scope?.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToFrozenSet(StringComparer.Ordinal);
+        return new TokenResponseReading.Accepted(grantedScopes, Account(context.Response.IdToken), GrantLifetime: null);
+    }
 
-    public ProviderErrorExplanation ExplainError(ProviderError providerError) =>
-        new(providerError.Error, providerError.Error, Explanation: null, Action: null, GuideSection: null);
+    public ProviderErrorExplanation ExplainError(ProviderError providerError) => providerError.Error == ExplainedError
+        ? new(providerError.Error, providerError.Error, Explanation, "Sign in again and accept.", GuideSection)
+        : new(providerError.Error, providerError.Error, Explanation: null, Action: null, GuideSection: null);
+
+    private static AuthorizedAccount? Account(string? idToken) =>
+        idToken?.Split('|') is [IdTokenPrefix, var key, var name] ? new AuthorizedAccount(key, name) : null;
 }

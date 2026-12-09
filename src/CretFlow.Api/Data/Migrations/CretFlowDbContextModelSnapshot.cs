@@ -213,6 +213,18 @@ namespace CretFlow.Api.Data.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FailureDetail")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OAuthError")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Outcome")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -227,6 +239,11 @@ namespace CretFlow.Api.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ProviderDescription")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderErrorCodes")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ReconfiguredClientSecret")
@@ -256,6 +273,7 @@ namespace CretFlow.Api.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("UsedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");

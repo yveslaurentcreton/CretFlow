@@ -35,4 +35,7 @@ internal static class SqliteFile
 
     public static bool HasTable(string path, string table) =>
         Convert.ToInt64(Scalar(path, $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'"), System.Globalization.CultureInfo.InvariantCulture) > 0;
+
+    public static bool HasColumn(string path, string table, string column) =>
+        Convert.ToInt64(Scalar(path, $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'"), System.Globalization.CultureInfo.InvariantCulture) > 0;
 }

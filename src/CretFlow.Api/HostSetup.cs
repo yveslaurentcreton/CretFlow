@@ -18,6 +18,7 @@ namespace CretFlow.Api;
 internal static partial class HostSetup
 {
     public const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
+    public const string RequestLineLogCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
 
     public static WebApplicationBuilder AddCretFlow(this WebApplicationBuilder builder)
     {
@@ -39,6 +40,9 @@ internal static partial class HostSetup
             console.UseUtcTimestamp = true;
             console.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
         });
+        // The host's request lines quote the query string, which on the OAuth redirect holds the code and the state
+        // (REQ-054). This rule is more specific than a level the owner sets for Microsoft.AspNetCore, so it holds.
+        builder.Logging.AddFilter(RequestLineLogCategory, LogLevel.Warning);
         builder.AddTelemetry();
         builder.Services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<CretFlowOptions>>((forwarded, options) => TrustOnly(forwarded, options.Value.TrustedProxyEntries()));
@@ -47,6 +51,7 @@ internal static partial class HostSetup
 
         builder.Services.AddData();
         builder.Services.AddAccess();
+        builder.Services.AddProviderHttpClients();
         builder.Services.AddProviderConnections();
         builder.Services.AddSettings();
         return builder;
@@ -75,6 +80,7 @@ internal static partial class HostSetup
         app.MapSetupEndpoints();
         app.MapSessionEndpoints();
         app.MapConnectionEndpoints();
+        app.MapAuthorizationEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();
         return app;
