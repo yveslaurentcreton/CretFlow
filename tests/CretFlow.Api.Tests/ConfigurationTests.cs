@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CretFlow.Api.Tests;
@@ -59,19 +60,53 @@ public sealed class ConfigurationTests : IDisposable
         Assert.Contains("'proxy.contoso.example'", failure, StringComparison.Ordinal);
     }
 
+    // REQ-062: the same clean stop as for other invalid values, exit code 1 and a line that names the variable.
+    // Built without the test host, like the empty data directory below: the data options are read while the host collects its services.
     [Theory]
     [InlineData("CRETFLOW_MIGRATE_ON_START")]
     [InlineData("CRETFLOW_DEMO")]
-    public void Start_SwitchNotABoolean_StopsNamingTheVariable(string variable)
+    public async Task RunCretFlow_SwitchNotABoolean_ReturnsOneAndLogsTheVariable(string variable)
     {
         // Arrange
-        using var application = new CretFlowApplication(_directory).WithSetting(variable, "maybe");
+        var logs = new LogCapture();
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CRETFLOW_PUBLIC_URL"] = CretFlowApplication.PublicUrl,
+            ["CRETFLOW_DATA_DIR"] = _directory.DataDirectory,
+            ["CRETFLOW_KEYS_DIR"] = _directory.KeysDirectory,
+            [variable] = "maybe",
+        });
+        builder.AddCretFlow();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
 
         // Act
-        var exception = application.StartFailure();
+        var exitCode = await app.RunCretFlowAsync();
 
         // Assert
-        Assert.Contains(variable, exception.Message, StringComparison.Ordinal);
+        Assert.Equal(1, exitCode);
+        var stopped = Assert.Single(logs.Entries, entry => entry.Level == LogLevel.Critical);
+        Assert.StartsWith("CretFlow did not start: ", stopped.Message, StringComparison.Ordinal);
+        Assert.Contains($"{variable} must be true or false; 'maybe' is not.", stopped.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("false", false)]
+    [InlineData("False", false)]
+    [InlineData("true", true)]
+    public void MigrateOnStart_SwitchValue_IsReadAsABoolean(string? value, bool expected)
+    {
+        // Arrange
+        var options = new CretFlow.Api.Data.DataOptions { MigrateOnStartValue = value };
+
+        // Act
+        var migrateOnStart = options.MigrateOnStart();
+
+        // Assert
+        Assert.Equal(expected, migrateOnStart);
     }
 
     // Built without the test host: Data Protection reads the data options while the host collects its services,

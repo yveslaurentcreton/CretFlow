@@ -5,6 +5,7 @@ namespace CretFlow.Api;
 
 internal sealed class CretFlowOptions : IValidatableObject
 {
+    private const string DemoVariable = "CRETFLOW_DEMO";
     private const string PublicUrlExample = "https://cretflow.contoso.example";
 
     [ConfigurationKeyName("CRETFLOW_PUBLIC_URL")]
@@ -13,11 +14,13 @@ internal sealed class CretFlowOptions : IValidatableObject
     [ConfigurationKeyName("CRETFLOW_TRUSTED_PROXIES")]
     public string? TrustedProxies { get; set; }
 
-    [ConfigurationKeyName("CRETFLOW_DEMO")]
-    public bool Demo { get; set; }
+    [ConfigurationKeyName(DemoVariable)]
+    public string? DemoValue { get; set; }
 
     // Methods, not properties: options validation reads every property, also before the values are valid.
     public Uri PublicUri() => new(PublicUrl!.EndsWith('/') ? PublicUrl : PublicUrl + "/", UriKind.Absolute);
+
+    public bool Demo() => Switch.Read(DemoValue, unset: false);
 
     public Uri RedirectUri() => new(PublicUri(), "oauth/callback");
 
@@ -44,6 +47,11 @@ internal sealed class CretFlowOptions : IValidatableObject
             yield return new ValidationResult(
                 $"CRETFLOW_TRUSTED_PROXIES must list IP addresses or networks separated by commas, for example 192.0.2.1, 127.0.0.0/8; '{entry}' is not.",
                 [nameof(TrustedProxies)]);
+        }
+
+        if (!Switch.IsValid(DemoValue))
+        {
+            yield return Switch.Invalid(DemoVariable, DemoValue, nameof(DemoValue));
         }
     }
 

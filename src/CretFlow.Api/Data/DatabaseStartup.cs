@@ -10,7 +10,7 @@ internal sealed class DatabaseStartup(DatabaseMigrator migrator, IOptions<DataOp
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         CreateDirectories();
-        if (_options.Value.MigrateOnStart)
+        if (_options.Value.MigrateOnStart())
         {
             await _migrator.MigrateAsync(cancellationToken);
             return;
@@ -21,7 +21,7 @@ internal sealed class DatabaseStartup(DatabaseMigrator migrator, IOptions<DataOp
         if (state.PendingMigrations.Count > 0)
         {
             throw new DatabaseStartException(
-                $"The database needs {state.PendingMigrations.Count} migrations and CRETFLOW_MIGRATE_ON_START is false. "
+                $"The database needs {state.PendingMigrations.Count} migrations and {DataOptions.MigrateOnStartVariable} is false. "
                 + "Run the command `migrate` first, then start again.");
         }
     }
