@@ -252,8 +252,9 @@ endpoints under `/api/connections`.
   connection read before another writer's save throws
   `ConcurrentUpdateException`. Each writer answers that itself: a refresh is
   temporarily unavailable, a completion records `connectionChanged`, a rename,
-  a removal and the stored-credentials check try once more on fresh data, and
-  replacing the secret answers 409. Request records that carry a secret,
+  a removal, choosing the target calendar, storing a created calendar and the
+  stored-credentials check try once more on fresh data, and replacing the
+  secret answers 409. Request records that carry a secret,
   code or token override `ToString`; `SecretToStringTests` finds them.
 - At every start, before the application takes requests,
   `CheckStoredCredentials` sets a connected connection whose values do not
@@ -318,6 +319,34 @@ endpoints under `/api/connections`.
   `GET /api/connections/setup/microsoft365` answers the redirect URI, the
   platform and whether each shape is allowed, and the permissions, from the
   same profile.
+- `src/CretFlow.Connectors.Google` holds `GoogleAuthorizationProfile`,
+  registered by `AddGoogleConnector()`. Endpoints are on `accounts.google.com`
+  and `oauth2.googleapis.com`; every authorization asks `access_type=offline`
+  and `prompt=consent`. The account key is the `id_token`'s `sub`, never the
+  e-mail address (`aud` must be the client id, `iss` Google's). A public
+  redirect must be HTTPS on a name under a delegated top-level domain:
+  `GoogleTopLevelDomains` reads an IANA snapshot embedded in the assembly
+  (`TopLevelDomains/tlds-alpha-by-domain.txt`, its version on the first
+  line); replace the file to update it. `GoogleErrorCatalogue` explains
+  Google's error values and points to `GoogleGuideSections`.
+  `GET /api/connections/setup/google` answers the redirects and permissions.
+- The Calendar API is reached through `IGoogleCalendarListClient`, the typed
+  client `CretFlow.www.googleapis.com` in `ProviderHttpClients`: reads are
+  retried, the calendar insert is sent once. `GoogleCalendarCalls` takes the
+  access token from `IAccessTokenSource` and sends it only in the
+  `Authorization` header. `GET`/`POST /api/connections/{id}/calendars` and
+  `PUT .../target-calendar` answer 404 for a missing or non-Google
+  connection, 409 with `state` (and `reason`) when it is not connected, 503
+  when no token or no answer comes, and 502 when Google refuses. Under
+  created access CretFlow lists the calendars it stored, since Google offers
+  no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
+  (`WithGoogleCalendar`).
+
+## Resources
+
+A `.resx` file carries only the `resmimetype` and `version` headers and its
+data entries: no XSD schema, no reader or writer headers, no comments from a
+designer.
 
 ## Logs and telemetry
 
