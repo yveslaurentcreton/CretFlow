@@ -1,0 +1,103 @@
+/* Design tokens of CretFlow, prefixed --cf-. Light is the base; the dark values
+   apply under prefers-color-scheme: dark unless <html data-theme="light">, and
+   always under data-theme="dark". */
+:root {
+  color-scheme: light;
+
+  /* Neutrals: cool graphite greys */
+  --cf-bg: #f4f5f7;              /* app background behind content */
+  --cf-surface: #ffffff;         /* cards, sidebar, panels, dialogs */
+  --cf-surface-2: #f8f9fa;       /* subtle raised rows, table headers */
+  --cf-surface-sunken: #eceef1;  /* inputs groups, hover on neutral items */
+  --cf-line: #e1e4e8;            /* hairlines and borders */
+  --cf-line-strong: #c9ced5;     /* control borders */
+  --cf-text: #14171c;            /* primary text */
+  --cf-text-2: #3a414c;          /* secondary text, body copy */
+  --cf-text-muted: #5c6470;      /* labels, metadata (AA on bg and surface) */
+  --cf-text-faint: #8b929c;      /* decorative only, never for content */
+
+  /* The one accent: azure, "flow" */
+  --cf-accent: #2356d4;          /* primary buttons, selection, links */
+  --cf-accent-hover: #1b45ad;
+  --cf-accent-text: #1f4ec2;     /* accent used as text on surface */
+  --cf-accent-soft: #ebf0fd;     /* selected backgrounds */
+  --cf-accent-line: #bccdf5;     /* selected borders */
+  --cf-on-accent: #ffffff;       /* text on an accent fill */
+
+  /* Status (only for state, never decoration) */
+  --cf-ok: #17784a;     --cf-ok-soft: #e7f5ed;     --cf-ok-line: #b3dec6;
+  --cf-warn: #8c5000;   --cf-warn-soft: #fcf1dd;   --cf-warn-line: #edcf96;
+  --cf-danger: #b3261b; --cf-danger-soft: #fdecea; --cf-danger-line: #f1c0ba;
+
+  /* Canvas */
+  --cf-canvas-bg: #f1f2f5;
+  --cf-canvas-dot: #c5cad2;
+  --cf-edge: #98a1ae;
+  --cf-node-bg: #ffffff;
+  --cf-logo-bg: #14171c;          /* brand tile behind the mark */
+
+  /* Typography */
+  --cf-font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --cf-font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", ui-monospace, monospace;
+  --cf-text-xs: 12px;   /* metadata, badges */
+  --cf-text-sm: 13px;   /* tables, secondary */
+  --cf-text-md: 14px;   /* body, controls */
+  --cf-text-lg: 16px;   /* section titles */
+  --cf-text-xl: 20px;   /* dialog titles */
+  --cf-text-2xl: 24px;  /* page titles */
+  --cf-leading: 1.5;
+  --cf-tracking-tight: -0.015em;
+
+  /* Spacing: one 4 px scale */
+  --cf-space-1: 4px;  --cf-space-2: 8px;  --cf-space-3: 12px; --cf-space-4: 16px;
+  --cf-space-5: 20px; --cf-space-6: 24px; --cf-space-8: 32px; --cf-space-10: 40px; --cf-space-12: 48px;
+
+  /* Shape and elevation */
+  --cf-radius-sm: 6px; --cf-radius-md: 8px; --cf-radius-lg: 12px; --cf-radius-pill: 999px;
+  --cf-shadow-1: 0 1px 2px rgba(16, 20, 28, .06);
+  --cf-shadow-2: 0 1px 3px rgba(16, 20, 28, .08), 0 4px 12px rgba(16, 20, 28, .05);
+  --cf-shadow-3: 0 12px 40px rgba(16, 20, 28, .18), 0 2px 6px rgba(16, 20, 28, .08);
+  --cf-scrim: rgba(12, 15, 20, .42);
+
+  /* Focus: a two-ring outline that works on any surface */
+  --cf-focus-ring: 0 0 0 2px var(--cf-surface), 0 0 0 4px var(--cf-accent);
+
+  /* Motion */
+  --cf-ease: cubic-bezier(.2, .7, .2, 1);
+  --cf-dur-fast: 120ms; --cf-dur: 200ms;
+
+  /* Layout */
+  --cf-sidebar-w: 232px; --cf-topbar-h: 56px; --cf-inspector-w: 352px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cf-bg: #0d0f13; --cf-surface: #15181d; --cf-surface-2: #1a1e24; --cf-surface-sunken: #101317;
+  --cf-line: #262b33; --cf-line-strong: #3a414c;
+  --cf-text: #e9ebee; --cf-text-2: #c3c8d0; --cf-text-muted: #98a0ad; --cf-text-faint: #6a717d;
+  --cf-accent: #7ca3ff; --cf-accent-hover: #9ab9ff; --cf-accent-text: #93b4ff; --cf-accent-soft: #19223a; --cf-accent-line: #33467a; --cf-on-accent: #0a1022;
+  --cf-ok: #5fd09a; --cf-ok-soft: #11251b; --cf-ok-line: #22503a;
+  --cf-warn: #f0b552; --cf-warn-soft: #2a200e; --cf-warn-line: #5c4419;
+  --cf-danger: #ff8d82; --cf-danger-soft: #2d1513; --cf-danger-line: #642821;
+  --cf-canvas-bg: #101317; --cf-canvas-dot: #363d48; --cf-edge: #5f6877; --cf-node-bg: #181c22; --cf-logo-bg: #272d37;
+  --cf-shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --cf-shadow-2: 0 1px 3px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .3);
+  --cf-shadow-3: 0 16px 48px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .4);
+  --cf-scrim: rgba(0, 0, 0, .6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --cf-bg: #0d0f13; --cf-surface: #15181d; --cf-surface-2: #1a1e24; --cf-surface-sunken: #101317;
+    --cf-line: #262b33; --cf-line-strong: #3a414c;
+    --cf-text: #e9ebee; --cf-text-2: #c3c8d0; --cf-text-muted: #98a0ad; --cf-text-faint: #6a717d;
+    --cf-accent: #7ca3ff; --cf-accent-hover: #9ab9ff; --cf-accent-text: #93b4ff; --cf-accent-soft: #19223a; --cf-accent-line: #33467a; --cf-on-accent: #0a1022;
+    --cf-ok: #5fd09a; --cf-ok-soft: #11251b; --cf-ok-line: #22503a;
+    --cf-warn: #f0b552; --cf-warn-soft: #2a200e; --cf-warn-line: #5c4419;
+    --cf-danger: #ff8d82; --cf-danger-soft: #2d1513; --cf-danger-line: #642821;
+    --cf-canvas-bg: #101317; --cf-canvas-dot: #363d48; --cf-edge: #5f6877; --cf-node-bg: #181c22; --cf-logo-bg: #272d37;
+    --cf-shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+    --cf-shadow-2: 0 1px 3px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .3);
+    --cf-shadow-3: 0 16px 48px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .4);
+    --cf-scrim: rgba(0, 0, 0, .6);
+  }
+}

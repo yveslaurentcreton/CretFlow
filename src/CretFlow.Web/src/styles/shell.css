@@ -1,0 +1,40 @@
+/* The shell: sidebar, top bar and owner menu. */
+.app { display: grid; grid-template-columns: var(--cf-sidebar-w) minmax(0, 1fr); height: 100vh; }
+.sidebar { background: var(--cf-surface); border-right: 1px solid var(--cf-line); display: flex; flex-direction: column; padding: var(--cf-space-4) var(--cf-space-3); min-height: 0; }
+.brand { display: flex; align-items: center; gap: var(--cf-space-3); padding: var(--cf-space-1) var(--cf-space-2) var(--cf-space-5); text-decoration: none; color: var(--cf-text); }
+.brand svg { width: 30px; height: 30px; border-radius: 8px; }
+.brand b { font-size: var(--cf-text-lg); font-weight: 700; letter-spacing: -.03em; }
+.brand span { font-size: var(--cf-text-xs); color: var(--cf-text-muted); margin-left: auto; font-family: var(--cf-font-mono); }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-label { font-size: var(--cf-text-xs); color: var(--cf-text-muted); font-weight: 600; padding: var(--cf-space-4) var(--cf-space-3) var(--cf-space-1); }
+.nav a { display: flex; align-items: center; gap: var(--cf-space-3); padding: 7px var(--cf-space-3); border-radius: var(--cf-radius-md); color: var(--cf-text-2); text-decoration: none; font-weight: 500; transition: background var(--cf-dur-fast); }
+.nav a:hover { background: var(--cf-surface-sunken); color: var(--cf-text); }
+.nav a[aria-current="page"] { background: var(--cf-accent-soft); color: var(--cf-accent-text); font-weight: 600; }
+.sidebar-foot { margin-top: auto; padding: var(--cf-space-3); border-top: 1px solid var(--cf-line); font-size: var(--cf-text-xs); color: var(--cf-text-muted); line-height: 1.6; }
+.sidebar-foot .row { gap: 6px; }
+
+.main { display: grid; grid-template-rows: var(--cf-topbar-h) minmax(0, 1fr); min-width: 0; min-height: 0; }
+.topbar { display: flex; align-items: center; gap: var(--cf-space-3); padding: 0 var(--cf-space-6); border-bottom: 1px solid var(--cf-line); background: var(--cf-surface); }
+.crumbs { display: flex; align-items: center; gap: var(--cf-space-2); font-size: var(--cf-text-sm); color: var(--cf-text-muted); min-width: 0; }
+.crumbs a { color: var(--cf-text-muted); text-decoration: none; }
+.crumbs a:hover { color: var(--cf-text); text-decoration: underline; }
+.crumbs strong { color: var(--cf-text); font-weight: 600; white-space: nowrap; }
+.health { display: inline-flex; align-items: center; gap: var(--cf-space-2); padding: 5px var(--cf-space-3); border-radius: var(--cf-radius-pill); border: 1px solid var(--cf-line); font-size: var(--cf-text-sm); color: var(--cf-text-2); text-decoration: none; background: var(--cf-surface); }
+.health:hover { border-color: var(--cf-line-strong); }
+.health .sep { width: 1px; height: 14px; background: var(--cf-line); }
+.content { overflow: auto; min-height: 0; }
+
+.menu-wrap { position: relative; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--cf-line); background: var(--cf-accent-soft); color: var(--cf-accent-text); font-weight: 650; font-size: var(--cf-text-sm); display: grid; place-items: center; padding: 0; }
+.menu { position: absolute; right: 0; top: calc(100% + 6px); width: 260px; background: var(--cf-surface); border: 1px solid var(--cf-line); border-radius: var(--cf-radius-lg); box-shadow: var(--cf-shadow-3); padding: var(--cf-space-2); z-index: 50; }
+.menu .who { padding: var(--cf-space-2) var(--cf-space-3) var(--cf-space-3); border-bottom: 1px solid var(--cf-line); margin-bottom: var(--cf-space-2); }
+.menu .who b { display: block; }
+.menu .who span { font-size: var(--cf-text-xs); color: var(--cf-text-muted); }
+.menu a, .menu button { display: flex; align-items: center; gap: var(--cf-space-3); width: 100%; padding: 7px var(--cf-space-3); border: 0; border-radius: var(--cf-radius-md); background: none; color: var(--cf-text-2); text-decoration: none; font-size: var(--cf-text-sm); text-align: left; }
+.menu a:hover, .menu button:hover { background: var(--cf-surface-sunken); color: var(--cf-text); }
+.menu hr { border: 0; border-top: 1px solid var(--cf-line); margin: var(--cf-space-2) 0; }
+.menu .menu-label { font-size: var(--cf-text-xs); color: var(--cf-text-muted); padding: var(--cf-space-1) var(--cf-space-3); font-weight: 600; }
+.menu .segmented { margin: 2px var(--cf-space-3) var(--cf-space-1); display: flex; }
+.menu .segmented button { flex: 1; justify-content: center; padding: 4px 0; }
+
+.foot-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
