@@ -51,8 +51,10 @@ public abstract record GoogleCalendarAnswer
     // Reason is Google's error reason, such as insufficientPermissions, when it gave one.
     public sealed record Refused(int StatusCode, string? Reason) : GoogleCalendarAnswer;
 
-    // A timeout, a connection failure, 408, 429, 5xx, a rate limit, or an answer CretFlow could not read.
-    public sealed record Unavailable(string Cause) : GoogleCalendarAnswer;
+    // A timeout, a connection failure, 408, 429, 5xx, a rate limit, or an answer CretFlow could not read. RateLimited
+    // is true only for Google's refusal for a rate limit (429, or 403 with a rate-limit reason): an answer that carried
+    // out nothing.
+    public sealed record Unavailable(string Cause, bool RateLimited = false) : GoogleCalendarAnswer;
 }
 
 public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCalendarListClient
@@ -153,8 +155,9 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
         return status switch
         {
             404 when notFoundIsAnAnswer => new GoogleCalendarAnswer.NotFound(),
-            408 or 429 or >= 500 => new GoogleCalendarAnswer.Unavailable($"HTTP {status}"),
-            403 when reason is not null && RateLimitReasons.Contains(reason) => new GoogleCalendarAnswer.Unavailable($"HTTP {status} {reason}"),
+            429 => new GoogleCalendarAnswer.Unavailable($"HTTP {status}", RateLimited: true),
+            408 or >= 500 => new GoogleCalendarAnswer.Unavailable($"HTTP {status}"),
+            403 when reason is not null && RateLimitReasons.Contains(reason) => new GoogleCalendarAnswer.Unavailable($"HTTP {status} {reason}", RateLimited: true),
             >= 400 and < 500 => new GoogleCalendarAnswer.Refused(status, reason),
             _ => new GoogleCalendarAnswer.Unavailable($"HTTP {status}"),
         };

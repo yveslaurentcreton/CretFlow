@@ -211,22 +211,72 @@ public sealed class GoogleCalendarTests : IDisposable
         Assert.Empty(await CalendarsAsync(browser, connectionId));
     }
 
-    [Fact]
-    public async Task Create_InsertAnsweredWithA503_IsSentOnceAndAnswersServiceUnavailable()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    public async Task Create_InsertSentWithoutAUsableAnswer_IsSentOnceAndSaysTheCalendarMayExist(HttpStatusCode statusCode, string body)
     {
         // Arrange
         using var application = Application();
         using var browser = await Browser.WithOwnerAsync(application);
         var connectionId = await ConnectedAsync(browser, "created");
-        _calendar.AnswerNext(HttpStatusCode.ServiceUnavailable, "");
+        _calendar.AnswerNext(statusCode, body);
 
         // Act
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" });
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" });
 
         // Assert
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.True(problem.GetProperty("calendarMayExist").GetBoolean());
+        Assert.Contains("Google Calendar", problem.GetProperty("title").GetString(), StringComparison.Ordinal);
         Assert.Single(_calendar.Requests, request => request.Method == HttpMethod.Post);
+        Assert.Contains(application.Logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("may have created", StringComparison.Ordinal) && entry.Message.Contains(connectionId.ToString(), StringComparison.Ordinal));
         Assert.Empty(await CalendarsAsync(browser, connectionId));
+    }
+
+    [Fact]
+    public async Task Create_NoAccessTokenForNow_SendsNothingAndAnswersTryAgain()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedAsync(browser, "created");
+        _clock.Advance(TimeSpan.FromHours(1));
+        for (var i = 0; i < 4; i++)
+        {
+            _tokenEndpoint.AnswerNext(HttpStatusCode.ServiceUnavailable);
+        }
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        AssertTryAgain(await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken));
+        Assert.Empty(_calendar.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "")]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}""")]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"userRateLimitExceeded"}]}}""")]
+    public async Task Create_InsertRefusedForARateLimit_AnswersTryAgain(HttpStatusCode statusCode, string body)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedAsync(browser, "created");
+        _calendar.AnswerNext(statusCode, body);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/calendars", new { name = "Contoso" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        AssertTryAgain(await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken));
+        Assert.Single(_calendar.Requests, request => request.Method == HttpMethod.Post);
     }
 
     [Fact]
@@ -528,6 +578,12 @@ public sealed class GoogleCalendarTests : IDisposable
         }
 
         return answers;
+    }
+
+    private static void AssertTryAgain(JsonElement problem)
+    {
+        Assert.Equal("Google cannot be reached right now. Try again in a moment.", problem.GetProperty("title").GetString());
+        Assert.False(problem.TryGetProperty("calendarMayExist", out _));
     }
 
     private static async Task<bool> WaitForAsync(Func<bool> condition)

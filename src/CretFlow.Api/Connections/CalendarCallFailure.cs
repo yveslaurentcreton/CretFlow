@@ -14,8 +14,13 @@ internal enum CalendarCallFailureKind
 
     ReauthorizationRequired,
 
-    // No access token for now, or Google did not answer in time: nothing changed, a later request may succeed.
+    // No access token for now, Google did not answer a read in time, or Google refused for a rate limit: nothing
+    // changed, a later request may succeed.
     TemporarilyUnavailable,
+
+    // The insert was sent but got no usable answer (no answer, a timeout, 408, 5xx, an unreadable answer): Google may
+    // have created the calendar all the same, so trying again may create a second one.
+    InsertUnanswered,
 
     // Google refused the access token or the permission.
     Refused,
@@ -42,7 +47,9 @@ internal sealed partial class GoogleCalendarCalls(
     // Sent once. The access token is had on the request's token; the insert itself is sent on sendToken, which the
     // caller does not tie to the browser. When no answer came, Google may have created the calendar all the same.
     public Task<CalendarCall> CreateAsync(Guid connectionId, string name, CancellationToken cancellationToken, CancellationToken sendToken) =>
-        CallAsync(connectionId, "the calendar insert", (token, cancellation) => _calendarApi.CreateCalendarAsync(token, name, cancellation), cancellationToken, sendToken);
+        CallAsync(connectionId, InsertOperation, (token, cancellation) => _calendarApi.CreateCalendarAsync(token, name, cancellation), cancellationToken, sendToken);
+
+    private const string InsertOperation = "the calendar insert";
 
     private async Task<CalendarCall> CallAsync(
         Guid connectionId,
@@ -57,7 +64,17 @@ internal sealed partial class GoogleCalendarCalls(
             return new CalendarCall.Failed(TokenFailure(token));
         }
 
-        var answer = await call(issued.AccessToken, sendToken ?? cancellationToken);
+        GoogleCalendarAnswer answer;
+        try
+        {
+            answer = await call(issued.AccessToken, sendToken ?? cancellationToken);
+        }
+        catch (OperationCanceledException) when (operation == InsertOperation && sendToken is { IsCancellationRequested: true })
+        {
+            // The application stops while the insert is in flight.
+            answer = new GoogleCalendarAnswer.Unavailable("no answer before the application stopped");
+        }
+
         return answer is GoogleCalendarAnswer.Calendars or GoogleCalendarAnswer.Calendar
             ? new CalendarCall.Answered(answer)
             : new CalendarCall.Failed(GoogleFailure(connectionId, operation, answer));
@@ -90,9 +107,15 @@ internal sealed partial class GoogleCalendarCalls(
                 }
 
                 return new(CalendarCallFailureKind.Refused);
+            case GoogleCalendarAnswer.Unavailable { RateLimited: false } unavailable when operation == InsertOperation:
+                LogInsertUnanswered(_logger, connectionId, unavailable.Cause);
+                return new(CalendarCallFailureKind.InsertUnanswered);
             case GoogleCalendarAnswer.Unavailable unavailable:
                 LogUnavailable(_logger, operation, connectionId, unavailable.Cause);
                 return new(CalendarCallFailureKind.TemporarilyUnavailable);
+            case { } other when operation == InsertOperation:
+                LogInsertUnanswered(_logger, connectionId, other.GetType().Name);
+                return new(CalendarCallFailureKind.InsertUnanswered);
             default:
                 LogUnexpected(_logger, operation, connectionId, answer.GetType().Name);
                 return new(CalendarCallFailureKind.TemporarilyUnavailable);
@@ -104,6 +127,9 @@ internal sealed partial class GoogleCalendarCalls(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Calendar API is unavailable for {Operation} of connection {ConnectionId}: {Cause}")]
     private static partial void LogUnavailable(ILogger logger, string operation, Guid connectionId, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The calendar insert for connection {ConnectionId} got no usable answer ({Cause}); Google may have created the calendar")]
+    private static partial void LogInsertUnanswered(ILogger logger, Guid connectionId, string cause);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Calendar API gave {Operation} of connection {ConnectionId} an unexpected answer: {Answer}")]
     private static partial void LogUnexpected(ILogger logger, string operation, Guid connectionId, string answer);

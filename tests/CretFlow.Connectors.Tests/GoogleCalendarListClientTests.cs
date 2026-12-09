@@ -95,6 +95,25 @@ public sealed class GoogleCalendarListClientTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "", true)]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}""", true)]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"userRateLimitExceeded"}]}}""", true)]
+    [InlineData(HttpStatusCode.RequestTimeout, "", false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "", false)]
+    [InlineData(HttpStatusCode.OK, "synthetic-unreadable-value", false)]
+    public async Task CreateCalendar_RateLimitOrAnotherUnavailableAnswer_IsMarkedRateLimitedOnlyForGooglesRateLimit(HttpStatusCode statusCode, string body, bool rateLimited)
+    {
+        // Arrange
+        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, body))) { BaseAddress = GoogleCalendarApi.BaseAddress });
+
+        // Act
+        var answer = await client.CreateCalendarAsync(AccessToken, "Contoso", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(rateLimited, Assert.IsType<GoogleCalendarAnswer.Unavailable>(answer).RateLimited);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Unauthorized, """{"error":{"code":401,"errors":[{"reason":"authError"}]}}""", typeof(GoogleCalendarAnswer.Refused))]
     [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}]}}""", typeof(GoogleCalendarAnswer.Refused))]
     [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}""", typeof(GoogleCalendarAnswer.Unavailable))]

@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace CretFlow.Api.Connections;
 
 // The calendars of a Google connection and its target calendar. A connection that is not connected answers 409 with
-// its state; no access token for now, or Google not answering, 503; Google refusing CretFlow's access, 502.
+// its state; no access token for now, or Google not answering, 503 (for an insert sent without a usable answer, with
+// calendarMayExist); Google refusing CretFlow's access, 502.
 internal static class ConnectionCalendarEndpoints
 {
     public static IEndpointRouteBuilder MapConnectionCalendarEndpoints(this IEndpointRouteBuilder endpoints)
@@ -112,6 +113,10 @@ internal static class ConnectionCalendarEndpoints
         CalendarCallFailureKind.TemporarilyUnavailable => TypedResults.Problem(
             title: "Google cannot be reached right now. Try again in a moment.",
             statusCode: StatusCodes.Status503ServiceUnavailable),
+        CalendarCallFailureKind.InsertUnanswered => TypedResults.Problem(
+            title: "Google did not answer in a usable way, but it may have created the calendar all the same. Look in Google Calendar before you try again.",
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            extensions: new Dictionary<string, object?> { ["calendarMayExist"] = true }),
         CalendarCallFailureKind.Refused => TypedResults.Problem(
             title: "Google refused CretFlow's access to the calendars. Try again; if this persists, re-authorize the connection.",
             statusCode: StatusCodes.Status502BadGateway),
