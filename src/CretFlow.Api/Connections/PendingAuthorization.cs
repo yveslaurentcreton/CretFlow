@@ -62,6 +62,10 @@ internal sealed class PendingAuthorization
     // What CretFlow's own refusal names, such as the missing scope; never a code or token of the grant.
     public string? FailureDetail { get; private set; }
 
+    // Where the provider refused, so the explanation read later is the one for that stage. Null for a failure recorded
+    // before S-015, which explained every provider error as a redemption's.
+    public ProviderErrorStage? ProviderErrorStage { get; private set; }
+
     public ConnectionReconfiguration? Reconfiguration =>
         ReconfiguredSettings is null || ReconfiguredRequiredScopes is null
             ? null
@@ -130,9 +134,10 @@ internal sealed class PendingAuthorization
     }
 
     // The provider's answer, as the owner sees it; never a code or token of the grant.
-    public void FailAtProvider(ProviderError providerError, string providerCode)
+    public void FailAtProvider(ProviderError providerError, string providerCode, ProviderErrorStage stage)
     {
         EnsureUsedAndOpen();
+        ProviderErrorStage = stage;
         Outcome = PendingAuthorizationOutcome.Failed;
         FailureReason = AuthorizationFailureReason.ProviderError;
         ProviderCode = Truncate(providerCode, ConnectionColumns.ProviderCodeMaximumLength);

@@ -19,23 +19,32 @@ internal static class ConnectionSeed
         string label,
         string refreshToken,
         string? clientSecret,
-        ReauthorizationReason? reauthorizationReason = null)
+        ReauthorizationReason? reauthorizationReason = null,
+        string provider = ProviderKeys.Microsoft365,
+        DateOnly? secretExpiresOn = null)
     {
         await using var scope = application.Services.CreateAsyncScope();
         var protector = scope.ServiceProvider.GetRequiredService<ICredentialProtector>();
-        var settings = new ProviderSettings
-        {
-            ClientId = $"client-of-{label.ToLowerInvariant()}",
-            TenantId = TenantId,
-            Shape = clientSecret is null ? RegistrationShape.Public : RegistrationShape.Web,
-            RedirectChoice = clientSecret is null ? RedirectChoice.Localhost : RedirectChoice.Public,
-        };
+        var settings = provider == ProviderKeys.Google
+            ? new ProviderSettings
+            {
+                ClientId = $"client-of-{label.ToLowerInvariant()}",
+                CalendarAccess = CalendarAccess.Created,
+                RedirectChoice = RedirectChoice.Localhost,
+            }
+            : new ProviderSettings
+            {
+                ClientId = $"client-of-{label.ToLowerInvariant()}",
+                TenantId = TenantId,
+                Shape = clientSecret is null ? RegistrationShape.Public : RegistrationShape.Web,
+                RedirectChoice = clientSecret is null ? RedirectChoice.Localhost : RedirectChoice.Public,
+            };
         var secret = clientSecret is null ? (ProtectedCredential?)null : protector.Protect(CredentialKind.ClientSecret, clientSecret);
         var connection = Connection.Create(
             Guid.NewGuid(),
-            ProviderKeys.Microsoft365,
+            provider,
             label,
-            new ConnectionAppDetails(settings, secret, SecretExpiresOn: null),
+            new ConnectionAppDetails(settings, secret, secretExpiresOn),
             [SyntheticAuthorizationProfile.RequiredScope]);
         var completion = connection.CompleteAuthorization(
             new AuthorizationGrant

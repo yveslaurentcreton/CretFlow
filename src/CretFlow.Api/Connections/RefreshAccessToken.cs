@@ -5,9 +5,10 @@ namespace CretFlow.Api.Connections;
 
 // Redeems a connection's stored refresh token for a new access token. A new refresh token from the provider is
 // stored in the same save as the refresh time; without one the stored token stays. Nothing is sent for a connection
-// that needs re-authorization. A failure for good (an OAuth error that needs the owner, a missing scope, another
-// account, values that do not decrypt) moves the connection to ReauthorizationRequired, and its access token in memory
-// is revoked in the same step; any other failure leaves the connection as it is (REQ-010). Every save runs under the
+// that needs re-authorization; its attention item was last seen then. A failure for good (an OAuth error that needs the
+// owner, a missing scope, another account, values that do not decrypt) moves the connection to ReauthorizationRequired
+// and raises its attention item in the same save, and its access token in memory is revoked in the same step; any
+// other failure leaves the connection as it is (REQ-010). Every save runs under the
 // connection's version check: one that loses to another writer of the connection, such as a re-authorization, discards
 // what this refresh learned, so the outcome is TemporarilyUnavailable and the next refresh uses what that writer
 // stored.
@@ -18,6 +19,7 @@ internal sealed partial class RefreshAccessToken(
     ICredentialProtector protector,
     ITokenEndpointClient tokenEndpoint,
     AccessTokenCache accessTokens,
+    ConnectionAttention attention,
     TimeProvider timeProvider,
     ILogger<RefreshAccessToken> logger)
 {
@@ -27,6 +29,7 @@ internal sealed partial class RefreshAccessToken(
     private readonly ICredentialProtector _protector = protector;
     private readonly ITokenEndpointClient _tokenEndpoint = tokenEndpoint;
     private readonly AccessTokenCache _accessTokens = accessTokens;
+    private readonly ConnectionAttention _attention = attention;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<RefreshAccessToken> _logger = logger;
 
@@ -40,6 +43,7 @@ internal sealed partial class RefreshAccessToken(
 
         if (connection is { State: ConnectionState.ReauthorizationRequired, Reason: { } reason })
         {
+            await SeeAgainAsync(connection, cancellationToken);
             return new TokenRefreshOutcome.ReauthorizationRequired(reason);
         }
 
@@ -162,6 +166,7 @@ internal sealed partial class RefreshAccessToken(
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
         }
 
+        await _attention.NeedsReauthorizationAsync(connection, failure, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         _accessTokens.Forget(connection.Id);
         try
         {
@@ -178,6 +183,26 @@ internal sealed partial class RefreshAccessToken(
         LogReauthorizationRequired(_logger, connection.Id, failure.Reason, failure.ProviderCode);
         return new TokenRefreshOutcome.PermanentFailure(failure.Reason, failure.ProviderCode, failure.Scope ?? failure.Detail);
     }
+
+    // Only when the item was last seen: the answer stays "re-authorization required" whether or not that is recorded.
+    private async Task SeeAgainAsync(Connection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _attention.StillNeedsReauthorizationAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException or ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            LogNotSeenAgain(_logger, connection.Id, exception.GetType().FullName);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "When the attention item of connection {ConnectionId} was last seen could not be recorded ({ExceptionType})")]
+    private static partial void LogNotSeenAgain(ILogger logger, Guid connectionId, string? exceptionType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The access token of connection {ConnectionId} was refreshed; a new refresh token was stored: {Rotated}")]
     private static partial void LogRefreshed(ILogger logger, Guid connectionId, bool rotated);

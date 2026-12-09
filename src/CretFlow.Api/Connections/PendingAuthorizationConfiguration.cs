@@ -28,6 +28,7 @@ internal sealed class PendingAuthorizationConfiguration : IEntityTypeConfigurati
         builder.Property(pending => pending.ProviderDescription).HasMaxLength(PendingAuthorization.DescriptionMaximumLength);
         builder.Property(pending => pending.FailureReason).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
         builder.Property(pending => pending.FailureDetail).HasMaxLength(PendingAuthorization.DescriptionMaximumLength);
+        builder.Property(pending => pending.ProviderErrorStage).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
 
         // The update that marks the authorization used succeeds only while it is unused, so two redirects with the
         // same state cannot both redeem the code.

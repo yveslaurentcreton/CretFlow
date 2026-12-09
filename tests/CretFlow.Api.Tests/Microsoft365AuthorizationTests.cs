@@ -505,6 +505,63 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         }
     }
 
+    // S-015: the same invalid_grant without an AADSTS number is an expired grant at a refresh and an expired sign-in code
+    // at a redemption.
+    [Fact]
+    public async Task InvalidGrantWithoutANumber_AtARefreshAndAtARedemption_IsExplainedForItsStage()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await CreateWebAsync(browser);
+        (await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId)).Redirect.Dispose();
+        _clock.Advance(TimeSpan.FromHours(1));
+        _tokenEndpoint.AnswerNextWithBody(HttpStatusCode.BadRequest, "application/json", """{"error":"invalid_grant","error_description":"synthetic description without a number"}""");
+
+        // Act
+        var refresh = await application.Services.GetRequiredService<IAccessTokenSource>().GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+        var item = Assert.Single(await AttentionTests.ItemsAsync(browser));
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+        var code = _tokenEndpoint.SignIn(started.AuthorizationUrl);
+        _tokenEndpoint.ExpireCode(code);
+        (await OAuthFlow.CallbackAsync(browser, OAuthFlow.Query(code, started.State))).Dispose();
+        var redemption = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+
+        // Assert
+        Assert.Equal(ReauthorizationReason.GrantRejected, Assert.IsType<AccessTokenResult.ReauthorizationRequired>(refresh).Reason);
+        Assert.Equal("invalid_grant", item.GetProperty("details").GetProperty("providerCode").GetString());
+        Assert.Equal("refresh", item.GetProperty("details").GetProperty("stage").GetString());
+        var explanation = item.GetProperty("explanation");
+        Assert.Contains("authorization expired or was revoked", explanation.GetProperty("text").GetString(), StringComparison.Ordinal);
+        Assert.Equal(Microsoft365GuideSections.Reauthorization, explanation.GetProperty("guideSection").GetString());
+        Assert.Equal("reauthorize", item.GetProperty("action").GetProperty("kind").GetString());
+        Assert.Equal("failed", redemption.GetProperty("status").GetString());
+        Assert.Equal("invalid_grant", redemption.GetProperty("providerCode").GetString());
+        Assert.Contains("sign-in code expired", redemption.GetProperty("explanation").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvalidGrantWithoutANumber_AtTheRedirect_IsShownVerbatimWithoutTheExplanationOfAnotherStage()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await CreateWebAsync(browser);
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+
+        // Act
+        (await OAuthFlow.CallbackAsync(browser, $"error=invalid_grant&state={Uri.EscapeDataString(started.State)}")).Dispose();
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+
+        // Assert
+        Assert.Equal("failed", outcome.GetProperty("status").GetString());
+        Assert.Equal("invalid_grant", outcome.GetProperty("providerCode").GetString());
+        Assert.Equal(JsonValueKind.Null, outcome.GetProperty("explanation").ValueKind);
+        Assert.Equal(Microsoft365GuideSections.Troubleshooting, outcome.GetProperty("guideSection").GetString());
+        Assert.Equal("Redirect", SqliteFile.Scalar(_directory.DatabasePath, "SELECT ProviderErrorStage FROM PendingAuthorizations"));
+        Assert.Equal(0, _tokenEndpoint.RequestCount);
+    }
+
     [Fact]
     public async Task SetupFacts_HttpsPublicUrl_ListRedirectAndPlatformPerShapeAndThePermissionsWithTheirMeaning()
     {

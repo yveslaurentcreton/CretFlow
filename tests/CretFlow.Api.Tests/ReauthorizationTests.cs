@@ -59,6 +59,10 @@ public sealed class ReauthorizationTests : IDisposable
         Assert.Equal(ConnectionApiValues.Of(reason), connection.GetProperty("reason").GetString());
         Assert.Equal(error, connection.GetProperty("providerCode").GetString());
         Assert.Equal(SeededRefreshToken, StoredRefreshToken(application));
+        var item = Assert.Single(await AttentionTests.ItemsAsync(browser));
+        Assert.Equal(ConnectionApiValues.Of(reason), item.GetProperty("details").GetProperty("reason").GetString());
+        Assert.Equal(error, item.GetProperty("details").GetProperty("providerCode").GetString());
+        Assert.Equal("refresh", item.GetProperty("details").GetProperty("stage").GetString());
     }
 
     [Fact]
@@ -79,6 +83,9 @@ public sealed class ReauthorizationTests : IDisposable
         Assert.Equal("reauthorizationRequired", connection.GetProperty("state").GetString());
         Assert.Equal("scopeMissing", connection.GetProperty("reason").GetString());
         Assert.Equal([SyntheticAuthorizationProfile.RequiredScope], connection.GetProperty("grantedScopes").EnumerateArray().Select(scope => scope.GetString()));
+        var details = Assert.Single(await AttentionTests.ItemsAsync(browser)).GetProperty("details");
+        Assert.Equal("scopeMissing", details.GetProperty("reason").GetString());
+        Assert.Equal(SyntheticAuthorizationProfile.RequiredScope, details.GetProperty("scope").GetString());
     }
 
     [Fact]
@@ -99,6 +106,7 @@ public sealed class ReauthorizationTests : IDisposable
         var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
         Assert.Equal(("reauthorizationRequired", "keysMissing"), (connection.GetProperty("state").GetString(), connection.GetProperty("reason").GetString()));
         Assert.Equal("not-a-protected-value", ConnectionSeed.StoredValues(_directory, Label).RefreshToken);
+        Assert.Equal("keysMissing", Assert.Single(await AttentionTests.ItemsAsync(browser)).GetProperty("details").GetProperty("reason").GetString());
     }
 
     public static TheoryData<HttpStatusCode, string?, string?, string?> TransientAnswers() => new()
@@ -160,6 +168,7 @@ public sealed class ReauthorizationTests : IDisposable
         Assert.Equal("connected", connection.GetProperty("state").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, connection.GetProperty("reason").ValueKind);
         Assert.Equal(SeededRefreshToken, StoredRefreshToken(application));
+        Assert.Empty(await AttentionTests.ItemsAsync(browser));
     }
 
     [Fact]
@@ -223,6 +232,8 @@ public sealed class ReauthorizationTests : IDisposable
         var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
         Assert.Equal("connected", connection.GetProperty("state").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, connection.GetProperty("reason").ValueKind);
+        Assert.Empty(await AttentionTests.ItemsAsync(browser));
+        Assert.Empty(await AttentionTests.ItemsAsync(browser, "resolved"));
     }
 
     // Rule 3 of the security review: the access token in memory goes in the step that moves the connection.

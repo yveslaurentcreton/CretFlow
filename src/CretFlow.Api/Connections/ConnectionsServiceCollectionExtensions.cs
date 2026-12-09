@@ -25,6 +25,8 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<CompletePastedAuthorization>();
         services.AddScoped<RefreshAccessToken>();
         services.AddScoped<RemoveOldAuthorizations>();
+        services.AddScoped<ConnectionAttention>();
+        services.AddScoped<Attention.IAttentionSubjects, ConnectionAttentionSubjects>();
         services.AddScoped<GoogleCalendarCalls>();
         services.AddScoped<ListConnectionCalendars>();
         services.AddScoped<CreateConnectionCalendar>();

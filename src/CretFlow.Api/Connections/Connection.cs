@@ -10,6 +10,9 @@ internal sealed class Connection
 {
     public const int LabelMaximumLength = 100;
 
+    // REQ-012: the warning starts this many days before the secret's expiry date.
+    public const int SecretWarningDays = 30;
+
     private readonly List<ConnectionCalendar> _calendars = [];
 
     private Connection()
@@ -81,6 +84,9 @@ internal sealed class Connection
 
     public bool IsSufficient => MissingScopes(GrantedScopes, RequiredScopes).Count == 0;
 
+    // Only a Microsoft 365 Web registration's secret has an expiry date that the owner may enter.
+    public bool HasSecretExpiry => Provider == ProviderKeys.Microsoft365 && Shape == RegistrationShape.Web && ClientSecret is not null;
+
     // Throws for details that break the secret rules: the caller checks them first and answers the owner.
     public static Connection Create(Guid id, string provider, string label, ConnectionAppDetails appDetails, IEnumerable<string> requiredScopes)
     {
@@ -123,6 +129,20 @@ internal sealed class Connection
     }
 
     public static string NormalizeLabel(string label) => label.Trim().ToUpperInvariant();
+
+    // REQ-012, in UTC dates: from 30 days before the expiry date up to and including it the secret expires soon, and
+    // after it the secret has expired. Without a date nothing is known, so nothing is warned of.
+    public SecretWarning? SecretWarningOn(DateOnly today)
+    {
+        if (!HasSecretExpiry || SecretExpiresOn is not { } expiresOn)
+        {
+            return null;
+        }
+
+        return today > expiresOn ? SecretWarning.SecretExpired
+            : today >= expiresOn.AddDays(-SecretWarningDays) ? SecretWarning.SecretExpiresSoon
+            : null;
+    }
 
     public void Rename(string label)
     {
@@ -292,6 +312,12 @@ internal sealed class Connection
 
     private static List<string> MissingScopes(IReadOnlySet<string> grantedScopes, IReadOnlySet<string> requiredScopes) =>
         requiredScopes.Where(scope => !grantedScopes.Contains(scope)).Order(StringComparer.Ordinal).ToList();
+}
+
+internal enum SecretWarning
+{
+    SecretExpiresSoon,
+    SecretExpired,
 }
 
 internal enum ConnectionState
