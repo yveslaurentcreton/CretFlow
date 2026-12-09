@@ -4,11 +4,18 @@ namespace CretFlow.Api.Tests;
 
 internal sealed class TestDirectory : IDisposable
 {
+    // A disk that stalls on fsync makes tests on a real SQLite file run into their bounded waits; this variable
+    // moves the test directories elsewhere, for example to a memory-backed /dev/shm.
+    public const string ParentVariable = "CRETFLOW_TEST_DIR";
+
     public TestDirectory()
     {
-        Root = Path.Combine(Path.GetTempPath(), "cretflow-tests", Guid.NewGuid().ToString("N"));
+        Root = Path.Combine(Parent(Environment.GetEnvironmentVariable(ParentVariable)), "cretflow-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
     }
+
+    public static string Parent(string? configured) =>
+        string.IsNullOrWhiteSpace(configured) ? Path.GetTempPath() : Path.GetFullPath(configured);
 
     public string Root { get; }
 

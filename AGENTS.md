@@ -147,6 +147,16 @@ separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
 file in a temporary directory per test (`CretFlowApplication`).
 
+The test directories live under the system's temporary directory. On a
+machine whose disk stalls on `fsync`, tests on the real SQLite file can run
+into their bounded waits or SQLite's busy timeout ("database is locked"); set
+`CRETFLOW_TEST_DIR` to another parent directory, such as the memory-backed
+`/dev/shm` on Linux:
+
+```sh
+CRETFLOW_TEST_DIR=/dev/shm dotnet test
+```
+
 ## Access
 
 `src/CretFlow.Api/Access` holds the single owner account on ASP.NET Core
