@@ -18,7 +18,7 @@ const instanceItems: NavItem[] = [{ screen: 'settings', icon: 'settings', label:
 
 export function Sidebar({ current }: { current: Screen }) {
   const navLink = (item: NavItem) => (
-    <Link key={item.screen} href={pathFor(item.screen)} aria-current={item.screen === current ? 'page' : undefined}>
+    <Link key={item.screen} href={pathFor(item.screen)} aria-current={item.screen === sectionOf(current) ? 'page' : undefined}>
       <Icon name={item.icon} />
       <span>{t(item.label)}</span>
     </Link>
@@ -63,4 +63,9 @@ function SidebarFoot() {
       <div className="foot-url">{host}</div>
     </div>
   );
+}
+
+// The account page belongs to Settings.
+function sectionOf(screen: Screen): Screen {
+  return screen === 'account' ? 'settings' : screen;
 }

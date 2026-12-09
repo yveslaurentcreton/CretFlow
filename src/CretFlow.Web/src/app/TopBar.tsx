@@ -5,7 +5,7 @@ import { Link } from './Link';
 import { OwnerMenu } from './OwnerMenu';
 import { useTheme } from './theme';
 
-export function TopBar({ title, owner }: { title: string; owner: Owner }) {
+export function TopBar({ title, owner, onSignedOut }: { title: string; owner: Owner; onSignedOut: () => void }) {
   const { theme, choose } = useTheme();
   const nextTheme = theme === 'dark' ? 'light' : 'dark';
 
@@ -30,7 +30,7 @@ export function TopBar({ title, owner }: { title: string; owner: Owner }) {
       >
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
-      <OwnerMenu owner={owner} />
+      <OwnerMenu owner={owner} onSignedOut={onSignedOut} />
     </header>
   );
 }

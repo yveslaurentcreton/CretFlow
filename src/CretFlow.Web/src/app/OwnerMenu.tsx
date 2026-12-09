@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Owner } from '../api/session';
+import { signOut, type Owner } from '../api/session';
 import { t, type MessageKey } from '../messages/messages';
 import { Icon, type IconName } from './Icon';
 import { Link } from './Link';
+import { navigate, pathFor } from './router';
 import { useTheme, type ThemeChoice } from './theme';
 
 const themeChoices: { choice: ThemeChoice; icon: IconName; label: MessageKey }[] = [
@@ -20,8 +21,9 @@ export function initialsOf(name: string): string {
     .join('');
 }
 
-export function OwnerMenu({ owner }: { owner: Owner }) {
+export function OwnerMenu({ owner, onSignedOut }: { owner: Owner; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const { choice, choose } = useTheme();
   const wrap = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -51,6 +53,17 @@ export function OwnerMenu({ owner }: { owner: Owner }) {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [open]);
+
+  const leave = async () => {
+    setSigningOut(true);
+    const signedOut = await signOut();
+    setSigningOut(false);
+    if (signedOut) {
+      setOpen(false);
+      navigate(pathFor('overview'));
+      onSignedOut();
+    }
+  };
 
   return (
     <div className="menu-wrap" ref={wrap}>
@@ -82,10 +95,19 @@ export function OwnerMenu({ owner }: { owner: Owner }) {
             ))}
           </div>
           <hr />
-          <Link href="/settings" onClick={() => setOpen(false)}>
+          <Link href={pathFor('settings')} onClick={() => setOpen(false)}>
             <Icon name="settings" size="sm" />
             {t('nav.settings')}
           </Link>
+          <Link href={pathFor('account')} onClick={() => setOpen(false)}>
+            <Icon name="key" size="sm" />
+            {t('owner.changePassword')}
+          </Link>
+          <hr />
+          <button type="button" disabled={signingOut} onClick={() => void leave()}>
+            <Icon name="logout" size="sm" />
+            {t(signingOut ? 'owner.signingOut' : 'owner.signOut')}
+          </button>
         </div>
       ) : null}
     </div>

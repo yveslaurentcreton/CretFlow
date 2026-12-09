@@ -9,21 +9,45 @@ const owner = { userName: 'alex', displayName: 'Alex Example' };
 let root: Root | undefined;
 let container: HTMLElement | undefined;
 
-function serverAnswers(session: { status: number; body?: unknown }) {
-  const fetch = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url === '/api/session') {
-      return new Response(session.body === undefined ? null : JSON.stringify(session.body), { status: session.status });
-    }
+type Answer = { status: number; body?: unknown };
+type Route = Answer | ((init: RequestInit | undefined) => Answer);
 
-    if (url === '/api/settings/public-url') {
+// Answers per "METHOD /path"; the public URL is always known, everything else is 404.
+function server(routes: Record<string, Route>) {
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${String(input)}`;
+    if (key === 'GET /api/settings/public-url') {
       return Response.json({ publicUrl: 'https://cretflow.example.com/', redirectUri: 'https://cretflow.example.com/oauth/callback' });
     }
 
-    return new Response(null, { status: 404 });
+    const route = routes[key];
+    const answer = typeof route === 'function' ? route(init) : (route ?? { status: 404 });
+    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status });
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
+}
+
+function serverAnswers(session: Answer) {
+  return server({ 'GET /api/session': session });
+}
+
+function headersOf(fetch: ReturnType<typeof server>, key: string): Record<string, string> | undefined {
+  const call = fetch.mock.calls.find(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}` === key);
+  return call?.[1]?.headers as Record<string, string> | undefined;
+}
+
+async function type(page: HTMLElement, selector: string, value: string) {
+  const input = page.querySelector(selector) as HTMLInputElement;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await act(async () => {
+    setValue?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function submit(page: HTMLElement) {
+  await act(async () => page.querySelector('form')?.requestSubmit());
 }
 
 async function renderAt(pathname: string): Promise<HTMLElement> {
@@ -44,6 +68,7 @@ function currentNavLink(page: HTMLElement): string | undefined {
 }
 
 afterEach(() => {
+  document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   act(() => root?.unmount());
   container?.remove();
   root = undefined;
@@ -120,7 +145,7 @@ describe('App', () => {
 
   it('submitSignIn_ServerRejects_ShowsTheReason', async () => {
     // Arrange
-    const fetch = serverAnswers({ status: 401 });
+    const fetch = server({ 'GET /api/session': { status: 401 }, 'POST /api/session': { status: 401 } });
     const page = await renderAt('/');
     (page.querySelector('#sign-in-user') as HTMLInputElement).value = 'alex';
     (page.querySelector('#sign-in-password') as HTMLInputElement).value = 'not-the-password';
@@ -131,6 +156,224 @@ describe('App', () => {
     // Assert
     expect(fetch).toHaveBeenCalledWith('/api/session', expect.objectContaining({ method: 'POST' }));
     expect(page.querySelector('[role="alert"]')?.textContent).toBe('The user name or the password is not correct.');
+  });
+
+  it('render_NoSessionAndNoOwner_ShowsTheFirstStartScreen', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
+
+    // Act
+    const page = await renderAt('/flows');
+
+    // Assert
+    expect(page.querySelector('h1')?.textContent).toBe('Create the owner account');
+    expect(page.querySelector('.badge')?.textContent).toBe('First start');
+    expect(page.querySelector('.sidebar')).toBeNull();
+  });
+
+  it('submitSetup_PasswordShorterThanTwelve_ShowsTheRuleAndCreatesNothing', async () => {
+    // Arrange
+    const fetch = server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
+    const page = await renderAt('/');
+    await type(page, '#setup-name', 'Alex Example');
+    await type(page, '#setup-user', 'alex@example.com');
+    await type(page, '#setup-password', 'elevenchars');
+    await type(page, '#setup-repeat', 'elevenchars');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('The password needs at least 12 characters.');
+    expect(page.querySelector('.reqs li')?.className).not.toBe('ok');
+    expect(fetch).not.toHaveBeenCalledWith('/api/setup', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('submitSetup_ValidOwner_SendsTheTokenAndOpensTheOverview', async () => {
+    // Arrange
+    let created = false;
+    document.cookie = 'XSRF-TOKEN=example-token';
+    const fetch = server({
+      'GET /api/session': () => (created ? { status: 200, body: owner } : { status: 401 }),
+      'GET /api/setup': () => ({ status: created ? 404 : 204 }),
+      'POST /api/setup': () => {
+        created = true;
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await type(page, '#setup-name', 'Alex Example');
+    await type(page, '#setup-user', 'alex@example.com');
+    await type(page, '#setup-password', 'example-password-1');
+    await type(page, '#setup-repeat', 'example-password-1');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(headersOf(fetch, 'POST /api/setup')?.['X-XSRF-TOKEN']).toBe('example-token');
+    expect(page.querySelector('h1')?.textContent).toBe('Overview');
+  });
+
+  it('submitSetup_PasswordsDiffer_SaysSoAndCreatesNothing', async () => {
+    // Arrange
+    const fetch = server({ 'GET /api/session': { status: 401 }, 'GET /api/setup': { status: 204 } });
+    const page = await renderAt('/');
+    await type(page, '#setup-name', 'Alex Example');
+    await type(page, '#setup-user', 'alex@example.com');
+    await type(page, '#setup-password', 'example-password-1');
+    await type(page, '#setup-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('The two passwords are not the same.');
+    expect(fetch).not.toHaveBeenCalledWith('/api/setup', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('submitSignIn_AccountLocked_SaysWhenToTryAgain', async () => {
+    // Arrange
+    const until = new Date(2026, 11, 9, 14, 35);
+    server({ 'GET /api/session': { status: 401 }, 'POST /api/session': { status: 423, body: { lockedUntil: until.toISOString() } } });
+    const page = await renderAt('/');
+    await type(page, '#sign-in-user', 'alex@example.com');
+    await type(page, '#sign-in-password', 'example-password-1');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    const time = until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe(`Too many failed attempts. Try again after ${time}.`);
+  });
+
+  it('submitSignIn_TooManyRequests_AsksToWait', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 401 }, 'POST /api/session': { status: 429 } });
+    const page = await renderAt('/');
+    await type(page, '#sign-in-user', 'alex@example.com');
+    await type(page, '#sign-in-password', 'example-password-1');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('Too many sign-in attempts. Wait a minute, then try again.');
+  });
+
+  it('submitSignIn_KeepSignedInUnticked_AsksForASessionThatEndsWithTheBrowser', async () => {
+    // Arrange
+    const fetch = server({ 'GET /api/session': { status: 401 }, 'POST /api/session': { status: 401 } });
+    const page = await renderAt('/');
+    await type(page, '#sign-in-user', 'alex@example.com');
+    await type(page, '#sign-in-password', 'example-password-1');
+    await click(page.querySelector('input[name="keepSignedIn"]'));
+
+    // Act
+    await submit(page);
+
+    // Assert
+    const call = fetch.mock.calls.find(([input, init]) => String(input) === '/api/session' && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ userName: 'alex@example.com', password: 'example-password-1', keepSignedIn: false });
+  });
+
+  it('signOutInOwnerMenu_SignedIn_EndsTheSessionAndShowsSignIn', async () => {
+    // Arrange
+    let signedIn = true;
+    document.cookie = 'XSRF-TOKEN=example-token';
+    const fetch = server({
+      'GET /api/session': () => (signedIn ? { status: 200, body: owner } : { status: 401 }),
+      'DELETE /api/session': () => {
+        signedIn = false;
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/flows');
+    await click(page.querySelector('.avatar'));
+    const signOut = [...page.querySelectorAll('.menu button')].find((button) => button.textContent === 'Sign out');
+
+    // Act
+    await click(signOut);
+
+    // Assert
+    expect(headersOf(fetch, 'DELETE /api/session')?.['X-XSRF-TOKEN']).toBe('example-token');
+    expect(page.querySelector('h1')?.textContent).toBe('Sign in');
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('clickChangePasswordInOwnerMenu_SignedIn_OpensTheAccountScreen', async () => {
+    // Arrange
+    serverAnswers({ status: 200, body: owner });
+    const page = await renderAt('/');
+    await click(page.querySelector('.avatar'));
+
+    // Act
+    await click(page.querySelector('.menu a[href="/settings/account"]'));
+
+    // Assert
+    expect(window.location.pathname).toBe('/settings/account');
+    expect(page.querySelector('h1')?.textContent).toBe('Account');
+    expect(currentNavLink(page)).toBe('Settings');
+    expect(page.querySelector('.kv dd')?.textContent).toBe('Alex Example');
+  });
+
+  it('submitChangePassword_Accepted_ConfirmsAndClearsTheForm', async () => {
+    // Arrange
+    const fetch = server({ 'GET /api/session': { status: 200, body: owner }, 'PUT /api/session/password': { status: 204 } });
+    const page = await renderAt('/settings/account');
+    await type(page, '#account-current', 'example-password-1');
+    await type(page, '#account-new', 'example-password-2');
+    await type(page, '#account-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    const call = fetch.mock.calls.find(([input]) => String(input) === '/api/session/password');
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ currentPassword: 'example-password-1', newPassword: 'example-password-2' });
+    expect(page.querySelector('[role="status"]')?.textContent).toBe('The password was changed. Other browsers are signed out.');
+    expect((page.querySelector('#account-new') as HTMLInputElement).value).toBe('');
+  });
+
+  it('submitChangePassword_WrongCurrentPassword_SaysSo', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'PUT /api/session/password': { status: 400, body: { errors: { currentPassword: ['The current password is not correct.'] } } },
+    });
+    const page = await renderAt('/settings/account');
+    await type(page, '#account-current', 'not-the-password');
+    await type(page, '#account-new', 'example-password-2');
+    await type(page, '#account-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe('The current password is not correct.');
+  });
+
+  it('submitChangePassword_SessionEndedElsewhere_ShowsSignIn', async () => {
+    // Arrange
+    let signedIn = true;
+    server({
+      'GET /api/session': () => (signedIn ? { status: 200, body: owner } : { status: 401 }),
+      'PUT /api/session/password': () => {
+        signedIn = false;
+        return { status: 401 };
+      },
+    });
+    const page = await renderAt('/settings/account');
+    await type(page, '#account-current', 'example-password-1');
+    await type(page, '#account-new', 'example-password-2');
+    await type(page, '#account-repeat', 'example-password-2');
+
+    // Act
+    await submit(page);
+
+    // Assert
+    expect(page.querySelector('h1')?.textContent).toBe('Sign in');
   });
 
   it('render_NoChoiceAndSystemDark_LeavesTheThemeToTheSystem', async () => {

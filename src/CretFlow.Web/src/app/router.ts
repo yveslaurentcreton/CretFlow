@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 
-export type Screen = 'overview' | 'flows' | 'connections' | 'activity' | 'settings' | 'not-found';
+export type Screen = 'overview' | 'flows' | 'connections' | 'activity' | 'settings' | 'account' | 'not-found';
 
 const screensBySection: Record<string, Screen> = {
   flows: 'flows',
@@ -11,18 +11,31 @@ const screensBySection: Record<string, Screen> = {
 
 const listeners = new Set<() => void>();
 
+const accountPath = '/settings/account';
+
 // A path's first segment picks the screen, so deep links such as /flows/contoso open their section.
 export function screenFor(pathname: string): Screen {
-  const section = pathname.split('/').find((segment) => segment !== '');
-  if (section === undefined) {
+  const segments = pathname.split('/').filter((segment) => segment !== '');
+  if (segments.length === 0) {
     return 'overview';
   }
 
-  return screensBySection[section] ?? 'not-found';
+  if (segments.length === 2 && `/${segments.join('/')}` === accountPath) {
+    return 'account';
+  }
+
+  return screensBySection[segments[0]] ?? 'not-found';
 }
 
 export function pathFor(screen: Exclude<Screen, 'not-found'>): string {
-  return screen === 'overview' ? '/' : `/${screen}`;
+  switch (screen) {
+    case 'overview':
+      return '/';
+    case 'account':
+      return accountPath;
+    default:
+      return `/${screen}`;
+  }
 }
 
 export function navigate(path: string): void {

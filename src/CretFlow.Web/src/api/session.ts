@@ -1,3 +1,5 @@
+import { invalidFields, sendJson } from './http';
+
 export type Owner = {
   userName: string;
   displayName: string;
@@ -5,9 +7,21 @@ export type Owner = {
 
 export type Session = { kind: 'signed-in'; owner: Owner } | { kind: 'signed-out' };
 
-export type SignInOutcome = 'signed-in' | 'rejected' | 'failed';
+export type SignInOutcome =
+  | { kind: 'signed-in' }
+  | { kind: 'rejected' }
+  | { kind: 'locked'; until: Date }
+  | { kind: 'rate-limited' }
+  | { kind: 'failed' };
 
-// GET /api/session answers the current owner, or 401 without a session.
+export type ChangePasswordOutcome =
+  | { kind: 'changed' }
+  | { kind: 'wrong-current-password' }
+  | { kind: 'invalid'; fields: string[] }
+  | { kind: 'signed-out' }
+  | { kind: 'failed' };
+
+// GET /api/session answers the current owner, or 401 without a session. Either way it renews the anti-forgery token.
 export async function getSession(): Promise<Session> {
   const response = await fetch('/api/session', { headers: { Accept: 'application/json' } });
   if (response.status === 401) {
@@ -22,19 +36,64 @@ export async function getSession(): Promise<Session> {
   return { kind: 'signed-in', owner };
 }
 
-export async function signIn(userName: string, password: string): Promise<SignInOutcome> {
+export async function signIn(userName: string, password: string, keepSignedIn: boolean): Promise<SignInOutcome> {
   try {
-    const response = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ userName, password }),
-    });
+    const response = await sendJson('POST', '/api/session', { userName, password, keepSignedIn });
     if (response.ok) {
-      return 'signed-in';
+      return { kind: 'signed-in' };
     }
 
-    return response.status === 401 ? 'rejected' : 'failed';
+    switch (response.status) {
+      case 401:
+        return { kind: 'rejected' };
+      case 423:
+        return { kind: 'locked', until: await lockedUntil(response) };
+      case 429:
+        return { kind: 'rate-limited' };
+      default:
+        return { kind: 'failed' };
+    }
   } catch {
-    return 'failed';
+    return { kind: 'failed' };
   }
+}
+
+export async function signOut(): Promise<boolean> {
+  try {
+    const response = await sendJson('DELETE', '/api/session');
+    return response.ok || response.status === 401;
+  } catch {
+    return false;
+  }
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<ChangePasswordOutcome> {
+  try {
+    const response = await sendJson('PUT', '/api/session/password', { currentPassword, newPassword });
+    if (response.ok) {
+      return { kind: 'changed' };
+    }
+
+    if (response.status === 401) {
+      return { kind: 'signed-out' };
+    }
+
+    if (response.status !== 400) {
+      return { kind: 'failed' };
+    }
+
+    const fields = await invalidFields(response);
+    if (fields.length === 0) {
+      return { kind: 'failed' };
+    }
+
+    return fields.includes('currentPassword') ? { kind: 'wrong-current-password' } : { kind: 'invalid', fields };
+  } catch {
+    return { kind: 'failed' };
+  }
+}
+
+async function lockedUntil(response: Response): Promise<Date> {
+  const problem = (await response.json()) as { lockedUntil: string };
+  return new Date(problem.lockedUntil);
 }

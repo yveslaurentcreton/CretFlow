@@ -3,11 +3,6 @@ import { signIn, type SignInOutcome } from '../api/session';
 import { Icon, Logo } from '../app/Icon';
 import { t } from '../messages/messages';
 
-const errors: Record<Exclude<SignInOutcome, 'signed-in'>, string> = {
-  rejected: t('signIn.rejected'),
-  failed: t('signIn.failed'),
-};
-
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -17,14 +12,14 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     const form = new FormData(event.currentTarget);
     setSubmitting(true);
     setError(undefined);
-    const outcome = await signIn(String(form.get('userName')), String(form.get('password')));
+    const outcome = await signIn(String(form.get('userName')), String(form.get('password')), form.get('keepSignedIn') !== null);
     setSubmitting(false);
-    if (outcome === 'signed-in') {
+    if (outcome.kind === 'signed-in') {
       onSignedIn();
       return;
     }
 
-    setError(errors[outcome]);
+    setError(errorFor(outcome));
   };
 
   return (
@@ -45,6 +40,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             <label htmlFor="sign-in-password">{t('signIn.password')}</label>
             <input className="input" id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
           </div>
+          <label className="check auth-keep">
+            <input type="checkbox" name="keepSignedIn" defaultChecked />
+            <span className="small">{t('signIn.keepSignedIn')}</span>
+          </label>
           {error === undefined ? null : (
             <p className="form-error" role="alert">
               {error}
@@ -61,4 +60,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       </div>
     </div>
   );
+}
+
+function errorFor(outcome: Exclude<SignInOutcome, { kind: 'signed-in' }>): string {
+  switch (outcome.kind) {
+    case 'rejected':
+      return t('signIn.rejected');
+    case 'locked':
+      return t('signIn.locked', { time: outcome.until.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+    case 'rate-limited':
+      return t('signIn.rateLimited');
+    case 'failed':
+      return t('signIn.failed');
+  }
 }
