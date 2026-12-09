@@ -247,6 +247,14 @@ endpoints under `/api/connections`.
 - The connection's rules are methods on the entity: state transitions,
   same-account re-authorization, scope sufficiency, the secret rules per
   provider and shape. A refused change returns an outcome and changes nothing.
+- `Connection.Version` is a concurrency token that the database context
+  advances on every change of a connection or its calendars, so a save of a
+  connection read before another writer's save throws
+  `ConcurrentUpdateException`. Each writer answers that itself: a refresh is
+  temporarily unavailable, a completion records `connectionChanged`, a rename,
+  a removal and the stored-credentials check try once more on fresh data, and
+  replacing the secret answers 409. Request records that carry a secret,
+  code or token override `ToString`; `SecretToStringTests` finds them.
 - At every start, before the application takes requests,
   `CheckStoredCredentials` sets a connected connection whose values do not
   decrypt to `ReauthorizationRequired` with reason `keysMissing`, and connects
