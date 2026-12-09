@@ -4,8 +4,9 @@ using System.Text.Json;
 
 namespace CretFlow.Connectors.Tests;
 
-// An id_token in the shape Microsoft's token endpoint returns, built at run time from sample values: a header with
-// alg none, the claims as base64url JSON and a plainly synthetic signature part. No token is written in a source file.
+// An id_token in the shape Microsoft's or Google's token endpoint returns, built at run time from sample values: a
+// header with alg none, the claims as base64url JSON and a plainly synthetic signature part. No token is written in a
+// source file.
 internal static class SyntheticIdToken
 {
     public const string Signature = "synthetic-signature";
@@ -28,6 +29,26 @@ internal static class SyntheticIdToken
         if (name is not null)
         {
             claims["name"] = name;
+        }
+
+        return WithPayload(JsonSerializer.Serialize(claims));
+    }
+
+    public const string GoogleIssuer = "https://accounts.google.com";
+
+    public static string Google(string subject, string audience, string? email, string issuer = GoogleIssuer)
+    {
+        var claims = new Dictionary<string, object?>
+        {
+            ["iss"] = issuer,
+            ["aud"] = audience,
+            ["azp"] = audience,
+            ["sub"] = subject,
+        };
+        if (email is not null)
+        {
+            claims["email"] = email;
+            claims["email_verified"] = true;
         }
 
         return WithPayload(JsonSerializer.Serialize(claims));

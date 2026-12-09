@@ -144,13 +144,8 @@ internal sealed partial class StartAuthorization(
 
     private List<ProviderSettingsError> Errors(Connection connection, ProviderSettingsValidation validation, RequestedAppDetails details)
     {
-        List<ProviderSettingsError> errors = validation is ProviderSettingsValidation.Invalid invalid ? [.. invalid.Errors] : [];
         var secretCheck = Connection.CheckSecret(connection.Provider, details.Settings, details.HasSecret, hasExpiry: details.SecretExpiresOn is not null);
-        if (secretCheck.ToError() is { } secretError)
-        {
-            errors.Add(secretError);
-        }
-
+        var errors = (validation is ProviderSettingsValidation.Invalid invalid ? invalid.Errors : []).WithSecretCheck(secretCheck);
         if (!StoredSecretDecrypts(details))
         {
             errors.Add(new ProviderSettingsError(ProviderSettingsFields.Secret, "CretFlow cannot read the stored client secret with its current keys. Enter the secret again."));

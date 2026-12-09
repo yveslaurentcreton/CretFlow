@@ -84,7 +84,7 @@ public sealed partial class SecretToStringTests
     }
 
     private static IEnumerable<Type> CandidateTypes() =>
-        new[] { typeof(CretFlow.Api.HostSetup).Assembly, typeof(IAccessTokenSource).Assembly, typeof(CretFlow.Connectors.Microsoft365.Microsoft365AuthorizationProfile).Assembly }
+        new[] { typeof(CretFlow.Api.HostSetup).Assembly, typeof(IAccessTokenSource).Assembly, typeof(CretFlow.Connectors.Microsoft365.Microsoft365AuthorizationProfile).Assembly, typeof(CretFlow.Connectors.Google.GoogleAuthorizationProfile).Assembly }
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => !type.IsAbstract && !type.IsInterface && !type.ContainsGenericParameters && !type.IsEnum && !typeof(Delegate).IsAssignableFrom(type))
             .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))

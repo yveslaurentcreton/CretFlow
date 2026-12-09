@@ -1,7 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CretFlow.Connectors\CretFlow.Connectors.csproj" />
+  </ItemGroup>
+
+  <!-- IANA's list of top-level domains, refreshed by hand from https://data.iana.org/TLD/tlds-alpha-by-domain.txt. -->
+  <ItemGroup>
+    <EmbeddedResource Include="TopLevelDomains\tlds-alpha-by-domain.txt" LogicalName="CretFlow.Connectors.Google.TopLevelDomains.txt" />
   </ItemGroup>
 
 </Project>

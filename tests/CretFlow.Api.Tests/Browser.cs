@@ -73,7 +73,8 @@ internal sealed class Browser : IDisposable
         return response.StatusCode;
     }
 
-    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+    // A cancellation token other than the test's lets a test leave a request in flight, as a browser that closes does.
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, CancellationToken? cancellationToken = null)
     {
         using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
         if (body is not null)
@@ -81,7 +82,7 @@ internal sealed class Browser : IDisposable
             request.Content = JsonContent.Create(body);
         }
 
-        return await Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await Client.SendAsync(request, cancellationToken ?? TestContext.Current.CancellationToken);
     }
 
     private sealed class AntiforgeryHeader(Browser browser) : DelegatingHandler
