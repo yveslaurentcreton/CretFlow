@@ -337,7 +337,11 @@ endpoints under `/api/connections`.
   `Authorization` header. `GET`/`POST /api/connections/{id}/calendars` and
   `PUT .../target-calendar` answer 404 for a missing or non-Google
   connection, 409 with `state` (and `reason`) when it is not connected, 503
-  when no token or no answer comes, and 502 when Google refuses. Under
+  when no token or no answer comes, and 502 when Google refuses. Once the
+  insert is sent, it and the store run on the application's stopping token,
+  not the request's. An insert sent without a usable answer answers 503 with
+  `calendarMayExist: true`; a store that fails answers 500 with
+  `calendarCreated` and `calendarId`, and the id is logged. Under
   created access CretFlow lists the calendars it stored, since Google offers
   no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
