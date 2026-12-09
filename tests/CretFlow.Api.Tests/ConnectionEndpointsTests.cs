@@ -5,6 +5,7 @@ using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Connectors.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CretFlow.Api.Tests;
 
@@ -162,7 +163,11 @@ public sealed class ConnectionEndpointsTests : IDisposable
     {
         // Arrange
         using var application = new CretFlowApplication(_directory)
-            .WithServices(services => services.AddSingleton<IAuthorizationProfile>(new SyntheticAuthorizationProfile(ProviderKeys.Google)));
+            .WithServices(services =>
+            {
+                services.RemoveAll<IAuthorizationProfile>();
+                services.AddSingleton<IAuthorizationProfile>(new SyntheticAuthorizationProfile(ProviderKeys.Google));
+            });
         using var browser = await Browser.WithOwnerAsync(application);
 
         // Act
@@ -381,7 +386,7 @@ public sealed class ConnectionEndpointsTests : IDisposable
         var status = await browser.StatusAsync(HttpMethod.Get, "/api/connections/setup/microsoft365");
 
         // Assert
-        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Equal(HttpStatusCode.OK, status);
     }
 
     internal static object MicrosoftWeb(string label, string clientId = ClientId, string secret = SyntheticSecret) => new

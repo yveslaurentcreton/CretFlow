@@ -121,3 +121,12 @@ internal sealed record CreateConnectionResponse
 
     internal sealed record Settings(string ClientId, string? TenantId, string? Shape, string? CalendarAccess, string RedirectChoice);
 }
+
+// The setup facts of a Microsoft 365 registration: per shape the platform to choose, the redirect URI to register,
+// how the sign-in completes and whether the shape works with CretFlow's public URL; and the permissions to grant.
+internal sealed record Microsoft365SetupResponse(IReadOnlyList<Microsoft365SetupResponse.Shape> Shapes, IReadOnlyList<Microsoft365SetupResponse.Permission> Permissions)
+{
+    internal sealed record Shape(string Name, string Platform, string RedirectUri, string Completion, bool Allowed, string? NotAllowedReason);
+
+    internal sealed record Permission(string Name, string Meaning);
+}

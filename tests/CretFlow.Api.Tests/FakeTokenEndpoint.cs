@@ -33,6 +33,16 @@ internal sealed class FakeTokenEndpoint
 
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromHours(1);
 
+    // Builds the id_token for a client id and an account key, as a provider's endpoint would; null issues the test
+    // profile's synthetic id token. Every id_token built this way counts as an issued value.
+    public Func<string, string, string>? IdTokens { get; set; }
+
+    // As Microsoft does when openid was asked for: a refresh answer with an id_token of the same account.
+    public bool IssuesIdTokenOnRefresh { get; set; }
+
+    // An answer without scope, which means "the scopes requested".
+    public bool OmitsScope { get; set; }
+
     // While set, every answer waits for it.
     public TaskCompletionSource? Gate { get; set; }
 
@@ -64,7 +74,7 @@ internal sealed class FakeTokenEndpoint
     // A refresh token of a connection that the test stored itself.
     public void KnowRefreshToken(string refreshToken, string clientId, string? clientSecret, IReadOnlyList<string> scopes)
     {
-        _refreshTokens[refreshToken] = new KnownRefreshToken(clientId, clientSecret, scopes);
+        _refreshTokens[refreshToken] = new KnownRefreshToken(clientId, clientSecret, scopes, AccountKey);
         _issuedValues.Enqueue(refreshToken);
         if (clientSecret is not null)
         {
@@ -130,8 +140,9 @@ internal sealed class FakeTokenEndpoint
 
         var refreshToken = Issue("synthetic-refresh-token");
         var scopes = GrantedScopes ?? code.Scopes;
-        _refreshTokens[refreshToken] = new KnownRefreshToken(code.ClientId, _expectedSecrets.GetValueOrDefault(code.ClientId), scopes);
-        return Tokens(refreshToken, scopes, idToken: $"{SyntheticAuthorizationProfile.IdTokenPrefix}|{code.AccountKey ?? AccountKey}|{AccountName}");
+        var accountKey = code.AccountKey ?? AccountKey;
+        _refreshTokens[refreshToken] = new KnownRefreshToken(code.ClientId, _expectedSecrets.GetValueOrDefault(code.ClientId), scopes, accountKey);
+        return Tokens(refreshToken, scopes, IdToken(code.ClientId, accountKey));
     }
 
     private HttpResponseMessage Refresh(Dictionary<string, string> form)
@@ -154,7 +165,19 @@ internal sealed class FakeTokenEndpoint
             _refreshTokens[rotated] = known;
         }
 
-        return Tokens(rotated, GrantedScopes ?? known.Scopes, idToken: null);
+        return Tokens(rotated, GrantedScopes ?? known.Scopes, IssuesIdTokenOnRefresh ? IdToken(known.ClientId, known.AccountKey) : null);
+    }
+
+    private string IdToken(string clientId, string accountKey)
+    {
+        if (IdTokens is null)
+        {
+            return $"{SyntheticAuthorizationProfile.IdTokenPrefix}|{accountKey}|{AccountName}";
+        }
+
+        var idToken = IdTokens(clientId, accountKey);
+        _issuedValues.Enqueue(idToken);
+        return idToken;
     }
 
     private bool SecretMatches(string clientId, Dictionary<string, string> form) =>
@@ -167,8 +190,12 @@ internal sealed class FakeTokenEndpoint
             ["access_token"] = Issue("synthetic-access-token"),
             ["token_type"] = "Bearer",
             ["expires_in"] = (long)AccessTokenLifetime.TotalSeconds,
-            ["scope"] = string.Join(' ', scopes),
         };
+        if (!OmitsScope)
+        {
+            body["scope"] = string.Join(' ', scopes);
+        }
+
         if (refreshToken is not null)
         {
             body["refresh_token"] = refreshToken;
@@ -197,7 +224,7 @@ internal sealed class FakeTokenEndpoint
 
     private sealed record IssuedCode(string ClientId, string RedirectUri, string CodeChallenge, IReadOnlyList<string> Scopes, string? AccountKey);
 
-    private sealed record KnownRefreshToken(string ClientId, string? ClientSecret, IReadOnlyList<string> Scopes);
+    private sealed record KnownRefreshToken(string ClientId, string? ClientSecret, IReadOnlyList<string> Scopes, string AccountKey);
 
     private sealed record ScriptedAnswer(HttpStatusCode StatusCode, string? Error, HttpContent? Body);
 

@@ -18,4 +18,8 @@
     <ProjectReference Include="..\..\src\CretFlow.Api\CretFlow.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\CretFlow.Connectors.Tests\SyntheticIdToken.cs" Link="SyntheticIdToken.cs" />
+  </ItemGroup>
+
 </Project>

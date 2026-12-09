@@ -300,7 +300,24 @@ endpoints under `/api/connections`.
   redirect's `code` and `state`.
 - API tests answer token requests with `FakeTokenEndpoint`
   (`WithTokenEndpoint`); without it every outbound request of a test fails,
-  unless it stays on the machine.
+  unless it stays on the machine. For a provider's own profile, its
+  `IdTokens` builds the `id_token` at run time (`SyntheticIdToken`, with
+  `alg` `none` and a synthetic signature part); no token is written in a
+  source file.
+- `src/CretFlow.Connectors.Microsoft365` holds
+  `Microsoft365AuthorizationProfile`, registered by
+  `AddMicrosoft365Connector()`. Tenant and client ids are GUIDs; both
+  endpoints are built from the tenant GUID on `login.microsoftonline.com`.
+  The account key is `{tid}/{oid}` from the `id_token` (`aud` must be the
+  client id, `tid` the tenant), also on a refresh that carries one. Granted
+  scopes are reported in the requested form; `offline_access` is proven by a
+  refresh token and `openid` by an `id_token`. Reading an answer never
+  throws. `Microsoft365ErrorCatalogue` (texts in its `.resx`) explains the
+  `AADSTS` codes and points to `Microsoft365GuideSections`, which the setup
+  guide must provide; it never decides whether a failure is transient.
+  `GET /api/connections/setup/microsoft365` answers the redirect URI, the
+  platform and whether each shape is allowed, and the permissions, from the
+  same profile.
 
 ## Logs and telemetry
 

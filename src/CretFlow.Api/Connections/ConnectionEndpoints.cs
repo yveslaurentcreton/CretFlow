@@ -1,5 +1,7 @@
+using CretFlow.Connectors.Microsoft365;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 
 namespace CretFlow.Api.Connections;
 
@@ -15,6 +17,7 @@ internal static class ConnectionEndpoints
         connections.MapPatch("/{id:guid}", RenameAsync);
         connections.MapPut("/{id:guid}/secret", ReplaceSecretAsync);
         connections.MapDelete("/{id:guid}", RemoveAsync);
+        connections.MapGet("/setup/microsoft365", GetMicrosoft365Setup);
         return endpoints;
     }
 
@@ -28,6 +31,21 @@ internal static class ConnectionEndpoints
     {
         var connection = await getConnection.ExecuteAsync(id, cancellationToken);
         return connection is null ? TypedResults.NotFound() : TypedResults.Ok(connection.ToGetResponse());
+    }
+
+    // What the wizard shows before sign-in, from the profile that builds the requests, for CretFlow's public URL.
+    private static Ok<Microsoft365SetupResponse> GetMicrosoft365Setup(Microsoft365AuthorizationProfile profile, IOptions<CretFlowOptions> options)
+    {
+        var facts = profile.GetSetupFacts(options.Value.PublicUri());
+        return TypedResults.Ok(new Microsoft365SetupResponse(
+            [.. facts.Shapes.Select(shape => new Microsoft365SetupResponse.Shape(
+                ConnectionApiValues.Of(shape.Shape),
+                shape.Platform,
+                shape.RedirectUri.AbsoluteUri,
+                ConnectionApiValues.Of(shape.Completion),
+                shape.Allowed,
+                shape.NotAllowedReason))],
+            [.. facts.Permissions.Select(permission => new Microsoft365SetupResponse.Permission(permission.Name, permission.Meaning))]));
     }
 
     private static async Task<Results<Created<CreateConnectionResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
