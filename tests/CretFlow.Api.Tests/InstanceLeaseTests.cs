@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CretFlow.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
@@ -94,6 +95,77 @@ public sealed class InstanceLeaseTests : IDisposable
             using var after = await client.GetAsync(new Uri("/readyz", UriKind.Relative), TestContext.Current.CancellationToken);
             return after.StatusCode == HttpStatusCode.OK;
         });
+    }
+
+    // A host can be stopped by two callers at once; the second must not end, and let the host be disposed,
+    // while the first is still releasing the lease. A write lock on the database keeps the release waiting.
+    [Fact]
+    public async Task Stop_SecondCallerWhileTheReleaseWaits_WaitsForTheOneRelease()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        application.Start();
+        var service = application.Services.GetServices<IHostedService>().OfType<InstanceLeaseService>().Single();
+        var lease = application.Services.GetRequiredService<InstanceLeaseHolder>();
+        using var writer = SqliteFile.Open(_directory.DatabasePath);
+        using var writeLock = writer.BeginTransaction();
+        SqliteFile.Execute(writer, "UPDATE InstanceLease SET Holder = Holder");
+        var first = Task.Run(() => service.StopAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => Task.FromResult(!lease.IsHeld));
+
+        // Act
+        var second = Task.Run(() => service.StopAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        var secondEndedDuringTheRelease = second.IsCompleted;
+        writeLock.Rollback();
+        await Task.WhenAll(first, second);
+
+        // Assert
+        Assert.False(secondEndedDuringTheRelease);
+        Assert.Equal(DateTime.UnixEpoch, (await ReadLeaseAsync(application)).ExpiresAtUtc);
+        Assert.Single(application.Logs.Entries, entry => entry.Message == "The instance lease was released");
+    }
+
+    [Fact]
+    public async Task Dispose_WhileTheReleaseWaits_StopsWithoutErrorAndReleasesOnce()
+    {
+        // Arrange
+        var application = new CretFlowApplication(_directory);
+        application.Start();
+        var lease = application.Services.GetRequiredService<InstanceLeaseHolder>();
+        using var writer = SqliteFile.Open(_directory.DatabasePath);
+        using var writeLock = writer.BeginTransaction();
+        SqliteFile.Execute(writer, "UPDATE InstanceLease SET Holder = Holder");
+
+        // Act
+        var dispose = Task.Run(application.Dispose, TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => Task.FromResult(!lease.IsHeld));
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        writeLock.Rollback();
+        var thrown = await Record.ExceptionAsync(() => dispose);
+
+        // Assert
+        Assert.Null(thrown);
+        Assert.Equal("1970-01-01 00:00:00", SqliteFile.Scalar(_directory.DatabasePath, "SELECT ExpiresAtUtc FROM InstanceLease"));
+        Assert.Single(application.Logs.Entries, entry => entry.Message == "The instance lease was released");
+        Assert.DoesNotContain(application.Logs.Entries, entry => entry.Exception is not null);
+    }
+
+    [Fact]
+    public async Task TakeOrRenew_AfterTheRelease_DoesNotTakeTheLeaseAgain()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        application.Start();
+        var lease = application.Services.GetRequiredService<InstanceLeaseHolder>();
+        await lease.ReleaseAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await lease.TakeOrRenewAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(lease.IsHeld);
+        Assert.Equal(DateTime.UnixEpoch, (await ReadLeaseAsync(application)).ExpiresAtUtc);
     }
 
     private void CreateDatabase()
