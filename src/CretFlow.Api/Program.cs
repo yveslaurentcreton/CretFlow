@@ -1,15 +1,24 @@
 using CretFlow.Api;
+using CretFlow.Api.Access;
 using CretFlow.Api.Data;
 
-var isMigrateCommand = args is [MigrateCommand.Name, ..];
-var builder = WebApplication.CreateBuilder(isMigrateCommand ? [] : args);
+var command = args is [MigrateCommand.Name or ResetPasswordCommand.Name, ..] ? args[0] : null;
+var builder = WebApplication.CreateBuilder(command is null ? args : []);
 builder.AddCretFlow();
 await using var app = builder.Build();
 
-if (isMigrateCommand)
+switch (command)
 {
-    var command = app.Services.GetRequiredService<MigrateCommand>();
-    return await command.RunAsync(args[1..], Console.In, Console.Out, CancellationToken.None);
+    case MigrateCommand.Name:
+        var migrate = app.Services.GetRequiredService<MigrateCommand>();
+        return await migrate.RunAsync(args[1..], Console.In, Console.Out, CancellationToken.None);
+    case ResetPasswordCommand.Name:
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var resetPassword = scope.ServiceProvider.GetRequiredService<ResetPasswordCommand>();
+            using var input = new HiddenConsoleInput();
+            return await resetPassword.RunAsync(args[1..], input, Console.Out, CancellationToken.None);
+        }
 }
 
 app.MapCretFlow();

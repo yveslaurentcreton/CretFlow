@@ -59,10 +59,10 @@ public sealed class DatabaseBackupTests : IDisposable
     {
         // Arrange
         using var application = new CretFlowApplication(_directory);
-        using var client = application.CreateClient();
+        using var browser = await Browser.WithOwnerAsync(application);
 
         // Act
-        using var response = await client.PostAsync(new Uri("/api/settings/backups", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var response = await browser.SendAsync(HttpMethod.Post, "/api/settings/backups");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

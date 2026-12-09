@@ -72,8 +72,14 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
   written straight into JSX: text between tags and strings in attributes a
   user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
-- The shell asks `GET /api/session` first. Without a session (401) every
-  page shows the sign-in screen; nothing of the shell renders.
+- The shell asks `GET /api/session` first. Without a session (401) it asks
+  `GET /api/setup`: while no owner exists (204) every page shows the
+  first-start screen, afterwards (404) the sign-in screen; nothing of the
+  shell renders.
+- State-changing requests go through `sendJson` in `src/api/http.ts`, which
+  sends the anti-forgery token from the `XSRF-TOKEN` cookie in the
+  `X-XSRF-TOKEN` header. `GET /api/session` renews that cookie, so check the
+  session again after signing in or out.
 - The router is a small module over the History API (`src/app/router.ts`);
   no router package. Links use the `Link` component.
 - Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The
@@ -101,6 +107,29 @@ pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
 separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
 file in a temporary directory per test (`CretFlowApplication`).
+
+## Access
+
+`src/CretFlow.Api/Access` holds the single owner account on ASP.NET Core
+Identity with its EF Core stores (`OwnerUser`, `OwnerUserManager`), the
+cookie session, anti-forgery, the sign-in rate limit and the lockout.
+
+- Every endpoint requires the signed-in owner (the authorization fallback
+  policy). An endpoint that must work without a session calls
+  `AllowAnonymous()` and is added to the list in `AnonymousAccessTests`,
+  which fails otherwise. Today: `/healthz`, `/readyz`, `GET` and `POST
+  /api/session`, `/api/setup` (404 once the owner exists), the page and the
+  files it loads.
+- Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` needs a valid
+  anti-forgery token, or it is answered 400 before the endpoint runs.
+- The lockout and the sign-in rate limit read the application's
+  `TimeProvider`; tests move a `FakeTimeProvider` instead of waiting.
+- `Browser` in the API tests is a cookie-keeping client that sends the
+  anti-forgery token as the frontend does; `Browser.WithOwnerAsync` creates
+  the owner and signs in.
+- `dotnet CretFlow.Api.dll reset-password` asks for a new password twice,
+  without echo, replaces it and ends every session. It is the recovery for a
+  forgotten password, because CretFlow sends no mail.
 
 ## Logs and telemetry
 

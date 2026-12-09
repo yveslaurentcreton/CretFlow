@@ -43,6 +43,7 @@ internal static partial class HostSetup
         builder.Services.AddHealthChecks();
 
         builder.Services.AddData();
+        builder.Services.AddAccess();
         builder.Services.AddSettings();
         return builder;
     }
@@ -50,12 +51,17 @@ internal static partial class HostSetup
     public static WebApplication MapCretFlow(this WebApplication app)
     {
         app.UseForwardedHeaders();
-        app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false });
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.UseAntiforgeryValidation();
+        app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/readyz", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains(DataServiceCollectionExtensions.ReadinessTag),
             ResponseWriter = ReadinessResponse.WriteAsync,
-        });
+        }).AllowAnonymous();
+        app.MapSetupEndpoints();
         app.MapSessionEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();

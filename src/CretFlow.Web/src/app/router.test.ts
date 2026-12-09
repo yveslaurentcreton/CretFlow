@@ -10,6 +10,8 @@ describe('router', () => {
     ['/connections', 'connections'],
     ['/activity', 'activity'],
     ['/settings', 'settings'],
+    ['/settings/account', 'account'],
+    ['/settings/other', 'settings'],
     ['/invitations', 'not-found'],
     ['/api', 'not-found'],
   ])('screenFor_%s_Returns%s', (pathname, screen) => {
@@ -22,7 +24,7 @@ describe('router', () => {
 
   it('pathFor_EachScreen_LeadsBackToThatScreen', () => {
     // Arrange
-    const screens = ['overview', 'flows', 'connections', 'activity', 'settings'] as const;
+    const screens = ['overview', 'flows', 'connections', 'activity', 'settings', 'account'] as const;
 
     // Act
     const roundTrips = screens.map((screen) => screenFor(pathFor(screen)));

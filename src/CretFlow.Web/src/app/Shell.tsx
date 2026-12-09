@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Owner } from '../api/session';
 import { t, type MessageKey } from '../messages/messages';
+import { Account } from '../screens/Account';
 import { Overview } from '../screens/Overview';
 import { NotFound } from '../screens/NotFound';
 import { NothingYet } from '../screens/NothingYet';
@@ -14,10 +15,12 @@ const titles: Record<Screen, MessageKey> = {
   connections: 'nav.connections',
   activity: 'nav.activity',
   settings: 'nav.settings',
+  account: 'account.title',
   'not-found': 'screen.notFound.title',
 };
 
-export function Shell({ owner }: { owner: Owner }) {
+// onSessionEnded: the owner signed out, or the server no longer knows the session.
+export function Shell({ owner, onSessionEnded }: { owner: Owner; onSessionEnded: () => void }) {
   const screen = screenFor(usePathname());
   const title = t(titles[screen]);
   const content = useRef<HTMLElement>(null);
@@ -33,16 +36,16 @@ export function Shell({ owner }: { owner: Owner }) {
     <div className="app">
       <Sidebar current={screen} />
       <div className="main">
-        <TopBar title={title} owner={owner} />
+        <TopBar title={title} owner={owner} onSignedOut={onSessionEnded} />
         <main className="content" ref={content}>
-          <ScreenContent screen={screen} />
+          <ScreenContent screen={screen} owner={owner} onSessionEnded={onSessionEnded} />
         </main>
       </div>
     </div>
   );
 }
 
-function ScreenContent({ screen }: { screen: Screen }) {
+function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owner: Owner; onSessionEnded: () => void }) {
   switch (screen) {
     case 'overview':
       return <Overview />;
@@ -54,6 +57,8 @@ function ScreenContent({ screen }: { screen: Screen }) {
       return <NothingYet title={t('nav.activity')} intro={t('screen.activity.intro')} />;
     case 'settings':
       return <NothingYet title={t('nav.settings')} intro={t('screen.settings.intro')} />;
+    case 'account':
+      return <Account owner={owner} onSessionEnded={onSessionEnded} />;
     case 'not-found':
       return <NotFound />;
   }

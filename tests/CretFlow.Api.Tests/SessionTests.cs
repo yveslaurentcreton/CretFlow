@@ -1,17 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
-using CretFlow.Api.Access;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace CretFlow.Api.Tests;
 
 public sealed class SessionTests : IDisposable
 {
+    private const string NewPassword = "example-password-2";
+
     private readonly TestDirectory _directory = new();
 
     public void Dispose() => _directory.Dispose();
@@ -32,36 +27,124 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSession_SignedIn_ReturnsTheOwner()
+    public async Task GetSession_SignedIn_ReturnsTheOwnerWithTheDisplayName()
     {
         // Arrange
-        using var application = new CretFlowApplication(_directory)
-            .WithServices(services => services
-                .AddAuthentication(SignedInOwner.SchemeName)
-                .AddScheme<AuthenticationSchemeOptions, SignedInOwner>(SignedInOwner.SchemeName, configureOptions: null));
-        using var client = application.CreateClient();
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+        await browser.StatusAsync(HttpMethod.Delete, "/api/session");
+        await browser.SignInAsync();
 
         // Act
-        var session = await client.GetFromJsonAsync<SessionBody>(new Uri("/api/session", UriKind.Relative), TestContext.Current.CancellationToken);
+        var session = await browser.Client.GetFromJsonAsync<SessionBody>(new Uri("/api/session", UriKind.Relative), TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(new SessionBody("alex", "Alex Example"), session);
+        Assert.Equal(new SessionBody(Browser.OwnerUserName, Browser.OwnerDisplayName), session);
+    }
+
+    [Fact]
+    public async Task DeleteSession_SignedIn_EndsTheSession()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Delete, "/api/session");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.Equal(HttpStatusCode.Unauthorized, await browser.StatusAsync(HttpMethod.Get, "/api/session"));
+    }
+
+    [Fact]
+    public async Task DeleteSession_WithoutAntiforgeryToken_ReturnsBadRequestAndKeepsTheSession()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+        browser.SendsAntiforgeryToken = false;
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Delete, "/api/session");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal(HttpStatusCode.OK, await browser.StatusAsync(HttpMethod.Get, "/api/session"));
+    }
+
+    [Fact]
+    public async Task ChangePassword_InOneBrowser_SignsOutTheOtherBrowserAtItsNextRequest()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var laptop = await Browser.WithOwnerAsync(application);
+        using var phone = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await phone.SignInAsync());
+
+        // Act
+        var status = await laptop.StatusAsync(HttpMethod.Put, "/api/session/password", new { currentPassword = Browser.OwnerPassword, newPassword = NewPassword });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.Equal(HttpStatusCode.OK, await laptop.StatusAsync(HttpMethod.Get, "/api/session"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await phone.StatusAsync(HttpMethod.Get, "/api/session"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await phone.SignInAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await phone.SignInAsync(password: NewPassword));
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrentPassword_NamesTheFieldAndKeepsThePassword()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Put, "/api/session/password", new { currentPassword = "not-the-example-password", newPassword = NewPassword });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationBody>(TestContext.Current.CancellationToken);
+        Assert.Equal(["currentPassword"], problem?.Errors.Keys);
+        using var other = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await other.SignInAsync());
+    }
+
+    [Fact]
+    public async Task ChangePassword_NewPasswordTooShort_NamesTheField()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Put, "/api/session/password", new { currentPassword = Browser.OwnerPassword, newPassword = "too-short" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationBody>(TestContext.Current.CancellationToken);
+        Assert.Equal(["newPassword"], problem?.Errors.Keys);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WithoutAntiforgeryToken_ReturnsBadRequestAndKeepsThePassword()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+        browser.SendsAntiforgeryToken = false;
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Put, "/api/session/password", new { currentPassword = Browser.OwnerPassword, newPassword = NewPassword });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        using var other = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await other.SignInAsync());
     }
 
     private sealed record SessionBody(string UserName, string DisplayName);
 
-    // Stands in for the owner's sign-in, which S-004 adds.
-    private sealed class SignedInOwner(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        public const string SchemeName = "Test";
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            var identity = new ClaimsIdentity(
-                [new Claim(ClaimTypes.Name, "alex"), new Claim(OwnerClaimTypes.DisplayName, "Alex Example")],
-                SchemeName);
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
-        }
-    }
+    private sealed record ValidationBody(Dictionary<string, string[]> Errors);
 }

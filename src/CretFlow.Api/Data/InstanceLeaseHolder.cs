@@ -1,12 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Data;
 
+[SuppressMessage("Design", "CA1001", Justification = "The gate is never disposed; see the field.")]
 internal sealed partial class InstanceLeaseHolder(
     IDbContextFactory<CretFlowDbContext> contextFactory,
     TimeProvider timeProvider,
-    ILogger<InstanceLeaseHolder> logger) : IDisposable
+    ILogger<InstanceLeaseHolder> logger)
 {
     public static readonly TimeSpan RenewalInterval = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan Duration = TimeSpan.FromMinutes(2);
@@ -15,6 +17,8 @@ internal sealed partial class InstanceLeaseHolder(
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<InstanceLeaseHolder> _logger = logger;
     private readonly string _holder = Guid.NewGuid().ToString("N");
+    // Never disposed: a stop that outlasts the host's shutdown timeout is still releasing when the container disposes
+    // its singletons, and a SemaphoreSlim whose wait handle is never used holds nothing that needs disposing.
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _heldUntilTicks;
     private bool? _lastAttemptSucceeded;
@@ -100,8 +104,6 @@ internal sealed partial class InstanceLeaseHolder(
             _gate.Release();
         }
     }
-
-    public void Dispose() => _gate.Dispose();
 
     private void RecordAttempt(bool taken, DateTime expiresAt)
     {

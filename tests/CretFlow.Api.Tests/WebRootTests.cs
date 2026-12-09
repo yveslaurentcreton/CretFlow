@@ -42,7 +42,24 @@ public sealed class WebRootTests : IDisposable
     [InlineData("GET", "/api/settings/unknown/deeper")]
     [InlineData("POST", "/api/unknown")]
     [InlineData("DELETE", "/api/flows")]
-    public async Task Send_UnknownApiPath_ReturnsNotFoundInsteadOfThePage(string method, string path)
+    public async Task Send_UnknownApiPathSignedIn_ReturnsNotFoundInsteadOfThePage(string method, string path)
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        using var response = await browser.SendAsync(new HttpMethod(method), path);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.DoesNotContain("<!doctype html>", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/unknown")]
+    [InlineData("POST", "/api/flows")]
+    public async Task Send_UnknownApiPathWithoutSession_ReturnsUnauthorized(string method, string path)
     {
         // Arrange
         using var application = new CretFlowApplication(_directory);
@@ -53,8 +70,7 @@ public sealed class WebRootTests : IDisposable
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.DoesNotContain("<!doctype html>", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

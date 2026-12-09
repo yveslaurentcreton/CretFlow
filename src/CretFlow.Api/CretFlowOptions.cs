@@ -20,6 +20,8 @@ internal sealed class CretFlowOptions : IValidatableObject
     // Methods, not properties: options validation reads every property, also before the values are valid.
     public Uri PublicUri() => new(PublicUrl!.EndsWith('/') ? PublicUrl : PublicUrl + "/", UriKind.Absolute);
 
+    public bool IsHttps() => PublicUri().Scheme == Uri.UriSchemeHttps;
+
     public bool Demo() => Switch.Read(DemoValue, unset: false);
 
     public Uri RedirectUri() => new(PublicUri(), "oauth/callback");
