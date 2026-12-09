@@ -7,7 +7,7 @@ heading.
 ## Run CretFlow
 
 - [Installation](installation.md): start CretFlow with Docker Compose and
-  create the owner account.
+  create the owner account with the setup code from the container log.
 - [Configuration](configuration.md): every environment variable, the volumes
   and the port.
 - [Choosing the public URL](public-url.md): the address at which your browser

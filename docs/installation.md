@@ -1,7 +1,8 @@
 # Installation
 
 CretFlow runs as one Linux container. This page starts it with Docker Compose
-on the machine where you use it, and creates the owner account.
+on the machine where you use it, and creates the owner account with the
+setup code from the container log.
 
 ## Requirements
 
@@ -44,15 +45,44 @@ image.
    The command returns once CretFlow answers its health check. The first
    start creates the database in the volume `cretflow_cretflow-data` and the
    key ring in the volume `cretflow_cretflow-keys`.
-4. Open `http://localhost:8080`. CretFlow shows the first-start screen
-   **Create the owner account**. Enter your name, a user name and a password
-   of at least 12 characters, and choose **Create account and continue**.
+4. Read the setup code from the container log:
+
+   ```sh
+   docker logs cretflow
+   ```
+
+   Among the JSON lines is one whose message starts with `Setup code:`,
+   followed by four groups of four characters, for example
+   `K7QF-2MXP-9RTD-4HWN`. (`docker compose logs cretflow` shows the same
+   log.)
+5. Open `http://localhost:8080`. CretFlow shows the first-start screen
+   **Create the owner account**. Enter the setup code, your name, a user name
+   and a password of at least 12 characters, and choose
+   **Create account and continue**. Case, spaces and the dashes in the code do
+   not matter.
 
 CretFlow has one account, the owner. Until it exists, every page shows the
 first-start screen; afterwards that screen is gone and the sign-in screen
 takes its place. CretFlow sends no mail, so keep the password in a password
 manager. A forgotten password is reset with a command; see
 [Resetting the password](reset-password.md).
+
+### The setup code
+
+The setup code makes sure that only someone who can read the container's log
+creates the owner account, also when CretFlow is reachable from other
+machines before the owner exists.
+
+- CretFlow creates a new random code at every start, as long as no owner
+  exists, and writes it only to its log on standard output. It never sends
+  the code with exported telemetry, and no setting or file sets it.
+- The code is kept in memory only. After a restart only the new code in the
+  log is valid; an older one is refused.
+- A wrong code shows "This setup code is not valid." at the code field and
+  creates nothing. Setup attempts share the sign-in limit of 5 attempts a
+  minute per address.
+- Once the owner exists, CretFlow writes no code and the first-start screen
+  is gone for good.
 
 ## What the compose example sets
 

@@ -39,4 +39,12 @@ as in the compose example, are created with that owner by the image. Keep
 
 CretFlow writes its logs as JSON lines to standard output, with UTC
 timestamps. They carry ids, counts, codes and durations, never a password,
-token or calendar content. Read them with `docker compose logs cretflow`.
+token or calendar content. Read them with `docker logs cretflow` or
+`docker compose logs cretflow`.
+
+The one secret in the log is the setup code of the first start: while no
+owner exists, every start writes a new one, so that the person who runs the
+container can create the owner account; see
+[Installation](installation.md#the-setup-code). It is written to standard
+output only: when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the exported logs
+leave that line out.

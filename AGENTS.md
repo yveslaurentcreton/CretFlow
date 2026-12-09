@@ -70,8 +70,9 @@ the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
 
 `tests/CretFlow.EndToEnd` is a Playwright project, outside `dotnet test` and
 the frontend's `npm test`. It starts an image with the compose example on
-fresh volumes (project `cretflow-e2e`, port 18080) and drives Chromium
-through first start, sign-out, sign-in and a reload on a deep route:
+fresh volumes (project and container `cretflow-e2e`, port 18080) and drives
+Chromium through first start (with the setup code read from the container
+log, after a wrong code), sign-out, sign-in and a reload on a deep route:
 
 ```sh
 docker buildx build --build-arg VERSION=0.1.0 -t cretflow:e2e --load .
@@ -200,7 +201,9 @@ cookie session, anti-forgery, the sign-in rate limit and the lockout.
 
 Logs are JSON on standard output, written through `[LoggerMessage]` methods.
 They carry ids, counts, codes and durations, never a token, secret or calendar
-content; `LoggingTests` checks this. OpenTelemetry exports traces, metrics and
+content; `LoggingTests` checks this. The one exception is the setup code of the
+first start (see Access), which goes to standard output only; `TelemetryTests`
+checks that the exported logs leave it out. OpenTelemetry exports traces, metrics and
 logs over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `/healthz`
 answers while the process runs; `/readyz` checks the database, the migrations
 and the instance lease, and names only the checks that failed.
