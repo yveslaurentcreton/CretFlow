@@ -41,8 +41,8 @@ internal static partial class HostSetup
             console.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
         });
         // The host's request lines quote the query string, which on the OAuth redirect holds the code and the state
-        // (REQ-054). This rule is more specific than a level the owner sets for Microsoft.AspNetCore, so it holds.
-        builder.Logging.AddFilter(RequestLineLogCategory, LogLevel.Warning);
+        // (REQ-054): RequestLineLogRules keeps them at Warning for every provider, after the configuration's rules.
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, RequestLineLogRules>());
         builder.AddTelemetry();
         builder.Services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<CretFlowOptions>>((forwarded, options) => TrustOnly(forwarded, options.Value.TrustedProxyEntries()));

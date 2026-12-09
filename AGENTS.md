@@ -285,8 +285,10 @@ endpoints under `/api/connections`.
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
   fails for any other. Token requests go through `ITokenEndpointClient`, with
   the standard resilience handler: a refresh is retried, a code redemption is
-  sent once. The host's request lines are kept at `Warning`, because they
-  quote the redirect's `code` and `state`.
+  sent once. The host's request lines are kept at `Warning` for every
+  logging provider, whatever the configuration says (`RequestLineLogRules`,
+  a post-configuration of the logging rules), because they quote the
+  redirect's `code` and `state`.
 - API tests answer token requests with `FakeTokenEndpoint`
   (`WithTokenEndpoint`); without it every outbound request of a test fails,
   unless it stays on the machine.
