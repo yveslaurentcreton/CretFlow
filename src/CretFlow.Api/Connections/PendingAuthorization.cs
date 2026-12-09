@@ -100,6 +100,9 @@ internal sealed class PendingAuthorization
         PendingAuthorizationOutcome.Completed => PendingAuthorizationStatus.Completed,
         PendingAuthorizationOutcome.Failed => PendingAuthorizationStatus.Failed,
         _ when UsedAt is null && now >= ExpiresAt => PendingAuthorizationStatus.Expired,
+
+        // Used, but its outcome was never recorded, as after a crash during the redemption: it failed.
+        _ when now >= ExpiresAt => PendingAuthorizationStatus.Failed,
         _ => PendingAuthorizationStatus.Pending,
     };
 
@@ -209,6 +212,10 @@ internal enum AuthorizationFailureReason
 
     // Another writer changed or removed the connection while the code was redeemed; nothing of the grant was stored.
     ConnectionChanged,
+
+    // The redemption ended without an outcome: CretFlow failed while it redeemed the code or stored the grant, or
+    // stopped. A used authorization without an outcome reads so once its lifetime is over.
+    Interrupted,
 }
 
 internal enum PendingAuthorizationStatus

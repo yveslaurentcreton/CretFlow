@@ -125,6 +125,20 @@ public sealed class PendingAuthorizationTests
     }
 
     [Fact]
+    public void StatusAt_UsedWithoutOutcome_IsPendingWithinItsLifetimeAndFailedAfter()
+    {
+        // Arrange
+        var pending = Start();
+
+        // Act
+        pending.Use(Now.AddMinutes(9));
+
+        // Assert
+        Assert.Equal(PendingAuthorizationStatus.Pending, pending.StatusAt(Now.AddMinutes(10).AddTicks(-1)));
+        Assert.Equal(PendingAuthorizationStatus.Failed, pending.StatusAt(Now.AddMinutes(10)));
+    }
+
+    [Fact]
     public void Complete_WithoutUse_Throws()
     {
         // Arrange

@@ -7,7 +7,9 @@ namespace CretFlow.Api.Connections;
 // The state must belong to a pending authorization of this browser that has not expired or been used; it is marked
 // used before the code is redeemed, so a replay redeems nothing. The grant is checked (scopes, account, the one
 // account per app registration rule) and stored with the connection in one save; a refused grant changes nothing on
-// the connection.
+// the connection. Once the authorization is used, the redemption and the save run on the application's stopping token,
+// not the request's, so a browser that leaves does not cut a code that the provider may already have redeemed; and
+// any failure from then on is recorded as the outcome instead of leaving the authorization used without one.
 internal sealed partial class CompleteAuthorization(
     IPendingAuthorizationRepository pendingAuthorizations,
     IConnectionRepository connections,
@@ -17,6 +19,7 @@ internal sealed partial class CompleteAuthorization(
     ITokenEndpointClient tokenEndpoint,
     AccessTokenCache accessTokens,
     TimeProvider timeProvider,
+    IHostApplicationLifetime lifetime,
     ILogger<CompleteAuthorization> logger)
 {
     private readonly IPendingAuthorizationRepository _pendingAuthorizations = pendingAuthorizations;
@@ -27,6 +30,7 @@ internal sealed partial class CompleteAuthorization(
     private readonly ITokenEndpointClient _tokenEndpoint = tokenEndpoint;
     private readonly AccessTokenCache _accessTokens = accessTokens;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly ILogger<CompleteAuthorization> _logger = logger;
 
     public async Task<CompleteAuthorizationOutcome> ExecuteAsync(AuthorizationAnswer answer, CancellationToken cancellationToken)
@@ -64,15 +68,22 @@ internal sealed partial class CompleteAuthorization(
             return Refused(AuthorizationAnswerRefusal.AlreadyUsed, pending.Id);
         }
 
-        await RedeemAsync(pending, answer, cancellationToken);
+        var stopping = _lifetime.ApplicationStopping;
         try
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await RedeemAsync(pending, answer, stopping);
+            await _unitOfWork.SaveChangesAsync(stopping);
         }
         catch (ConcurrentUpdateException)
         {
             // Another writer changed or removed the connection since it was read: nothing of this grant is stored.
-            return await RecordFailureAsync(pending, AuthorizationFailureReason.ConnectionChanged, cancellationToken);
+            return await RecordFailureAsync(pending, AuthorizationFailureReason.ConnectionChanged, stopping);
+        }
+        catch (Exception exception)
+        {
+            // Only the type: a message may quote what the provider or a profile answered.
+            LogRedemptionFailed(_logger, pending.Id, pending.ConnectionId, exception.GetType().FullName);
+            return await RecordFailureAsync(pending, AuthorizationFailureReason.Interrupted, stopping);
         }
 
         return pending.Outcome is PendingAuthorizationOutcome.Completed
@@ -251,23 +262,24 @@ internal sealed partial class CompleteAuthorization(
     }
 
     // On fresh data, as the outcome the wizard shows. A pending authorization that is gone was removed with its
-    // connection; one that cannot be saved reads as failed once its lifetime is over.
+    // connection; one whose outcome cannot be saved reads as failed once its lifetime is over.
     private async Task<CompleteAuthorizationOutcome> RecordFailureAsync(PendingAuthorization pending, AuthorizationFailureReason reason, CancellationToken cancellationToken)
     {
         LogRefusedGrant(_logger, pending.Id, pending.ConnectionId, reason);
-        _unitOfWork.DiscardChanges();
-        var fresh = await _pendingAuthorizations.FindAsync(pending.Id, cancellationToken);
-        if (fresh is { Outcome: PendingAuthorizationOutcome.Pending, UsedAt: not null })
+        try
         {
-            fresh.Refuse(reason, detail: null);
-            try
+            _unitOfWork.DiscardChanges();
+            var fresh = await _pendingAuthorizations.FindAsync(pending.Id, cancellationToken);
+            if (fresh is { Outcome: PendingAuthorizationOutcome.Pending, UsedAt: not null })
             {
+                fresh.Refuse(reason, detail: null);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
-            catch (ConcurrentUpdateException)
-            {
-                _unitOfWork.DiscardChanges();
-            }
+        }
+        catch (Exception exception)
+        {
+            _unitOfWork.DiscardChanges();
+            LogOutcomeNotRecorded(_logger, pending.Id, exception.GetType().FullName);
         }
 
         return new CompleteAuthorizationOutcome.Failed(pending.ConnectionId, pending.Id);
@@ -304,6 +316,12 @@ internal sealed partial class CompleteAuthorization(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Authorization {AuthorizationId} of connection {ConnectionId} failed at the provider: {ProviderCode}")]
     private static partial void LogFailedAtProvider(ILogger logger, Guid authorizationId, Guid connectionId, string providerCode);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Authorization {AuthorizationId} of connection {ConnectionId} failed while its code was redeemed or its grant stored: {ExceptionType}")]
+    private static partial void LogRedemptionFailed(ILogger logger, Guid authorizationId, Guid connectionId, string? exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The outcome of authorization {AuthorizationId} could not be recorded ({ExceptionType}); it reads as failed once its lifetime is over")]
+    private static partial void LogOutcomeNotRecorded(ILogger logger, Guid authorizationId, string? exceptionType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Authorization {AuthorizationId} of connection {ConnectionId} was not completed: {Reason}")]
     private static partial void LogRefusedGrant(ILogger logger, Guid authorizationId, Guid connectionId, AuthorizationFailureReason reason);

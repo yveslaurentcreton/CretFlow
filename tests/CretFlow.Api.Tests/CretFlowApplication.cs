@@ -38,6 +38,9 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
     // The test profile in place of every connector's own, so no test depends on a real provider.
     public CretFlowApplication WithSyntheticProfiles() => WithServices(SyntheticAuthorizationProfile.ReplaceProfiles);
 
+    public CretFlowApplication WithSyntheticProfiles(Func<string, SyntheticAuthorizationProfile> create) =>
+        WithServices(services => SyntheticAuthorizationProfile.ReplaceProfiles(services, create));
+
     // The fake answers every outbound request of the application, with retries that do not wait.
     public CretFlowApplication WithTokenEndpoint(FakeTokenEndpoint tokenEndpoint) => WithServices(services =>
     {

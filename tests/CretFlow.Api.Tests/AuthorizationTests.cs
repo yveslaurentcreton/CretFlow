@@ -164,6 +164,84 @@ public sealed class AuthorizationTests : IDisposable
     }
 
     [Fact]
+    public async Task Callback_BrowserLeavesWhileTheRedemptionRuns_CompletesTheConnectionAnyway()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+        var code = _tokenEndpoint.SignIn(started.AuthorizationUrl);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokenEndpoint.Gate = gate;
+        using var leaving = new CancellationTokenSource();
+
+        // Act
+        var callback = browser.Client.GetAsync(new Uri($"/oauth/callback?{OAuthFlow.Query(code, started.State)}", UriKind.Relative), leaving.Token);
+        await Eventually.WaitUntilAsync("the redemption at the token endpoint", () => _tokenEndpoint.RequestCount == 1);
+        await leaving.CancelAsync();
+        gate.SetResult();
+        var left = await Record.ExceptionAsync(() => callback);
+        await Eventually.WaitUntilAsync("the stored refresh token", () => ConnectionSeed.StoredValues(_directory, "Contoso").RefreshToken is not null);
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(left);
+        Assert.Equal("completed", (await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId)).GetProperty("status").GetString());
+        Assert.Equal("connected", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Callback_ProfileFailsWhileReadingTheTokenResponse_RecordsAFailureAndSendsTheBrowserToTheConnection()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory)
+            .WithSyntheticProfiles(provider => new SyntheticAuthorizationProfile(provider) { FailsWhileReading = true })
+            .WithTokenEndpoint(_tokenEndpoint)
+            .WithTimeProvider(_clock);
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+
+        // Act
+        var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId);
+        using var _ = redirect;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
+        Assert.Equal(OAuthFlow.ConnectionPage(connectionId, started.AuthorizationId), redirect.Headers.Location?.AbsoluteUri);
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        Assert.Equal("failed", outcome.GetProperty("status").GetString());
+        Assert.Equal("interrupted", outcome.GetProperty("reason").GetString());
+        Assert.Equal("Try again.", outcome.GetProperty("action").GetString());
+        Assert.Null(ConnectionSeed.StoredValues(_directory, "Contoso").RefreshToken);
+    }
+
+    [Fact]
+    public async Task Outcome_UsedWithoutOutcomePastItsLifetime_ReadsAsInterrupted()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            var pending = await scope.ServiceProvider.GetRequiredService<IPendingAuthorizationRepository>().FindAsync(started.AuthorizationId, TestContext.Current.CancellationToken);
+            Assert.IsType<PendingAuthorizationUse.Used>(pending!.Use(_clock.GetUtcNow().UtcDateTime));
+            await scope.ServiceProvider.GetRequiredService<CretFlow.Api.Data.IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        var withinLifetime = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        var pastLifetime = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+
+        // Assert
+        Assert.Equal("pending", withinLifetime.GetProperty("status").GetString());
+        Assert.Equal("failed", pastLifetime.GetProperty("status").GetString());
+        Assert.Equal("interrupted", pastLifetime.GetProperty("reason").GetString());
+    }
+
+    [Fact]
     public async Task Callback_ValidStateWithoutSession_SendsTheBrowserToSignInAndRedeemsNothing()
     {
         // Arrange

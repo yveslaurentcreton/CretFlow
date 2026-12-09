@@ -8,7 +8,8 @@ namespace CretFlow.Api.Tests;
 // A profile for tests, registered for a provider in place of the connector's own. It refuses one client id with a
 // field error, stores client ids in lower case and requires one synthetic scope; it knows no real provider. Its
 // endpoints lie on a token host, so the HTTP client accepts them; the test host answers every request in memory.
-// It reads the account from a plainly synthetic id token, "synthetic-id-token|key|name", and explains one error.
+// It reads the account from a plainly synthetic id token, "synthetic-id-token|key|name", and explains one error. A
+// test can make it fail while it reads a token response.
 internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAuthorizationProfile
 {
     public const string RefusedClientId = "refused-by-the-synthetic-profile";
@@ -25,12 +26,16 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
 
     public bool UsesPkce => true;
 
-    public static void ReplaceProfiles(IServiceCollection services)
+    public bool FailsWhileReading { get; init; }
+
+    public static void ReplaceProfiles(IServiceCollection services) => ReplaceProfiles(services, provider => new SyntheticAuthorizationProfile(provider));
+
+    public static void ReplaceProfiles(IServiceCollection services, Func<string, SyntheticAuthorizationProfile> create)
     {
         services.RemoveAll<IAuthorizationProfile>();
         foreach (var provider in ProviderKeys.All)
         {
-            services.AddSingleton<IAuthorizationProfile>(new SyntheticAuthorizationProfile(provider));
+            services.AddSingleton<IAuthorizationProfile>(create(provider));
         }
     }
 
@@ -62,6 +67,11 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
 
     public TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context)
     {
+        if (FailsWhileReading)
+        {
+            throw new InvalidOperationException("The synthetic profile fails while it reads a token response.");
+        }
+
         var grantedScopes = context.Response.Scope?.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToFrozenSet(StringComparer.Ordinal);
         return new TokenResponseReading.Accepted(grantedScopes, Account(context.Response.IdToken), GrantLifetime: null);
     }
