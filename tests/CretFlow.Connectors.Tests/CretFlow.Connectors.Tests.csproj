@@ -12,4 +12,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CretFlow.Connectors\CretFlow.Connectors.csproj" />
+  </ItemGroup>
+
 </Project>
