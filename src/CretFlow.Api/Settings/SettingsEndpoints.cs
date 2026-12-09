@@ -8,6 +8,7 @@ internal static class SettingsEndpoints
     {
         var settings = endpoints.MapGroup("/api/settings");
         settings.MapGet("/public-url", (GetPublicUrl getPublicUrl) => TypedResults.Ok(getPublicUrl.Execute().ToResponse()));
+        settings.MapGet("/version", (GetVersion getVersion) => TypedResults.Ok(new GetVersionResponse(getVersion.Execute())));
         settings.MapPost("/backups", (BackUpNow backUpNow) => TypedResults.Ok(backUpNow.Execute().ToResponse()));
         return endpoints;
     }

@@ -1,0 +1,11 @@
+# Only what the image build reads; everything else stays out of the build context.
+*
+!.editorconfig
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+src/**/bin/
+src/**/obj/
+src/CretFlow.Web/node_modules/
+src/CretFlow.Api/wwwroot/

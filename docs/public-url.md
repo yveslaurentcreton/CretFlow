@@ -1,0 +1,61 @@
+# Choosing the public URL
+
+`CRETFLOW_PUBLIC_URL` is the address at which your browser reaches CretFlow,
+for example `http://localhost:8080` or `https://cretflow.example.com`. CretFlow
+uses it for links it builds and, once connections exist, as the base of the
+address Microsoft and Google send your browser back to after you sign in
+there: `<public URL>/oauth/callback`. **Settings** will show both.
+
+The value must be an absolute `http` or `https` URL without a query or a
+fragment. A path is allowed when CretFlow is served below one, for example
+`https://apps.example.com/cretflow`.
+
+## On this machine only
+
+The compose example publishes CretFlow on `127.0.0.1:8080` and sets
+`CRETFLOW_PUBLIC_URL` to `http://localhost:8080`. Use this when you open
+CretFlow only in a browser on the same machine. Nothing else is needed.
+
+## From other machines, with HTTPS
+
+To open CretFlow from other machines, give it a host name and serve it over
+HTTPS through a reverse proxy, such as Caddy, nginx or Traefik, that you
+already run:
+
+1. Choose a host name in a domain you control, for example
+   `cretflow.example.com`, and point it at the reverse proxy. The name may
+   resolve only inside your own network.
+2. Let the reverse proxy terminate HTTPS and forward the requests to
+   CretFlow's port.
+3. Set `CRETFLOW_PUBLIC_URL` to `https://cretflow.example.com`.
+4. Set `CRETFLOW_TRUSTED_PROXIES` to the address or network of the reverse
+   proxy, so CretFlow trusts the `X-Forwarded-For` and `X-Forwarded-Proto`
+   headers it adds. Without it, CretFlow sees every request as coming from
+   the proxy, and the sign-in rate limit counts all clients together.
+
+When the public URL starts with `https`, CretFlow marks its cookies `Secure`,
+so the browser sends them only over HTTPS.
+
+Keep the published port on `127.0.0.1` when the reverse proxy runs on the
+same machine. When it runs elsewhere, publish the port only on an address
+that the reverse proxy reaches, not on the internet.
+
+## What Google and Microsoft accept
+
+Connections are not available yet. These rules decide which public URL will
+work for them, so take them into account now:
+
+- **Google** accepts a redirect address only when it is HTTPS on a host whose
+  top-level domain is on the [public suffix list](https://publicsuffix.org),
+  such as `.com` or `.org`, or when it is `localhost`. It refuses an IP
+  address and private top-level domains such as `.lan`, `.local` and
+  `.home.arpa`. A name such as `cretflow.example.com` that resolves only
+  inside your network is enough: Google never connects to CretFlow, it only
+  sends your browser back to it.
+- **Microsoft 365** accepts an HTTPS address for its "Web" app registrations.
+  Its "Mobile and desktop" registrations use a `localhost` address instead.
+
+When your public URL does not meet these rules, for example `http://localhost:8080`
+or `https://cretflow.home.arpa`, CretFlow will offer a `localhost` redirect
+for both providers: after signing in, the browser lands on a `localhost`
+address that does not load, and you paste that address into CretFlow.

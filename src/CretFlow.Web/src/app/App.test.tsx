@@ -421,4 +421,28 @@ describe('App', () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(window.localStorage.getItem(themeStorageKey)).toBeNull();
   });
+
+  it('render_SettingsSignedIn_ShowsTheServerVersion', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/settings/version': { status: 200, body: { version: '0.1.0' } } });
+
+    // Act
+    const page = await renderAt('/settings');
+
+    // Assert
+    expect(page.querySelector('h1')?.textContent).toBe('Settings');
+    expect(page.querySelector('.kv dt')?.textContent).toBe('Version');
+    expect(page.querySelector('.kv dd')?.textContent).toBe('0.1.0');
+  });
+
+  it('render_SettingsVersionUnavailable_SaysItIsNotKnown', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/settings/version': { status: 500 } });
+
+    // Act
+    const page = await renderAt('/settings');
+
+    // Assert
+    expect(page.querySelector('.kv dd')?.textContent).toBe('Not known');
+  });
 });

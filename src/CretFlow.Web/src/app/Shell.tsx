@@ -5,6 +5,7 @@ import { Account } from '../screens/Account';
 import { Overview } from '../screens/Overview';
 import { NotFound } from '../screens/NotFound';
 import { NothingYet } from '../screens/NothingYet';
+import { Settings } from '../screens/Settings';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { screenFor, usePathname, type Screen } from './router';
@@ -56,7 +57,7 @@ function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owne
     case 'activity':
       return <NothingYet title={t('nav.activity')} intro={t('screen.activity.intro')} />;
     case 'settings':
-      return <NothingYet title={t('nav.settings')} intro={t('screen.settings.intro')} />;
+      return <Settings />;
     case 'account':
       return <Account owner={owner} onSessionEnded={onSessionEnded} />;
     case 'not-found':
