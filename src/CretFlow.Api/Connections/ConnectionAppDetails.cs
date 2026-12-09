@@ -28,6 +28,18 @@ internal static class SecretCheckErrors
         _ => throw new System.Diagnostics.UnreachableException(),
     };
 
+    // One message per field: where the profile already explains the field, its message stands alone.
+    public static List<ProviderSettingsError> WithSecretCheck(this IEnumerable<ProviderSettingsError> profileErrors, SecretCheck check)
+    {
+        List<ProviderSettingsError> errors = [.. profileErrors];
+        if (check.ToError() is { } secretError && !errors.Exists(error => error.Field == secretError.Field))
+        {
+            errors.Add(secretError);
+        }
+
+        return errors;
+    }
+
     public static Dictionary<string, string[]> ByField(this IEnumerable<ProviderSettingsError> errors) =>
         errors.GroupBy(error => error.Field).ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray());
 }

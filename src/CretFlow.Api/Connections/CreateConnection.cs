@@ -51,10 +51,10 @@ internal sealed partial class CreateConnection(
         return new CreateConnectionOutcome.Created(connection);
     }
 
-    private static IEnumerable<ProviderSettingsError> Errors(ProviderSettingsValidation validation, SecretCheck secretCheck)
+    private static List<ProviderSettingsError> Errors(ProviderSettingsValidation validation, SecretCheck secretCheck)
     {
         var profileErrors = validation is ProviderSettingsValidation.Invalid invalid ? invalid.Errors : [];
-        return secretCheck.ToError() is { } secretError ? [.. profileErrors, secretError] : profileErrors;
+        return profileErrors.WithSecretCheck(secretCheck);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId} to {Provider} created; it waits for its first authorization")]

@@ -145,6 +145,21 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         Assert.Empty(await ListAsync(browser));
     }
 
+    [Fact]
+    public async Task Create_WebWithoutSecret_AnswersOneMessageOnTheSecretTheProfiles()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, "/api/connections", Web(secret: null));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.StartsWith("The Web platform requires a client secret", Single(await ErrorsAsync(response), "secret"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("http://cretflow.example.com", false)]
     [InlineData("http://localhost:5180", true)]
