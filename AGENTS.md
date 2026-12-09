@@ -282,6 +282,24 @@ endpoints under `/api/connections`.
   token), redeems once, checks scopes, account and the one-account-per-client
   rule, and records the outcome that `GET .../authorization/{authorizationId}`
   reads.
+- Paste-back (`POST /api/connections/{id}/authorization/complete`, body
+  `{ "address": "..." }`, at most 4,096 characters after trimming) is the
+  second door to the same `CompleteAuthorization`; it needs the session, the
+  anti-forgery token and the binding cookie. `CompletePastedAuthorization`
+  reads the address with `PastedAddress`, which never throws: not an
+  absolute `http`/`https` URL, or a control character, is `notAnAddress`.
+  It then finds the authorization this browser started for this connection
+  (`FindStartedByBrowserAsync`, by the binding cookie; none is `409`) and
+  compares the address with the redirect URI stored with it, before any
+  `state` is looked up: scheme, host, path and no user info, and the port
+  unless the redirect goes to `localhost` (`otherAddress`). No single `code`
+  or `error` (a repeated `code`, `state`, `error` or `error_description`
+  included) is `noResult`. Those three answer `400` with `reason` and a
+  `detail` that says what was expected. A missing, unknown, foreign, expired
+  or used `state` answers `409` (`noLongerValid` or `alreadyUsed`); a
+  completion or a recorded failure answers `200` with the body of
+  `GET .../authorization/{authorizationId}`. Nothing of the address is
+  logged or repeated in an answer.
 - `IAccessTokenSource` is `ConnectionAccessTokenSource`: access tokens in
   memory only (`AccessTokenCache`), refreshed by `RefreshAccessToken` when
   less than 5 minutes remain, one refresh per connection at a time. A

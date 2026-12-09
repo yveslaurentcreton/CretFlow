@@ -14,6 +14,7 @@ internal static partial class AuthorizationRoutes
         var connections = endpoints.MapGroup("/api/connections");
         connections.MapPost("/{id:guid}/authorization", StartAsync);
         connections.MapGet("/{id:guid}/authorization/{authorizationId:guid}", GetAsync);
+        connections.MapPost("/{id:guid}/authorization/complete", CompletePastedAsync);
 
         // Anonymous, because the provider sends the browser here; without the owner's session nothing is looked up.
         foreach (var path in CallbackPaths)
@@ -66,6 +67,59 @@ internal static partial class AuthorizationRoutes
     {
         var state = await getAuthorization.ExecuteAsync(id, authorizationId, cancellationToken);
         return state is null ? TypedResults.NotFound() : TypedResults.Ok(state.ToResponse());
+    }
+
+    private static async Task<Results<Ok<GetAuthorizationResponse>, ValidationProblem, NotFound, ProblemHttpResult>> CompletePastedAsync(
+        Guid id,
+        CompletePastedAuthorizationRequest request,
+        IValidator<CompletePastedAuthorizationRequest> validator,
+        CompletePastedAuthorization completePastedAuthorization,
+        HttpContext context,
+        CancellationToken cancellationToken)
+    {
+        if (await validator.ValidationProblemAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var outcome = await completePastedAuthorization.ExecuteAsync(id, request.Address!, context.Request.Cookies[BrowserBindingCookieName], cancellationToken);
+        return outcome switch
+        {
+            CompletePastedAuthorizationOutcome.Answered answered => TypedResults.Ok(answered.State.ToResponse()),
+            CompletePastedAuthorizationOutcome.AddressRefused refused => AddressProblem(refused.Problem),
+            CompletePastedAuthorizationOutcome.NoLongerValid noLongerValid => NoLongerValidProblem(noLongerValid.Refusal),
+            CompletePastedAuthorizationOutcome.NotFound => TypedResults.NotFound(),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    // The detail says what was expected; nothing of the pasted address is repeated.
+    private static ProblemHttpResult AddressProblem(PastedAddressProblem problem)
+    {
+        var (reason, detail) = problem switch
+        {
+            PastedAddressProblem.NotAnAddress => ("notAnAddress", "Paste the whole address from the browser's address bar, starting with http:// or https://."),
+            PastedAddressProblem.OtherAddress => ("otherAddress", "This is not the address CretFlow sent you to."),
+            PastedAddressProblem.NoResult => ("noResult", "The address has no sign-in result; copy it again after the page has failed to load."),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+        return TypedResults.Problem(
+            title: "The pasted address was not accepted.",
+            detail: detail,
+            statusCode: StatusCodes.Status400BadRequest,
+            extensions: new Dictionary<string, object?> { ["reason"] = reason });
+    }
+
+    private static ProblemHttpResult NoLongerValidProblem(AuthorizationAnswerRefusal refusal)
+    {
+        var (reason, detail) = refusal is AuthorizationAnswerRefusal.AlreadyUsed
+            ? ("alreadyUsed", "This sign-in was already used; start again.")
+            : ("noLongerValid", "This sign-in is no longer valid; start again.");
+        return TypedResults.Problem(
+            title: "The sign-in cannot be completed.",
+            detail: detail,
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["reason"] = reason });
     }
 
     private static async Task<RedirectHttpResult> CallbackAsync(

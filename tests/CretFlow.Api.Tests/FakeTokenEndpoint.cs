@@ -74,6 +74,9 @@ internal sealed class FakeTokenEndpoint
         return code;
     }
 
+    // As a provider does a minute or so after it issued a code: its redemption is answered invalid_grant.
+    public void ExpireCode(string code) => _codes.TryRemove(code, out _);
+
     // A refresh token of a connection that the test stored itself.
     public void KnowRefreshToken(string refreshToken, string clientId, string? clientSecret, IReadOnlyList<string> scopes)
     {
