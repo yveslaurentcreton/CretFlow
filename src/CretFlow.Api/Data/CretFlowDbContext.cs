@@ -1,14 +1,20 @@
+using CretFlow.Api.Access;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CretFlow.Api.Data;
 
-internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> options) : DbContext(options), IUnitOfWork
+internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> options) : IdentityUserContext<OwnerUser>(options), IUnitOfWork
 {
     public DbSet<InstanceLease> InstanceLeases => Set<InstanceLease>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        // Identity maps its own tables first; the owner's own columns are in OwnerUserConfiguration.
+        base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CretFlowDbContext).Assembly);
+    }
 
     // SQLite cannot compare DateTimeOffset on the server, so time columns are UTC DateTime and read back as UTC.
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>

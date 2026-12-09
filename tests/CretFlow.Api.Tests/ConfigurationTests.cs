@@ -140,10 +140,10 @@ public sealed class ConfigurationTests : IDisposable
     {
         // Arrange
         using var application = new CretFlowApplication(_directory).WithSetting("CRETFLOW_PUBLIC_URL", configured);
-        using var client = application.CreateClient();
+        using var browser = await Browser.WithOwnerAsync(application);
 
         // Act
-        using var response = await client.GetAsync(new Uri("/api/settings/public-url", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var response = await browser.SendAsync(HttpMethod.Get, "/api/settings/public-url");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

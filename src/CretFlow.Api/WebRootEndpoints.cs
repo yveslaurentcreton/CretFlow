@@ -8,12 +8,16 @@ internal static class WebRootEndpoints
 
     public static IEndpointRouteBuilder MapWebRoot(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapStaticAssets().Add(CacheHashedAssetsForever);
+        // The page and its assets load without a session: the frontend then shows the sign-in screen.
+        var assets = endpoints.MapStaticAssets();
+        assets.Add(CacheHashedAssetsForever);
+        assets.AllowAnonymous();
         endpoints.MapFallback("/api/{**path}", () => TypedResults.NotFound());
+        endpoints.MapFallback("{*path:file}", () => TypedResults.NotFound()).AllowAnonymous();
         endpoints.MapFallbackToFile("index.html", new StaticFileOptions
         {
             OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
-        });
+        }).AllowAnonymous();
         return endpoints;
     }
 
