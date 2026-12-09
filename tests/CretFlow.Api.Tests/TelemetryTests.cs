@@ -13,6 +13,9 @@ namespace CretFlow.Api.Tests;
 
 public sealed class TelemetryTests : IDisposable
 {
+    // A flush that hangs must not outlast the wait around it.
+    private const int FlushTimeoutMilliseconds = 1000;
+
     private readonly TestDirectory _directory = new();
 
     public void Dispose() => _directory.Dispose();
@@ -50,17 +53,13 @@ public sealed class TelemetryTests : IDisposable
     }
 
     // The server span ends after the client has its response, so flush until both signals have arrived.
-    private static async Task FlushUntilReceivedAsync(CretFlowApplication application, OtlpCollectorStub collector, string[] paths)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!paths.All(collector.ReceivedPaths.Contains))
+    private static Task FlushUntilReceivedAsync(CretFlowApplication application, OtlpCollectorStub collector, string[] paths) =>
+        Eventually.WaitUntilAsync($"{string.Join(" and ", paths)} at the collector", () =>
         {
-            Assert.True(DateTime.UtcNow < deadline, $"Received only: {string.Join(", ", collector.ReceivedPaths)}");
-            application.Services.GetRequiredService<TracerProvider>().ForceFlush();
-            application.Services.GetRequiredService<MeterProvider>().ForceFlush();
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-        }
-    }
+            application.Services.GetRequiredService<TracerProvider>().ForceFlush(FlushTimeoutMilliseconds);
+            application.Services.GetRequiredService<MeterProvider>().ForceFlush(FlushTimeoutMilliseconds);
+            return paths.All(collector.ReceivedPaths.Contains);
+        });
 
     // Accepts OTLP over HTTP on a free local port and records which signals arrived.
     private sealed class OtlpCollectorStub : IAsyncDisposable
