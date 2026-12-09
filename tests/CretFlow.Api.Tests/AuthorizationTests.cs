@@ -283,6 +283,27 @@ public sealed class AuthorizationTests : IDisposable
     }
 
     [Fact]
+    public async Task Callback_RedemptionAnsweredWithAPlain403_IsNotRepeatedAndOffersToTryAgain()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        _tokenEndpoint.AnswerNextWithBody(HttpStatusCode.Forbidden, "text/html", "<html><body>Blocked by a synthetic filter</body></html>");
+
+        // Act
+        var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId);
+        redirect.Dispose();
+
+        // Assert
+        Assert.Equal(1, _tokenEndpoint.RequestCount);
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        Assert.Equal("providerUnavailable", outcome.GetProperty("reason").GetString());
+        Assert.Equal("Try again.", outcome.GetProperty("action").GetString());
+        Assert.Equal("pending", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task Reauthorization_OtherAccountWithNewAppDetails_IsRefusedAndLeavesTheConnectionAsItWas()
     {
         // Arrange

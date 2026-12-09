@@ -45,7 +45,11 @@ internal sealed class FakeTokenEndpoint
 
     public HttpMessageHandler CreateHandler() => new Handler(this);
 
-    public void AnswerNext(HttpStatusCode statusCode, string? error = null) => _script.Enqueue(new ScriptedAnswer(statusCode, error));
+    public void AnswerNext(HttpStatusCode statusCode, string? error = null) => _script.Enqueue(new ScriptedAnswer(statusCode, error, Body: null));
+
+    // An answer that no OAuth server gives, as a proxy or a filter on the way might: any body of any media type.
+    public void AnswerNextWithBody(HttpStatusCode statusCode, string mediaType, string body) =>
+        _script.Enqueue(new ScriptedAnswer(statusCode, Error: null, new StringContent(body, Encoding.UTF8, mediaType)));
 
     // As the provider does after the owner signed in: a code for the request in the authorization URL. The code is
     // for the given account, or for AccountKey at its redemption.
@@ -98,7 +102,7 @@ internal sealed class FakeTokenEndpoint
 
         if (_script.TryDequeue(out var scripted))
         {
-            return scripted.Error is null ? new HttpResponseMessage(scripted.StatusCode) : Error(scripted.StatusCode, scripted.Error);
+            return scripted.Error is null ? new HttpResponseMessage(scripted.StatusCode) { Content = scripted.Body } : Error(scripted.StatusCode, scripted.Error);
         }
 
         return form.GetValueOrDefault("grant_type") switch
@@ -195,7 +199,7 @@ internal sealed class FakeTokenEndpoint
 
     private sealed record KnownRefreshToken(string ClientId, string? ClientSecret, IReadOnlyList<string> Scopes);
 
-    private sealed record ScriptedAnswer(HttpStatusCode StatusCode, string? Error);
+    private sealed record ScriptedAnswer(HttpStatusCode StatusCode, string? Error, HttpContent? Body);
 
     // The HTTP client factory disposes its handlers; each one is a new wrapper around the same endpoint.
     private sealed class Handler(FakeTokenEndpoint endpoint) : HttpMessageHandler

@@ -276,9 +276,10 @@ endpoints under `/api/connections`.
 - `IAccessTokenSource` is `ConnectionAccessTokenSource`: access tokens in
   memory only (`AccessTokenCache`), refreshed by `RefreshAccessToken` when
   less than 5 minutes remain, one refresh per connection at a time. A
-  rotated refresh token is stored in the save that records the refresh; a
-  failure that is not transient comes back as
-  `TokenRefreshOutcome.PermanentFailure` and leaves the state as it is.
+  rotated refresh token is stored in the save that records the refresh. Only
+  an OAuth error response (a JSON body with `error`) can fail for good, as
+  `TokenRefreshOutcome.PermanentFailure`, which leaves the state as it is;
+  any other failure, a 408 or a proxy's 403 or 404 included, is transient.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`

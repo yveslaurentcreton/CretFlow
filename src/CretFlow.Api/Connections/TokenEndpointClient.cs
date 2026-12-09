@@ -30,10 +30,11 @@ internal abstract record TokenEndpointAnswer
 
     public sealed record Issued(TokenResponse Response) : TokenEndpointAnswer;
 
-    // An OAuth error that a repetition would only repeat.
+    // An OAuth error response that a repetition would only repeat; only such a response is refused for good.
     public sealed record Refused(ProviderError Error) : TokenEndpointAnswer;
 
-    // A timeout, a connection failure, 5xx, 429, or the OAuth errors temporarily_unavailable and server_error.
+    // A timeout, a connection failure, 5xx, 429, any other failure without an OAuth error body (a 408, or a proxy's
+    // 403 or 404), or the OAuth errors temporarily_unavailable and server_error.
     // Cause names which, for the logs and the owner; Error is set when the provider answered with an OAuth error.
     public sealed record Unavailable(string Cause, ProviderError? Error) : TokenEndpointAnswer;
 
@@ -127,9 +128,11 @@ internal static class TokenEndpointAnswers
             return new TokenEndpointAnswer.Unavailable($"HTTP {statusCode}", error);
         }
 
+        // Only an OAuth error response (RFC 6749, section 5.2) can refuse for good. Any other failure, such as a 408, or a
+        // 403 or 404 with a page or no body from a proxy or filter on the way, is transient.
         if (error is null)
         {
-            return new TokenEndpointAnswer.Refused(new ProviderError($"http_{statusCode}", Description: null, ErrorCodes: []));
+            return new TokenEndpointAnswer.Unavailable($"HTTP {statusCode} without an OAuth error", Error: null);
         }
 
         return TransientErrors.Contains(error.Error)

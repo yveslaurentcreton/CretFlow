@@ -156,6 +156,41 @@ public sealed class AccessTokenSourceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.RequestTimeout, null, null, 4)]
+    [InlineData(HttpStatusCode.Forbidden, null, null, 1)]
+    [InlineData(HttpStatusCode.NotFound, null, null, 1)]
+    [InlineData(HttpStatusCode.Forbidden, "text/html", "<html><body>Blocked by a synthetic filter</body></html>", 1)]
+    [InlineData(HttpStatusCode.BadRequest, "application/json", "{ not json", 1)]
+    [InlineData(HttpStatusCode.Unauthorized, "application/json", "{\"message\":\"synthetic proxy refusal\"}", 1)]
+    public async Task GetAccessTokenAsync_FailureWithoutAnOAuthErrorBody_IsTemporarilyUnavailableAndStaysConnected(HttpStatusCode statusCode, string? mediaType, string? body, int answers)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await SeedAsync(application);
+        for (var i = 0; i < answers; i++)
+        {
+            if (body is null)
+            {
+                _tokenEndpoint.AnswerNext(statusCode);
+            }
+            else
+            {
+                _tokenEndpoint.AnswerNextWithBody(statusCode, mediaType!, body);
+            }
+        }
+
+        // Act
+        var result = await application.Services.GetRequiredService<IAccessTokenSource>().GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<AccessTokenResult.TemporarilyUnavailable>(result);
+        Assert.Equal(answers, _tokenEndpoint.RequestCount);
+        Assert.Equal("connected", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+        Assert.Equal(SeededRefreshToken, StoredRefreshToken(application));
+    }
+
+    [Theory]
     [InlineData("invalid_grant", ReauthorizationReason.GrantRejected)]
     [InlineData("interaction_required", ReauthorizationReason.GrantRejected)]
     [InlineData("admin_policy_enforced", ReauthorizationReason.PolicyBlocked)]
