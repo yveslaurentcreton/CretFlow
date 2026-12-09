@@ -52,10 +52,11 @@ internal static partial class HostSetup
 
     public static WebApplication MapCretFlow(this WebApplication app)
     {
-        var untrustedProxyWarning = app.Services.GetRequiredService<UntrustedProxyWarning>();
+        // Resolved per request: resolving it here would read the options before the start has validated them,
+        // and an invalid setting would then end the start without its message.
         app.Use((context, next) =>
         {
-            untrustedProxyWarning.Inspect(context);
+            context.RequestServices.GetRequiredService<UntrustedProxyWarning>().Inspect(context);
             return next(context);
         });
         app.UseForwardedHeaders();
