@@ -1,0 +1,129 @@
+using System.Net;
+using CretFlow.Api.Data;
+using CretFlow.Api.Settings;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+
+namespace CretFlow.Api;
+
+internal static partial class HostSetup
+{
+    public const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
+
+    public static WebApplicationBuilder AddCretFlow(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddOptions<CretFlowOptions>()
+            .Bind(builder.Configuration)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddOptions<DataOptions>()
+            .Bind(builder.Configuration)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.TryAddSingleton(TimeProvider.System);
+
+        // Logs go to standard output only. The host's defaults also write to the debugger and, on Windows, to the
+        // event log, which throws when a stop logs after its disposal.
+        builder.Logging.ClearProviders();
+        builder.Logging.AddJsonConsole(console =>
+        {
+            console.UseUtcTimestamp = true;
+            console.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+        });
+        builder.AddTelemetry();
+        builder.Services.AddOptions<ForwardedHeadersOptions>()
+            .Configure<IOptions<CretFlowOptions>>((forwarded, options) => TrustOnly(forwarded, options.Value.TrustedProxyEntries()));
+        builder.Services.AddHealthChecks();
+
+        builder.Services.AddData();
+        builder.Services.AddSettings();
+        return builder;
+    }
+
+    public static WebApplication MapCretFlow(this WebApplication app)
+    {
+        app.UseForwardedHeaders();
+        app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false });
+        app.MapHealthChecks("/readyz", new HealthCheckOptions
+        {
+            Predicate = check => check.Tags.Contains(DataServiceCollectionExtensions.ReadinessTag),
+            ResponseWriter = ReadinessResponse.WriteAsync,
+        });
+        app.MapSettingsEndpoints();
+        return app;
+    }
+
+    public static async Task<int> RunCretFlowAsync(this WebApplication app)
+    {
+        try
+        {
+            await app.StartAsync();
+        }
+        catch (OptionsValidationException exception)
+        {
+            foreach (var failure in exception.Failures)
+            {
+                LogStartStopped(app.Logger, failure);
+            }
+
+            return 1;
+        }
+        catch (DatabaseStartException exception)
+        {
+            LogStartStopped(app.Logger, exception.Message);
+            return 1;
+        }
+
+        await app.WaitForShutdownAsync();
+        return 0;
+    }
+
+    // Telemetry leaves the machine only when the owner sets an OTLP endpoint.
+    private static void AddTelemetry(this WebApplicationBuilder builder)
+    {
+        if (string.IsNullOrWhiteSpace(builder.Configuration[OtlpEndpointVariable]))
+        {
+            return;
+        }
+
+        builder.Services.AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddService("CretFlow"))
+            .WithTracing(tracing => tracing
+                .AddSource("CretFlow.*")
+                .AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation())
+            .WithMetrics(metrics => metrics
+                .AddMeter("CretFlow")
+                .AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation())
+            .WithLogging()
+            .UseOtlpExporter();
+    }
+
+    private static void TrustOnly(ForwardedHeadersOptions forwarded, IReadOnlyList<string> trustedProxies)
+    {
+        forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        forwarded.KnownProxies.Clear();
+        forwarded.KnownIPNetworks.Clear();
+        foreach (var entry in trustedProxies)
+        {
+            if (IPAddress.TryParse(entry, out var address))
+            {
+                forwarded.KnownProxies.Add(address);
+            }
+            else
+            {
+                forwarded.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(entry));
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "CretFlow did not start: {Reason}")]
+    private static partial void LogStartStopped(ILogger logger, string reason);
+}

@@ -38,3 +38,7 @@ dotnet_diagnostic.CA1707.severity = none
 
 [*.{csproj,props,targets,slnx,xml}]
 indent_size = 2
+
+[**/Migrations/*.cs]
+# EF Core generates the migrations; they are not edited by hand.
+generated_code = true

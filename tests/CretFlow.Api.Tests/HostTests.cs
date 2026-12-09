@@ -1,17 +1,19 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace CretFlow.Api.Tests;
 
-public sealed class HostTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public sealed class HostTests : IDisposable
 {
-    private readonly WebApplicationFactory<Program> _factory = factory;
+    private readonly TestDirectory _directory = new();
+
+    public void Dispose() => _directory.Dispose();
 
     [Fact]
     public async Task GetAsync_UnknownPath_ReturnsNotFound()
     {
         // Arrange
-        using var client = _factory.CreateClient();
+        using var application = new CretFlowApplication(_directory);
+        using var client = application.CreateClient();
 
         // Act
         using var response = await client.GetAsync(new Uri("/unknown", UriKind.Relative), TestContext.Current.CancellationToken);

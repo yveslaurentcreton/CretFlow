@@ -1,10 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CretFlow.Connectors\CretFlow.Connectors.csproj" />
     <ProjectReference Include="..\CretFlow.Connectors.Microsoft365\CretFlow.Connectors.Microsoft365.csproj" />
     <ProjectReference Include="..\CretFlow.Connectors.Google\CretFlow.Connectors.Google.csproj" />
     <ProjectReference Include="..\CretFlow.Connectors.Demo\CretFlow.Connectors.Demo.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CretFlow.Api.Tests" />
   </ItemGroup>
 
 </Project>
