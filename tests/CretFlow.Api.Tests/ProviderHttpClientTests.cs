@@ -1,7 +1,9 @@
+using CretFlow.Connectors.Google;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
+using Polly;
 
 namespace CretFlow.Api.Tests;
 
@@ -44,6 +46,7 @@ public sealed class ProviderHttpClientTests : IDisposable
         // Assert
         Assert.Contains(baseAddresses.Values, address => address?.Host == "login.microsoftonline.com");
         Assert.Contains(baseAddresses.Values, address => address?.Host == "oauth2.googleapis.com");
+        Assert.Equal("www.googleapis.com", baseAddresses[GoogleCalendarApi.HttpClientName]?.Host);
         Assert.All(baseAddresses, pair =>
         {
             Assert.True(pair.Value is { Scheme: "https" } address && AllowedHosts.Contains(address.Host), $"The HTTP client {pair.Key} has the base address {pair.Value}.");
@@ -67,6 +70,29 @@ public sealed class ProviderHttpClientTests : IDisposable
             Assert.True(resilience.Retry.ShouldRetryAfterHeader);
             Assert.True(resilience.Retry.MaxRetryAttempts > 0);
         });
+    }
+
+    [Fact]
+    public async Task CalendarApiClient_Retries_HonourRetryAfterAndRepeatAReadButNeverTheInsert()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        var options = application.Services.GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>();
+        var resilience = options.Get($"{GoogleCalendarApi.HttpClientName}-standard");
+        var request = (HttpMethod method) => new Polly.Retry.RetryPredicateArguments<HttpResponseMessage>(
+            ResilienceContextPool.Shared.Get(TestContext.Current.CancellationToken),
+            Polly.Outcome.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable) { RequestMessage = new HttpRequestMessage(method, "https://www.googleapis.com/calendar/v3/calendars") }),
+            attemptNumber: 0);
+
+        // Act
+        var read = await resilience.Retry.ShouldHandle(request(HttpMethod.Get));
+        var insert = await resilience.Retry.ShouldHandle(request(HttpMethod.Post));
+
+        // Assert
+        Assert.True(resilience.Retry.ShouldRetryAfterHeader);
+        Assert.True(resilience.Retry.MaxRetryAttempts > 0);
+        Assert.True(read);
+        Assert.False(insert);
     }
 
     [Theory]

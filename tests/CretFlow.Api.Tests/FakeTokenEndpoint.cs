@@ -43,6 +43,9 @@ internal sealed class FakeTokenEndpoint
     // An answer without scope, which means "the scopes requested".
     public bool OmitsScope { get; set; }
 
+    // As Google does for time-based access: refresh_token_expires_in in every answer; null sends none.
+    public TimeSpan? RefreshTokenLifetime { get; set; }
+
     // While set, every answer waits for it.
     public TaskCompletionSource? Gate { get; set; }
 
@@ -204,6 +207,11 @@ internal sealed class FakeTokenEndpoint
         if (idToken is not null)
         {
             body["id_token"] = idToken;
+        }
+
+        if (RefreshTokenLifetime is { } refreshTokenLifetime)
+        {
+            body["refresh_token_expires_in"] = (long)refreshTokenLifetime.TotalSeconds;
         }
 
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
