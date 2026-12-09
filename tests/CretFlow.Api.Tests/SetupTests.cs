@@ -129,7 +129,7 @@ public sealed class SetupTests : IDisposable
         var password = Encoding.UTF8.GetBytes(Browser.OwnerPassword);
         foreach (var file in Directory.GetFiles(_directory.DataDirectory, "cretflow.db*"))
         {
-            Assert.Equal(-1, File.ReadAllBytes(file).AsSpan().IndexOf(password));
+            Assert.Equal(-1, ReadWhileOpen(file).AsSpan().IndexOf(password));
         }
 
         var hash = (string?)SqliteFile.Scalar(_directory.DatabasePath, "SELECT PasswordHash FROM AspNetUsers");
@@ -143,4 +143,13 @@ public sealed class SetupTests : IDisposable
     private sealed record SessionBody(string UserName, string DisplayName);
 
     private sealed record ValidationBody(Dictionary<string, string[]> Errors);
+
+    // The application keeps these files open, and Windows refuses a read that does not share them.
+    private static byte[] ReadWhileOpen(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
 }
