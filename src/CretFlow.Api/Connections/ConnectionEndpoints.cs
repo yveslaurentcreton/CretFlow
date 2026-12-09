@@ -1,0 +1,209 @@
+using FluentValidation;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace CretFlow.Api.Connections;
+
+internal static class ConnectionEndpoints
+{
+    // {id:guid}, so that the setup paths of the providers under /api/connections/setup cannot be taken for an id.
+    public static IEndpointRouteBuilder MapConnectionEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var connections = endpoints.MapGroup("/api/connections");
+        connections.MapGet("", ListAsync);
+        connections.MapGet("/{id:guid}", GetAsync);
+        connections.MapPost("", CreateAsync);
+        connections.MapPatch("/{id:guid}", RenameAsync);
+        connections.MapPut("/{id:guid}/secret", ReplaceSecretAsync);
+        connections.MapDelete("/{id:guid}", RemoveAsync);
+        return endpoints;
+    }
+
+    private static async Task<Ok<ListConnectionsResponse>> ListAsync(ListConnections listConnections, CancellationToken cancellationToken)
+    {
+        var connections = await listConnections.ExecuteAsync(cancellationToken);
+        return TypedResults.Ok(new ListConnectionsResponse([.. connections.Select(connection => connection.ToListItem())]));
+    }
+
+    private static async Task<Results<Ok<GetConnectionResponse>, NotFound>> GetAsync(Guid id, GetConnection getConnection, CancellationToken cancellationToken)
+    {
+        var connection = await getConnection.ExecuteAsync(id, cancellationToken);
+        return connection is null ? TypedResults.NotFound() : TypedResults.Ok(connection.ToGetResponse());
+    }
+
+    private static async Task<Results<Created<CreateConnectionResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
+        CreateConnectionRequest request,
+        IValidator<CreateConnectionRequest> validator,
+        CreateConnection createConnection,
+        CancellationToken cancellationToken)
+    {
+        if (await validator.ValidationProblemAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var outcome = await createConnection.ExecuteAsync(request, cancellationToken);
+        return outcome switch
+        {
+            CreateConnectionOutcome.Created created => TypedResults.Created($"/api/connections/{created.Connection.Id}", created.Connection.ToCreateResponse()),
+            CreateConnectionOutcome.Invalid refused => TypedResults.ValidationProblem(refused.Errors),
+            CreateConnectionOutcome.DuplicateLabel duplicate => DuplicateLabel(duplicate.Existing),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    private static async Task<Results<NoContent, ValidationProblem, NotFound, ProblemHttpResult>> RenameAsync(
+        Guid id,
+        RenameConnectionRequest request,
+        IValidator<RenameConnectionRequest> validator,
+        RenameConnection renameConnection,
+        CancellationToken cancellationToken)
+    {
+        if (await validator.ValidationProblemAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var outcome = await renameConnection.ExecuteAsync(id, request, cancellationToken);
+        return outcome switch
+        {
+            RenameConnectionOutcome.Renamed => TypedResults.NoContent(),
+            RenameConnectionOutcome.NotFound => TypedResults.NotFound(),
+            RenameConnectionOutcome.DuplicateLabel duplicate => DuplicateLabel(duplicate.Existing),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    private static async Task<Results<NoContent, ValidationProblem, NotFound>> ReplaceSecretAsync(
+        Guid id,
+        ReplaceConnectionSecretRequest request,
+        IValidator<ReplaceConnectionSecretRequest> validator,
+        ReplaceConnectionSecret replaceConnectionSecret,
+        CancellationToken cancellationToken)
+    {
+        if (await validator.ValidationProblemAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var outcome = await replaceConnectionSecret.ExecuteAsync(id, request, cancellationToken);
+        return outcome switch
+        {
+            ReplaceConnectionSecretOutcome.Replaced => TypedResults.NoContent(),
+            ReplaceConnectionSecretOutcome.NotFound => TypedResults.NotFound(),
+            ReplaceConnectionSecretOutcome.Refused refused => TypedResults.ValidationProblem(refused.Errors),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> RemoveAsync(Guid id, RemoveConnection removeConnection, CancellationToken cancellationToken)
+    {
+        var outcome = await removeConnection.ExecuteAsync(id, cancellationToken);
+        return outcome switch
+        {
+            RemoveConnectionOutcome.Removed => TypedResults.NoContent(),
+            RemoveConnectionOutcome.NotFound => TypedResults.NotFound(),
+            RemoveConnectionOutcome.InUse => TypedResults.Problem(
+                title: "A flow uses this connection. Remove the flow first.",
+                statusCode: StatusCodes.Status409Conflict),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    private static ProblemHttpResult DuplicateLabel(Connection existing) => TypedResults.Problem(
+        title: "Another connection has this label.",
+        statusCode: StatusCodes.Status409Conflict,
+        extensions: new Dictionary<string, object?>
+        {
+            ["existingConnectionId"] = existing.Id,
+            ["existingConnectionLabel"] = existing.Label,
+        });
+
+    private static ListConnectionsResponse.Connection ToListItem(this Connection connection)
+    {
+        return new ListConnectionsResponse.Connection
+        {
+            Id = connection.Id,
+            Provider = connection.Provider,
+            Label = connection.Label,
+            ProviderSettings = new ListConnectionsResponse.Settings(
+                ClientId: connection.ClientId,
+                TenantId: connection.TenantId,
+                Shape: ConnectionApiValues.Of(connection.Shape),
+                CalendarAccess: ConnectionApiValues.Of(connection.CalendarAccess),
+                RedirectChoice: ConnectionApiValues.Of(connection.RedirectChoice)),
+            AccountName = connection.AccountName,
+            State = ConnectionApiValues.Of(connection.State),
+            Reason = ConnectionApiValues.Of(connection.Reason),
+            ProviderCode = connection.ProviderCode,
+            SecretSet = connection.ClientSecret is not null,
+            SecretExpiresOn = connection.SecretExpiresOn,
+            GrantedScopes = Sorted(connection.GrantedScopes),
+            RequiredScopes = Sorted(connection.RequiredScopes),
+            ConsentedAt = connection.ConsentedAt,
+            LastRefreshAt = connection.LastRefreshAt,
+            GrantExpiresAt = connection.GrantExpiresAt,
+            TargetCalendarId = connection.TargetCalendarId,
+            TargetCalendarName = connection.TargetCalendarName,
+        };
+    }
+
+    private static GetConnectionResponse ToGetResponse(this Connection connection)
+    {
+        return new GetConnectionResponse
+        {
+            Id = connection.Id,
+            Provider = connection.Provider,
+            Label = connection.Label,
+            ProviderSettings = new GetConnectionResponse.Settings(
+                ClientId: connection.ClientId,
+                TenantId: connection.TenantId,
+                Shape: ConnectionApiValues.Of(connection.Shape),
+                CalendarAccess: ConnectionApiValues.Of(connection.CalendarAccess),
+                RedirectChoice: ConnectionApiValues.Of(connection.RedirectChoice)),
+            AccountName = connection.AccountName,
+            State = ConnectionApiValues.Of(connection.State),
+            Reason = ConnectionApiValues.Of(connection.Reason),
+            ProviderCode = connection.ProviderCode,
+            SecretSet = connection.ClientSecret is not null,
+            SecretExpiresOn = connection.SecretExpiresOn,
+            GrantedScopes = Sorted(connection.GrantedScopes),
+            RequiredScopes = Sorted(connection.RequiredScopes),
+            ConsentedAt = connection.ConsentedAt,
+            LastRefreshAt = connection.LastRefreshAt,
+            GrantExpiresAt = connection.GrantExpiresAt,
+            TargetCalendarId = connection.TargetCalendarId,
+            TargetCalendarName = connection.TargetCalendarName,
+        };
+    }
+
+    private static CreateConnectionResponse ToCreateResponse(this Connection connection)
+    {
+        return new CreateConnectionResponse
+        {
+            Id = connection.Id,
+            Provider = connection.Provider,
+            Label = connection.Label,
+            ProviderSettings = new CreateConnectionResponse.Settings(
+                ClientId: connection.ClientId,
+                TenantId: connection.TenantId,
+                Shape: ConnectionApiValues.Of(connection.Shape),
+                CalendarAccess: ConnectionApiValues.Of(connection.CalendarAccess),
+                RedirectChoice: ConnectionApiValues.Of(connection.RedirectChoice)),
+            AccountName = connection.AccountName,
+            State = ConnectionApiValues.Of(connection.State),
+            Reason = ConnectionApiValues.Of(connection.Reason),
+            ProviderCode = connection.ProviderCode,
+            SecretSet = connection.ClientSecret is not null,
+            SecretExpiresOn = connection.SecretExpiresOn,
+            GrantedScopes = Sorted(connection.GrantedScopes),
+            RequiredScopes = Sorted(connection.RequiredScopes),
+            ConsentedAt = connection.ConsentedAt,
+            LastRefreshAt = connection.LastRefreshAt,
+            GrantExpiresAt = connection.GrantExpiresAt,
+            TargetCalendarId = connection.TargetCalendarId,
+            TargetCalendarName = connection.TargetCalendarName,
+        };
+    }
+
+    private static List<string> Sorted(IReadOnlySet<string> scopes) => [.. scopes.Order(StringComparer.Ordinal)];
+}

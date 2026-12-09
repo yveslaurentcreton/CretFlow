@@ -16,6 +16,10 @@ internal static class ValidationProblems
 
     private static Dictionary<string, string[]> ByJsonName(ValidationResult result) =>
         result.Errors
-            .GroupBy(failure => JsonNamingPolicy.CamelCase.ConvertName(failure.PropertyName))
+            .GroupBy(failure => JsonName(failure.PropertyName))
             .ToDictionary(group => group.Key, group => group.Select(failure => failure.ErrorMessage).ToArray());
+
+    // A nested property, such as ProviderSettings.TenantId, becomes providerSettings.tenantId.
+    private static string JsonName(string propertyName) =>
+        string.Join('.', propertyName.Split('.').Select(JsonNamingPolicy.CamelCase.ConvertName));
 }

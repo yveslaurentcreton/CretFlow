@@ -74,6 +74,17 @@ files inside the volume.
 The key ring in `/keys` stays as it is; it has to be the one that belonged to
 the database.
 
+## Started without the right key ring
+
+The client secrets and sign-in grants of connections are stored encrypted with
+the key ring; the database alone does not reveal them. When CretFlow starts
+with a key ring that cannot decrypt them, for example an empty `/keys` after a
+wrong mount, every connection that was connected shows "Re-authorization
+required" with the reason that the keys are missing, and the log names each
+one. Nothing is deleted or overwritten. Stop CretFlow, put the key ring that
+belongs to the database back in `/keys`, and start it again: those connections
+are connected again without signing in.
+
 ## Restore onto a new machine
 
 With `compose.yaml` and the `cretflow-backup` directory from

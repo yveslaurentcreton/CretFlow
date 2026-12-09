@@ -1,0 +1,35 @@
+using CretFlow.Connectors.Authorization;
+
+namespace CretFlow.Api.Connections;
+
+internal sealed record CreateConnectionRequest(
+    string Label,
+    string Provider,
+    ProviderSettingsRequest ProviderSettings,
+    string? Secret,
+    DateOnly? SecretExpiresOn);
+
+internal sealed record ProviderSettingsRequest(
+    string? ClientId,
+    string? TenantId,
+    string? Shape,
+    string? CalendarAccess,
+    string? RedirectChoice)
+{
+    // For a request that passed its validator.
+    public ProviderSettings ToSettings()
+    {
+        return new ProviderSettings
+        {
+            ClientId = ClientId!.Trim(),
+            TenantId = TenantId?.Trim(),
+            Shape = ConnectionApiValues.Parse<RegistrationShape>(Shape),
+            CalendarAccess = ConnectionApiValues.Parse<CalendarAccess>(CalendarAccess),
+            RedirectChoice = ConnectionApiValues.Parse<RedirectChoice>(RedirectChoice)!.Value,
+        };
+    }
+}
+
+internal sealed record RenameConnectionRequest(string Label);
+
+internal sealed record ReplaceConnectionSecretRequest(string? Secret, DateOnly? SecretExpiresOn);

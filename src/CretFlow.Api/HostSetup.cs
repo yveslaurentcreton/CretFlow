@@ -1,5 +1,6 @@
 using System.Net;
 using CretFlow.Api.Access;
+using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Settings;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -46,6 +47,7 @@ internal static partial class HostSetup
 
         builder.Services.AddData();
         builder.Services.AddAccess();
+        builder.Services.AddProviderConnections();
         builder.Services.AddSettings();
         return builder;
     }
@@ -72,6 +74,7 @@ internal static partial class HostSetup
         }).AllowAnonymous();
         app.MapSetupEndpoints();
         app.MapSessionEndpoints();
+        app.MapConnectionEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();
         return app;

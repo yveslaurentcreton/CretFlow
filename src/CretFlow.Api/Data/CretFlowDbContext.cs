@@ -1,4 +1,5 @@
 using CretFlow.Api.Access;
+using CretFlow.Api.Connections;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -8,6 +9,10 @@ namespace CretFlow.Api.Data;
 internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> options) : IdentityUserContext<OwnerUser>(options), IUnitOfWork
 {
     public DbSet<InstanceLease> InstanceLeases => Set<InstanceLease>();
+
+    public DbSet<Connection> Connections => Set<Connection>();
+
+    public DbSet<PendingAuthorization> PendingAuthorizations => Set<PendingAuthorization>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

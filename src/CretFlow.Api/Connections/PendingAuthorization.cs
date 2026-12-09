@@ -1,0 +1,181 @@
+using System.Collections.Frozen;
+using System.Security.Cryptography;
+using System.Text;
+using CretFlow.Connectors.Authorization;
+
+namespace CretFlow.Api.Connections;
+
+// One authorization request on its way through the provider. The state and the browser binding are stored only as
+// SHA-256 hashes and the PKCE verifier only in protected form; the request can be used once, within its lifetime.
+internal sealed class PendingAuthorization
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
+
+    private PendingAuthorization()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid ConnectionId { get; private set; }
+
+    public string StateHash { get; private set; } = "";
+
+    public string BrowserBindingHash { get; private set; } = "";
+
+    public ProtectedCredential PkceVerifier { get; private set; }
+
+    public string RedirectUri { get; private set; } = "";
+
+    public IReadOnlySet<string> RequestedScopes { get; private set; } = FrozenSet<string>.Empty;
+
+    public ProviderSettings? ReconfiguredSettings { get; private set; }
+
+    public ProtectedCredential? ReconfiguredClientSecret { get; private set; }
+
+    public DateOnly? ReconfiguredSecretExpiresOn { get; private set; }
+
+    public IReadOnlySet<string>? ReconfiguredRequiredScopes { get; private set; }
+
+    public DateTime CreatedAt { get; private set; }
+
+    public DateTime ExpiresAt { get; private set; }
+
+    public DateTime? UsedAt { get; private set; }
+
+    public PendingAuthorizationOutcome Outcome { get; private set; }
+
+    public string? ProviderCode { get; private set; }
+
+    public string? ProviderDescription { get; private set; }
+
+    public ConnectionReconfiguration? Reconfiguration =>
+        ReconfiguredSettings is null || ReconfiguredRequiredScopes is null
+            ? null
+            : new ConnectionReconfiguration(
+                new ConnectionAppDetails(ReconfiguredSettings, ReconfiguredClientSecret, ReconfiguredSecretExpiresOn),
+                ReconfiguredRequiredScopes);
+
+    public static PendingAuthorization Start(PendingAuthorizationStart start, DateTime now)
+    {
+        return new PendingAuthorization
+        {
+            Id = start.Id,
+            ConnectionId = start.ConnectionId,
+            StateHash = Hash(start.State),
+            BrowserBindingHash = Hash(start.BrowserBinding),
+            PkceVerifier = start.PkceVerifier,
+            RedirectUri = start.RedirectUri.AbsoluteUri,
+            RequestedScopes = start.RequestedScopes.ToFrozenSet(StringComparer.Ordinal),
+            ReconfiguredSettings = start.Reconfiguration?.AppDetails.Settings,
+            ReconfiguredClientSecret = start.Reconfiguration?.AppDetails.ClientSecret,
+            ReconfiguredSecretExpiresOn = start.Reconfiguration?.AppDetails.SecretExpiresOn,
+            ReconfiguredRequiredScopes = start.Reconfiguration?.RequiredScopes.ToFrozenSet(StringComparer.Ordinal),
+            CreatedAt = now,
+            ExpiresAt = now + Lifetime,
+            Outcome = PendingAuthorizationOutcome.Pending,
+        };
+    }
+
+    public static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    public bool IsBoundTo(string browserBinding) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Hash(browserBinding)), Encoding.ASCII.GetBytes(BrowserBindingHash));
+
+    public PendingAuthorizationStatus StatusAt(DateTime now) => Outcome switch
+    {
+        PendingAuthorizationOutcome.Completed => PendingAuthorizationStatus.Completed,
+        PendingAuthorizationOutcome.Failed => PendingAuthorizationStatus.Failed,
+        _ when UsedAt is null && now >= ExpiresAt => PendingAuthorizationStatus.Expired,
+        _ => PendingAuthorizationStatus.Pending,
+    };
+
+    // Marks the request used before its code is redeemed, so a replay cannot redeem a second time.
+    public PendingAuthorizationUse Use(DateTime now)
+    {
+        if (UsedAt is not null)
+        {
+            return new PendingAuthorizationUse.AlreadyUsed();
+        }
+
+        if (now >= ExpiresAt)
+        {
+            return new PendingAuthorizationUse.Expired();
+        }
+
+        UsedAt = now;
+        return new PendingAuthorizationUse.Used();
+    }
+
+    public void Complete()
+    {
+        EnsureUsedAndOpen();
+        Outcome = PendingAuthorizationOutcome.Completed;
+    }
+
+    // The provider's code and description, as the owner sees them; never a code or token of the grant.
+    public void Fail(string providerCode, string? providerDescription)
+    {
+        EnsureUsedAndOpen();
+        Outcome = PendingAuthorizationOutcome.Failed;
+        ProviderCode = providerCode;
+        ProviderDescription = providerDescription;
+    }
+
+    private void EnsureUsedAndOpen()
+    {
+        if (UsedAt is null || Outcome is not PendingAuthorizationOutcome.Pending)
+        {
+            throw new InvalidOperationException("An outcome is recorded once, for a pending authorization that was used.");
+        }
+    }
+}
+
+// State and BrowserBinding are the plain values; only their hashes are stored.
+internal sealed class PendingAuthorizationStart
+{
+    public required Guid Id { get; init; }
+
+    public required Guid ConnectionId { get; init; }
+
+    public required string State { get; init; }
+
+    public required string BrowserBinding { get; init; }
+
+    public required ProtectedCredential PkceVerifier { get; init; }
+
+    public required Uri RedirectUri { get; init; }
+
+    public required IReadOnlyList<string> RequestedScopes { get; init; }
+
+    public ConnectionReconfiguration? Reconfiguration { get; init; }
+}
+
+internal enum PendingAuthorizationOutcome
+{
+    Pending,
+    Completed,
+    Failed,
+}
+
+internal enum PendingAuthorizationStatus
+{
+    Pending,
+    Completed,
+    Failed,
+    Expired,
+}
+
+internal abstract record PendingAuthorizationUse
+{
+    private PendingAuthorizationUse()
+    {
+    }
+
+    public sealed record Used : PendingAuthorizationUse;
+
+    public sealed record AlreadyUsed : PendingAuthorizationUse;
+
+    public sealed record Expired : PendingAuthorizationUse;
+}
