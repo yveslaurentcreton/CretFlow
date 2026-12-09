@@ -213,7 +213,11 @@ internal sealed record StartAuthorizationRequest(
     string? RedirectChoice,
     ProviderSettingsRequest? ProviderSettings,
     string? Secret,
-    DateOnly? SecretExpiresOn);
+    DateOnly? SecretExpiresOn)
+{
+    // The secret never reaches a log, an exception or a debugger's view.
+    public override string ToString() => nameof(StartAuthorizationRequest);
+}
 
 // The provider-specific shape of new provider settings is checked by the use case, which knows the provider.
 internal sealed class StartAuthorizationRequestValidator : AbstractValidator<StartAuthorizationRequest>

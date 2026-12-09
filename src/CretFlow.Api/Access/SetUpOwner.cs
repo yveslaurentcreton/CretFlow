@@ -61,7 +61,11 @@ internal sealed partial class SetUpOwner(
     private static partial void LogOwnerCreated(ILogger logger);
 }
 
-internal sealed record SetUpOwnerRequest(string DisplayName, string UserName, string Password, string? SetupCode);
+internal sealed record SetUpOwnerRequest(string DisplayName, string UserName, string Password, string? SetupCode)
+{
+    // The password and the setup code never reach a log, an exception or a debugger's view.
+    public override string ToString() => nameof(SetUpOwnerRequest);
+}
 
 internal abstract record SetUpOwnerOutcome
 {

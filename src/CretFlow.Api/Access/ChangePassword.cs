@@ -65,7 +65,11 @@ internal sealed partial class ChangePassword(
     private static partial void LogWrongCurrentPassword(ILogger logger);
 }
 
-internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+internal sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword)
+{
+    // The passwords never reach a log, an exception or a debugger's view.
+    public override string ToString() => nameof(ChangePasswordRequest);
+}
 
 internal abstract record ChangePasswordOutcome
 {

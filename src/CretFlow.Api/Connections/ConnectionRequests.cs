@@ -7,7 +7,11 @@ internal sealed record CreateConnectionRequest(
     string Provider,
     ProviderSettingsRequest ProviderSettings,
     string? Secret,
-    DateOnly? SecretExpiresOn);
+    DateOnly? SecretExpiresOn)
+{
+    // The secret never reaches a log, an exception or a debugger's view.
+    public override string ToString() => nameof(CreateConnectionRequest);
+}
 
 internal sealed record ProviderSettingsRequest(
     string? ClientId,
@@ -32,4 +36,8 @@ internal sealed record ProviderSettingsRequest(
 
 internal sealed record RenameConnectionRequest(string Label);
 
-internal sealed record ReplaceConnectionSecretRequest(string? Secret, DateOnly? SecretExpiresOn);
+internal sealed record ReplaceConnectionSecretRequest(string? Secret, DateOnly? SecretExpiresOn)
+{
+    // The secret never reaches a log, an exception or a debugger's view.
+    public override string ToString() => nameof(ReplaceConnectionSecretRequest);
+}
