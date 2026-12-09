@@ -1,0 +1,10 @@
+# Laid over the compose example by the end-to-end run: the image under test, never
+# pulled, on a port of its own so a CretFlow on 8080 is left alone.
+services:
+  cretflow:
+    image: ${CRETFLOW_IMAGE:-cretflow:e2e}
+    pull_policy: never
+    ports: !override
+      - "127.0.0.1:${CRETFLOW_E2E_PORT:-18080}:8080"
+    environment:
+      CRETFLOW_PUBLIC_URL: http://localhost:${CRETFLOW_E2E_PORT:-18080}

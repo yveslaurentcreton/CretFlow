@@ -43,3 +43,7 @@ coverage/
 
 # The frontend build that the API serves
 /src/CretFlow.Api/wwwroot/
+
+# End-to-end test output
+test-results/
+playwright-report/

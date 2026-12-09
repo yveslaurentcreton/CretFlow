@@ -45,6 +45,44 @@ Linux, and the frontend checks above on Linux
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same before
 you push.
 
+## Container image
+
+The [`Dockerfile`](Dockerfile) builds the image in three stages: Node.js
+builds the frontend, the .NET SDK publishes the API with the frontend in its
+web root, and the chiseled ASP.NET Core runtime runs it as the non-root user
+1654, without a shell. Base images are pinned by version and digest; keep the
+Node.js image equal to `.nvmrc` and the SDK image in the band of
+`global.json`. The build stages cross-publish, so both architectures build
+without emulation:
+
+```sh
+docker buildx build --build-arg VERSION=0.1.0 -t cretflow:local --load .
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.1.0 -t cretflow:local .
+```
+
+`VERSION` becomes the assembly version, the image label
+`org.opencontainers.image.version` and the version that Settings shows
+(`GET /api/settings/version`); outside the image build it is `0.0.0-dev`
+(`Directory.Build.props`). [`compose.yaml`](compose.yaml) is the example
+users start from; [`docs/`](docs/README.md) describes it. The image's health
+check runs `dotnet CretFlow.Api.dll healthcheck`, which asks `/healthz` on
+the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
+
+`tests/CretFlow.EndToEnd` is a Playwright project, outside `dotnet test` and
+the frontend's `npm test`. It starts an image with the compose example on
+fresh volumes (project `cretflow-e2e`, port 18080) and drives Chromium
+through first start, sign-out, sign-in and a reload on a deep route:
+
+```sh
+docker buildx build --build-arg VERSION=0.1.0 -t cretflow:e2e --load .
+cd tests/CretFlow.EndToEnd
+npm ci
+npx playwright install chromium
+npm test
+```
+
+`CRETFLOW_IMAGE` and `CRETFLOW_E2E_PORT` choose another image or port.
+
 ## Layout
 
 - `src/CretFlow.Api`: the host and its edge. The parts of the domain are
@@ -62,6 +100,7 @@ you push.
   reads. Tests stand beside the sources (`*.test.ts`, `*.test.tsx`).
 - `src/CretFlow.AppHost`: Aspire, for development only.
 - `tests/`: one test project per tested project; test files end in `Tests.cs`.
+  `tests/CretFlow.EndToEnd` holds the end-to-end tests against the image.
 
 Build rules for every project are in `Directory.Build.props`, package versions
 in `Directory.Packages.props`, style rules in `.editorconfig`.

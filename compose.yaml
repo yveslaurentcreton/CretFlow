@@ -1,0 +1,36 @@
+# Starts CretFlow on this machine. See docs/installation.md.
+#
+#   docker compose up -d
+#
+# Then open http://localhost:8080 and create the owner account.
+
+name: cretflow
+
+services:
+  cretflow:
+    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # The address at which your browser reaches CretFlow; see docs/public-url.md.
+      CRETFLOW_PUBLIC_URL: http://localhost:8080
+    volumes:
+      - cretflow-data:/data
+      - cretflow-keys:/keys
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "dotnet", "CretFlow.Api.dll", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  cretflow-data:
+  cretflow-keys:
