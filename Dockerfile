@@ -21,7 +21,8 @@ WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/ src/
 COPY --from=frontend /src/src/CretFlow.Api/wwwroot/ src/CretFlow.Api/wwwroot/
-RUN --mount=type=cache,target=/root/.nuget/packages \
+# One platform at a time holds the package cache: two restores that unpack into it together lose each other's files.
+RUN --mount=type=cache,id=cretflow-nuget,target=/root/.nuget/packages,sharing=locked \
     dotnet publish src/CretFlow.Api/CretFlow.Api.csproj \
         --configuration Release \
         --arch "$TARGETARCH" \
