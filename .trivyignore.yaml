@@ -1,0 +1,11 @@
+# Accepted exceptions to the image scan (the scan job in .github/workflows/ci.yml),
+# which fails on any known critical vulnerability. Add an entry only when a
+# critical vulnerability has no fix yet and does not affect CretFlow, with the
+# date and the reason in its statement and an expiry date, after which the
+# scan fails on it again. For example:
+#
+# vulnerabilities:
+#   - id: CVE-2026-00000
+#     statement: "2026-12-09: <why it does not affect CretFlow>"
+#     expired_at: 2027-01-31
+vulnerabilities: []

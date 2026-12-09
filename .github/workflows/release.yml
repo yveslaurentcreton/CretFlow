@@ -1,0 +1,163 @@
+# Checks every commit on main once and releases it when it is the merge of a
+# release pull request.
+#
+# 1. ci and hygiene: the build and test workflow and the hygiene workflow,
+#    called for this commit: build, all tests, the image for both platforms,
+#    the end-to-end run, the arm64 start, the image scan, the secret scan, the
+#    private-data check and the link check. Nothing below runs unless all pass.
+# 2. release-please: when this commit changes .release-please-manifest.json
+#    (the merge of a release pull request), Release Please creates the tag
+#    v<version> and the GitHub release for it. Then, for every commit, it
+#    opens or updates the release pull request from the Conventional Commits
+#    since the last release. That pull request is opened with the built-in
+#    token, so it runs no workflow itself; its merge is checked here.
+# 3. publish: after a release, copies the image archive that the checks used,
+#    both platforms and unchanged, to ghcr.io/yveslaurentcreton/cretflow:<version>,
+#    and records its digest in the job summary. Only the exact version tag is
+#    published; no tag such as `latest` moves.
+#
+# Each job holds only the permissions it needs, from the token GitHub
+# provides; no other secret is used. Actions are pinned to full commit SHAs.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  hygiene:
+    name: Hygiene
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/hygiene.yml
+
+  release-please:
+    name: Release Please
+    needs: [ci, hygiene]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, in the order of the commits; a run on main is never
+    # cancelled.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    permissions:
+      contents: write # the tag, the GitHub release and the release branch
+      pull-requests: write # the release pull request
+      issues: write # the labels of the release pull request
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # Only the merge of a release pull request creates a release, so a
+      # release always belongs to a commit whose checks passed above.
+      - name: Create the release
+        id: release
+        if: needs.ci.outputs.release == 'true'
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          skip-github-pull-request: true
+      - name: Check the release
+        if: needs.ci.outputs.release == 'true'
+        env:
+          CREATED: ${{ steps.release.outputs.release_created }}
+          RELEASED: ${{ steps.release.outputs.version }}
+          RELEASED_SHA: ${{ steps.release.outputs.sha }}
+          BUILT: ${{ needs.ci.outputs.version }}
+        run: |
+          if [ "$CREATED" != true ]; then
+            echo "::error::This commit changes the version to $BUILT, but Release Please created no release."
+            exit 1
+          fi
+          if [ "$RELEASED" != "$BUILT" ] || [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::Release Please released $RELEASED at $RELEASED_SHA; the image was built as $BUILT at $GITHUB_SHA."
+            exit 1
+          fi
+          echo "Released v$RELEASED at $GITHUB_SHA."
+      - name: Update the release pull request
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          skip-github-release: true
+
+  publish:
+    name: Publish the image
+    needs: [ci, release-please]
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+    env:
+      IMAGE: ghcr.io/yveslaurentcreton/cretflow
+      VERSION: ${{ needs.release-please.outputs.version }}
+      BUILT: ${{ needs.ci.outputs.version }}
+      DIGEST: ${{ needs.ci.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - name: Check the archive
+        run: |
+          if [ "$VERSION" != "$BUILT" ]; then
+            echo "::error::The release is $VERSION, the checked image carries $BUILT."
+            exit 1
+          fi
+          archived=$(tar -xOf cretflow.oci.tar index.json | jq -r '.manifests | if length == 1 then .[0].digest else error("expected one image index") end')
+          if [ "$archived" != "$DIGEST" ]; then
+            echo "::error::The archive holds $archived, the checks used $DIGEST."
+            exit 1
+          fi
+          for arch in amd64 arm64; do
+            label=$(skopeo inspect --override-os linux --override-arch "$arch" --config oci-archive:cretflow.oci.tar \
+              | jq -r '.config.Labels["org.opencontainers.image.version"]')
+            if [ "$label" != "$VERSION" ]; then
+              echo "::error::The linux/$arch image carries version $label instead of $VERSION."
+              exit 1
+            fi
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$ACTOR" --password-stdin
+          trap 'skopeo logout ghcr.io' EXIT
+          # A published version tag never moves. A retry of this job finds
+          # its own image and leaves it alone.
+          if skopeo inspect --raw "docker://$IMAGE:$VERSION" > existing.json 2>/dev/null; then
+            existing="sha256:$(sha256sum < existing.json | cut -d' ' -f1)"
+            if [ "$existing" != "$DIGEST" ]; then
+              echo "::error::$IMAGE:$VERSION exists already with digest $existing."
+              exit 1
+            fi
+            echo "$IMAGE:$VERSION is published already."
+          else
+            skopeo copy --all --preserve-digests oci-archive:cretflow.oci.tar "docker://$IMAGE:$VERSION"
+          fi
+          skopeo inspect --raw "docker://$IMAGE:$VERSION" > published.json
+          published="sha256:$(sha256sum < published.json | cut -d' ' -f1)"
+          if [ "$published" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$VERSION has digest $published, the checks used $DIGEST."
+            exit 1
+          fi
+          {
+            echo "### Published image"
+            echo
+            echo "- Image: \`$IMAGE:$VERSION\`"
+            echo "- Digest: \`$published\`"
+            echo "- Pull by digest: \`$IMAGE@$published\`"
+            echo "- Platforms: linux/amd64, linux/arm64"
+          } >> "$GITHUB_STEP_SUMMARY"
