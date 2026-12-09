@@ -1,0 +1,63 @@
+{
+  "_comment": "The sample values that scripts/check-private-data.mjs allows. Every list is a list of groups, and every group says why its values are here. Add a new sample value here and to \"Sample data\" in CONTRIBUTING.md in the same change. Never add a real name, address, id or path: replace it by a sample value.",
+  "ipv4": [
+    {
+      "_comment": "The unspecified address, on which a container listens. Every 127.x.x.x address is allowed without being listed.",
+      "values": ["0.0.0.0"]
+    },
+    {
+      "_comment": "Fixture addresses in the documentation ranges (RFC 5737), for a host on the internet.",
+      "values": ["192.0.2.1", "198.51.100.1", "203.0.113.1"]
+    }
+  ],
+  "accounts": [
+    {
+      "_comment": "The sample people Alex Example and Robin Sample. An account with a space in its name counts by its first word.",
+      "values": ["alex", "robin"]
+    },
+    {
+      "_comment": "The account of the .NET container images, whose home is /home/app.",
+      "values": ["app"]
+    },
+    {
+      "_comment": "The accounts of the GitHub-hosted runners, which build paths and logs show.",
+      "values": ["runner", "runneradmin"]
+    },
+    {
+      "_comment": "Placeholders for an account in documentation, and the parent folder in tests that reject path traversal.",
+      "values": ["..", "<name>", "%USERNAME%", "$USER", "USERNAME"]
+    }
+  ],
+  "computerNames": [
+    {
+      "_comment": "Names of the form Windows generates: DESKTOP- or LAPTOP- and seven or eight characters. None so far.",
+      "values": []
+    }
+  ],
+  "emailDomains": [
+    {
+      "_comment": "The no-reply addresses of GitHub, which commits use.",
+      "values": ["users.noreply.github.com"]
+    },
+    {
+      "_comment": "Names reserved for examples (RFC 2606): example.com, example.org and every name under the .example top-level domain.",
+      "values": ["example.com", "example.org", "example"]
+    }
+  ],
+  "emailExceptions": [
+    {
+      "_comment": "Not an address: the file name of an icon at double resolution.",
+      "values": ["128x128@2x.png"]
+    },
+    {
+      "_comment": "Not a person: the no-reply address in the Co-Authored-By trailer of commits written with an AI assistant, which published commits carry.",
+      "values": ["noreply@anthropic.com"]
+    }
+  ],
+  "guids": [
+    {
+      "_comment": "Public, well-known ids that are not sample ids, such as the application id of a Microsoft API, each with its reason. Zero-padded sample ids such as 00000000-0000-0000-0000-000000000001 are allowed without being listed. None so far.",
+      "values": []
+    }
+  ]
+}
