@@ -52,9 +52,9 @@ internal static class SessionEndpoints
         };
     }
 
-    private static async Task<NoContent> SignOutAsync(SignOut signOut, CancellationToken cancellationToken)
+    private static async Task<NoContent> SignOutAsync(ClaimsPrincipal user, SignOut signOut, CancellationToken cancellationToken)
     {
-        await signOut.ExecuteAsync(cancellationToken);
+        await signOut.ExecuteAsync(user, cancellationToken);
         return TypedResults.NoContent();
     }
 

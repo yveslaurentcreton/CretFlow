@@ -6,6 +6,7 @@ namespace CretFlow.Api.Tests;
 public sealed class SessionTests : IDisposable
 {
     private const string NewPassword = "example-password-2";
+    private const string SessionCookieName = "CretFlow.Session";
 
     private readonly TestDirectory _directory = new();
 
@@ -55,6 +56,30 @@ public sealed class SessionTests : IDisposable
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, status);
         Assert.Equal(HttpStatusCode.Unauthorized, await browser.StatusAsync(HttpMethod.Get, "/api/session"));
+    }
+
+    [Fact]
+    public async Task DeleteSession_CopiedCookieReplayedAfterSignOut_IsRefused()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        using var browser = await Browser.WithOwnerAsync(application);
+        using var phone = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await phone.SignInAsync());
+        var copied = browser.Cookie(SessionCookieName);
+        Assert.NotNull(copied);
+
+        // Act
+        var signOut = await browser.StatusAsync(HttpMethod.Delete, "/api/session");
+        using var thief = new Browser(application);
+        thief.Cookies.Add(new Uri("https://localhost/"), new Cookie(SessionCookieName, copied));
+        var replayed = await thief.StatusAsync(HttpMethod.Get, "/api/session");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, signOut);
+        Assert.Equal(HttpStatusCode.Unauthorized, replayed);
+        Assert.Equal(HttpStatusCode.Unauthorized, await phone.StatusAsync(HttpMethod.Get, "/api/session"));
+        Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
     }
 
     [Fact]
