@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Platform.Web" xml:space="preserve">
+    <value>Web</value>
+  </data>
+  <data name="Platform.Public" xml:space="preserve">
+    <value>Mobile and desktop applications</value>
+  </data>
+  <data name="Permission.offline_access" xml:space="preserve">
+    <value>Lets CretFlow keep the connection working without asking you to sign in again.</value>
+  </data>
+  <data name="Permission.openid" xml:space="preserve">
+    <value>Tells CretFlow which account signed in.</value>
+  </data>
+  <data name="Permission.profile" xml:space="preserve">
+    <value>Lets CretFlow show the name of the account.</value>
+  </data>
+  <data name="Permission.Calendars.ReadBasic" xml:space="preserve">
+    <value>Reads the events of your calendars, without their body, attachments and extensions.</value>
+  </data>
+  <data name="Settings.ClientIdNotAGuid" xml:space="preserve">
+    <value>The application (client) id is a GUID, as the overview of the app registration shows it.</value>
+  </data>
+  <data name="Settings.TenantIdNotAGuid" xml:space="preserve">
+    <value>The directory (tenant) id is a GUID, as the overview of the app registration shows it. A domain name, common, organizations or consumers is not accepted.</value>
+  </data>
+  <data name="Settings.ShapeRequired" xml:space="preserve">
+    <value>Choose the platform of the app registration: web or public.</value>
+  </data>
+  <data name="Settings.WebNeedsHttps" xml:space="preserve">
+    <value>Microsoft accepts an http redirect URI only for localhost. Give CretFlow an https public URL, or choose Mobile and desktop.</value>
+  </data>
+  <data name="Settings.WebNeedsSecret" xml:space="preserve">
+    <value>The Web platform requires a client secret. Create one in the app registration and enter it here, or choose Mobile and desktop.</value>
+  </data>
+  <data name="Settings.RedirectFollowsShape" xml:space="preserve">
+    <value>A Web registration uses the public redirect and a Mobile and desktop registration the localhost redirect.</value>
+  </data>
+</root>
