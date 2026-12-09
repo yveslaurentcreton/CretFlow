@@ -7,17 +7,20 @@ namespace CretFlow.Api.Connections;
 
 // A connected connection whose stored values the key ring cannot decrypt needs re-authorization for missing keys, and
 // one set aside for missing keys whose values decrypt again is connected again. Stored values are never deleted or
-// overwritten, so a wrong mount on one start does not cost the owner his authorizations. A save that loses to another
-// writer of a connection is checked once more on fresh data; a second loss is left to the next check.
+// overwritten, so a wrong mount on one start does not cost the owner his authorizations. The access token in memory of
+// a connection set aside is revoked with the save. A save that loses to another writer of a connection is checked once
+// more on fresh data; a second loss is left to the next check.
 internal sealed partial class CheckStoredCredentials(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
     ICredentialProtector protector,
+    AccessTokenCache accessTokens,
     ILogger<CheckStoredCredentials> logger)
 {
     private readonly IConnectionRepository _connections = connections;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly ICredentialProtector _protector = protector;
+    private readonly AccessTokenCache _accessTokens = accessTokens;
     private readonly ILogger<CheckStoredCredentials> _logger = logger;
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
@@ -35,35 +38,39 @@ internal sealed partial class CheckStoredCredentials(
 
     private async Task CheckAsync(CancellationToken cancellationToken)
     {
-        var changed = false;
+        var setAside = new List<Connection>();
+        var restored = new List<Connection>();
         foreach (var connection in await _connections.ListAsync(cancellationToken))
         {
-            changed |= Check(connection);
+            if (connection.State is ConnectionState.Connected && !Decrypts(connection))
+            {
+                connection.RequireReauthorization(ReauthorizationReason.KeysMissing, providerCode: null);
+                _accessTokens.Forget(connection.Id);
+                setAside.Add(connection);
+            }
+            else if (connection is { State: ConnectionState.ReauthorizationRequired, Reason: ReauthorizationReason.KeysMissing } && Decrypts(connection))
+            {
+                connection.RestoreAfterKeysReturned();
+                restored.Add(connection);
+            }
         }
 
-        if (changed)
+        if (setAside.Count == 0 && restored.Count == 0)
         {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
         }
-    }
 
-    private bool Check(Connection connection)
-    {
-        if (connection.State is ConnectionState.Connected && !Decrypts(connection))
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        foreach (var connection in setAside)
         {
-            connection.RequireReauthorization(ReauthorizationReason.KeysMissing, providerCode: null);
+            _accessTokens.Revoke(connection.Id, connection.Version);
             LogKeysMissing(_logger, connection.Id);
-            return true;
         }
 
-        if (connection is { State: ConnectionState.ReauthorizationRequired, Reason: ReauthorizationReason.KeysMissing } && Decrypts(connection))
+        foreach (var connection in restored)
         {
-            connection.RestoreAfterKeysReturned();
             LogKeysReturned(_logger, connection.Id);
-            return true;
         }
-
-        return false;
     }
 
     private bool Decrypts(Connection connection) =>

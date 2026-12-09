@@ -490,16 +490,19 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         var result = await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
 
         // Assert
+        // Since S-015 a failure for good moves the connection; the AADSTS number decides neither way.
+        var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
         if (permanent)
         {
             Assert.Equal(ReauthorizationReason.GrantRejected, Assert.IsType<AccessTokenResult.ReauthorizationRequired>(result).Reason);
+            Assert.Equal("reauthorizationRequired", connection.GetProperty("state").GetString());
+            Assert.Equal("AADSTS700082", connection.GetProperty("providerCode").GetString());
         }
         else
         {
             Assert.IsType<AccessTokenResult.TemporarilyUnavailable>(result);
+            Assert.Equal("connected", connection.GetProperty("state").GetString());
         }
-
-        Assert.Equal("connected", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
     }
 
     [Fact]

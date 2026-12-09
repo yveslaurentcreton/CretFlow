@@ -82,7 +82,7 @@ internal sealed partial class ConnectionAccessTokenSource(
         switch (outcome)
         {
             case TokenRefreshOutcome.Refreshed refreshed:
-                _accessTokens.Remember(connectionId, refreshed.Token);
+                _accessTokens.Remember(connectionId, refreshed.Token, refreshed.ConnectionVersion);
                 return new AccessTokenResult.Issued(refreshed.Token.AccessToken, refreshed.Token.ExpiresAt);
             case TokenRefreshOutcome.NotConnected:
                 _accessTokens.Forget(connectionId);
