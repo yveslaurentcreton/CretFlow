@@ -18,6 +18,9 @@ dotnet format --verify-no-changes             # the formatting check CI runs; dr
 dotnet run --project src/CretFlow.AppHost     # the API for development, with the Aspire dashboard
 ```
 
+The development launch profile keeps the database and the key ring in
+`.data/` at the repository root, which Git ignores.
+
 CI runs build and tests on Linux, Windows and macOS, and the formatting check
 on Linux ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same
 before you push.
@@ -37,6 +40,24 @@ before you push.
 
 Build rules for every project are in `Directory.Build.props`, package versions
 in `Directory.Packages.props`, style rules in `.editorconfig`.
+
+## Data
+
+`src/CretFlow.Api/Data` holds the `DbContext` (SQLite through EF Core), the
+migrations, the backups and the instance lease. The mapping of an entity is an
+`IEntityTypeConfiguration<T>` beside the code of its part. Time columns that
+are queried are UTC `DateTime`. Add a migration with the local tool:
+
+```sh
+dotnet tool restore
+dotnet ef migrations add <Name> --project src/CretFlow.Api --output-dir Data/Migrations
+```
+
+At start the API backs the database up into `backups/` and then applies
+pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
+separate step, and `migrate --release-lock` removes a migration lock that a
+crash left behind. Use-case tests start the API in memory on a real SQLite
+file in a temporary directory per test (`CretFlowApplication`).
 
 ## The connector boundary
 

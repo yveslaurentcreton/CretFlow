@@ -1,0 +1,58 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace CretFlow.Api.Tests;
+
+// The API in memory on the data and keys directories of one test.
+internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
+{
+    private readonly TestDirectory _directory = directory;
+    private readonly Dictionary<string, string?> _settings = [];
+    private readonly List<Action<IServiceCollection>> _serviceChanges = [];
+
+    public LogCapture Logs { get; } = new();
+
+    public CretFlowApplication WithSetting(string name, string? value)
+    {
+        _settings[name] = value;
+        return this;
+    }
+
+    public CretFlowApplication WithTimeProvider(TimeProvider timeProvider)
+    {
+        _serviceChanges.Add(services => services.AddSingleton(timeProvider));
+        return this;
+    }
+
+    public void Start() => _ = Services;
+
+    // The host logs why it did not start before the entry point ends and disposes it.
+    public Exception StartFailure()
+    {
+        var thrown = Record.Exception(Start);
+        Assert.NotNull(thrown);
+        return Logs.Entries.LastOrDefault(entry => entry.Exception is not null && entry.Level >= LogLevel.Error)?.Exception ?? thrown;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("CRETFLOW_DATA_DIR", _directory.DataDirectory);
+        builder.UseSetting("CRETFLOW_KEYS_DIR", _directory.KeysDirectory);
+        foreach (var (name, value) in _settings)
+        {
+            builder.UseSetting(name, value);
+        }
+
+        builder.ConfigureLogging(logging => logging.AddProvider(Logs));
+        builder.ConfigureTestServices(services =>
+        {
+            foreach (var change in _serviceChanges)
+            {
+                change(services);
+            }
+        });
+    }
+}
