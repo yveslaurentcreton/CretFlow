@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace CretFlow.Api.Tests;
@@ -32,6 +33,14 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
     public CretFlowApplication WithTimeProvider(TimeProvider timeProvider)
     {
         _serviceChanges.Add(services => services.AddSingleton(timeProvider));
+        return this;
+    }
+
+    // For a test that drives a part itself and must not race the hosted service that drives it as well.
+    public CretFlowApplication WithoutHostedService<TService>()
+        where TService : IHostedService
+    {
+        _serviceChanges.Add(services => services.Remove(services.Single(service => service.ImplementationType == typeof(TService))));
         return this;
     }
 

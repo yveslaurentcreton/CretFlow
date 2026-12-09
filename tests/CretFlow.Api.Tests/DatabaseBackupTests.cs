@@ -13,6 +13,7 @@ public sealed class DatabaseBackupTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    // Each backup waits for a write committed after the previous one, so the writer is busy across all of them.
     [Fact]
     public async Task BackUp_WhileAnotherConnectionWrites_GivesAConsistentCopy()
     {
@@ -21,13 +22,16 @@ public sealed class DatabaseBackupTests : IDisposable
         var backup = application.Services.GetRequiredService<DatabaseBackup>();
         SqliteFile.Execute(_directory.DatabasePath, "CREATE TABLE Item (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Padding BLOB NOT NULL)");
         using var stopWriting = new CancellationTokenSource();
-        var writes = Task.Run(() => WriteUntilStopped(stopWriting.Token), TestContext.Current.CancellationToken);
+        using var committed = new SemaphoreSlim(0);
+        var writes = Task.Run(() => WriteUntilStopped(committed, stopWriting.Token), TestContext.Current.CancellationToken);
 
         // Act
         var backups = new List<DatabaseBackupFile>();
         for (var i = 0; i < 5; i++)
         {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            Assert.True(
+                await committed.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken),
+                $"Waited {Eventually.Timeout.TotalSeconds:0} seconds for a write before backup {i + 1}, in vain.");
             backups.Add(backup.BackUp(BackupKind.Manual));
         }
 
@@ -84,7 +88,7 @@ public sealed class DatabaseBackupTests : IDisposable
             File.WriteAllBytes(Path.Combine(_directory.BackupsDirectory, fileName), []);
         }
 
-        using var application = new CretFlowApplication(_directory).WithTimeProvider(time);
+        using var application = new CretFlowApplication(_directory).WithTimeProvider(time).WithoutHostedService<DailyBackupService>();
         var backup = application.Services.GetRequiredService<DatabaseBackup>();
 
         // Act
@@ -102,7 +106,7 @@ public sealed class DatabaseBackupTests : IDisposable
     {
         // Arrange
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero));
-        using var application = new CretFlowApplication(_directory).WithTimeProvider(time);
+        using var application = new CretFlowApplication(_directory).WithTimeProvider(time).WithoutHostedService<DailyBackupService>();
         var backup = application.Services.GetRequiredService<DatabaseBackup>();
         backup.BackUpDailyIfDue();
         time.Advance(TimeSpan.FromHours(23));
@@ -115,7 +119,35 @@ public sealed class DatabaseBackupTests : IDisposable
         Assert.Single(_directory.Backups("daily"));
     }
 
-    private long WriteUntilStopped(CancellationToken cancellationToken)
+    // The check timer exists once the start has completed. The clock first moves to just before the hourly check and
+    // the test waits for the lease renewal on the way, so the lease is still held when the check finds a backup due.
+    [Fact]
+    public async Task DailyBackupService_AnHourAfterTheStart_TakesTheDueDailyBackup()
+    {
+        // Arrange
+        var start = new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero);
+        var time = new FakeTimeProvider(start);
+        Directory.CreateDirectory(_directory.BackupsDirectory);
+        var previous = new DatabaseBackupFile(BackupKind.Daily, start.UtcDateTime.AddHours(-23)).FileName;
+        File.WriteAllBytes(Path.Combine(_directory.BackupsDirectory, previous), []);
+        using var application = new CretFlowApplication(_directory).WithTimeProvider(time);
+        application.Start();
+        time.Advance(TimeSpan.FromMinutes(59.5));
+        var renewedUntil = start.UtcDateTime.AddMinutes(59.5) + InstanceLeaseHolder.Duration;
+        await Eventually.WaitUntilAsync(
+            $"the lease renewed until {renewedUntil:O}",
+            () => (string?)SqliteFile.Scalar(_directory.DatabasePath, "SELECT ExpiresAtUtc FROM InstanceLease") == $"{renewedUntil:yyyy-MM-dd HH:mm:ss}");
+
+        // Act
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        // Assert
+        var due = new DatabaseBackupFile(BackupKind.Daily, start.UtcDateTime.AddHours(1)).FileName;
+        await Eventually.WaitUntilAsync($"the daily backup {due}", () => _directory.Backups("daily").Select(Path.GetFileName).Contains(due));
+        Assert.Equal([previous, due], _directory.Backups("daily").Select(Path.GetFileName));
+    }
+
+    private long WriteUntilStopped(SemaphoreSlim committed, CancellationToken cancellationToken)
     {
         using var connection = SqliteFile.Open(_directory.DatabasePath);
         var written = 0L;
@@ -132,6 +164,7 @@ public sealed class DatabaseBackupTests : IDisposable
             }
 
             transaction.Commit();
+            committed.Release();
             Thread.Sleep(1);
         }
 

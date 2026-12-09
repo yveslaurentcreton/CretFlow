@@ -6,24 +6,25 @@ internal sealed partial class DailyBackupService(
     DatabaseBackup backup,
     InstanceLeaseHolder lease,
     TimeProvider timeProvider,
-    ILogger<DailyBackupService> logger) : BackgroundService
+    ILogger<DailyBackupService> logger) : PeriodicBackgroundService(CheckInterval, timeProvider)
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
 
     private readonly DatabaseBackup _backup = backup;
     private readonly InstanceLeaseHolder _lease = lease;
-    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<DailyBackupService> _logger = logger;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // The first check runs right after the start, then one every hour.
+    protected override Task OnStartedAsync(CancellationToken stoppingToken)
     {
-        await Task.Yield();
-        using var timer = new PeriodicTimer(CheckInterval, _timeProvider);
-        do
-        {
-            BackUpIfDue();
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        BackUpIfDue();
+        return Task.CompletedTask;
+    }
+
+    protected override Task OnTickAsync(CancellationToken stoppingToken)
+    {
+        BackUpIfDue();
+        return Task.CompletedTask;
     }
 
     private void BackUpIfDue()
