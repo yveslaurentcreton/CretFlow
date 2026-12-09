@@ -23,7 +23,7 @@ pre-release. Until then, build it from a clone of the repository, in the
 repository's root directory:
 
 ```sh
-docker buildx build --build-arg VERSION=0.1.0 -t cretflow:local --load .
+docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
 ```
 
 and use `image: cretflow:local` in `compose.yaml` instead of the published

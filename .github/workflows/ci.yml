@@ -1,27 +1,54 @@
-# Build and tests on every pull request and on every push to main.
+# Build, tests and the image on every pull request, and on main through the
+# release workflow (release.yml), which calls this workflow so that a commit
+# on main runs these checks once.
 #
-# - .NET: restore, build and test the solution on Linux, Windows and macOS
-#   with the SDK that global.json pins; check the formatting once, on Linux.
+# - .NET: restore, build and test the solution with the SDK that global.json
+#   pins; check the formatting once, on Linux. Pull requests run on Linux and
+#   Windows; main and manual runs add macOS, because macOS runner minutes count
+#   tenfold while the repository is private.
 # - Frontend: install from the lock file, lint (including the message
 #   catalogue check), type check, unit tests and the production build of
-#   src/CretFlow.Web, on Linux with the Node.js version of its .nvmrc.
+#   src/CretFlow.Web, with the Node.js version of its .nvmrc.
+# - Image: build the image once, for linux/amd64 and linux/arm64, into an OCI
+#   archive that is kept as the artifact `image` of the run. The version comes
+#   from .release-please-manifest.json for the merge of a release pull request
+#   and is the development version otherwise (scripts/image-version.mjs). Every
+#   image check below uses that archive, and a release publishes it unchanged.
+# - End-to-end: the amd64 image from the archive, started with the compose
+#   example, driven through Chromium (tests/CretFlow.EndToEnd).
+# - arm64 start: the arm64 image from the archive, on an arm64 runner, answers
+#   /healthz and serves the first-start page.
+# - Image scan: Trivy over both platforms of the archive; a known critical
+#   vulnerability fails the run (.trivyignore.yaml lists accepted exceptions).
 #
-# The job holds a read-only token and no secret. Third-party actions are
-# pinned to full commit SHAs.
+# Every job holds a read-only token and no secret. Actions are pinned to full
+# commit SHAs.
 
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      version:
+        description: The version the image carries
+        value: ${{ jobs.image.outputs.version }}
+      release:
+        description: Whether the commit is the merge of a release pull request
+        value: ${{ jobs.image.outputs.release }}
+      digest:
+        description: The digest of the image index in the archive
+        value: ${{ jobs.image.outputs.digest }}
 
 permissions:
   contents: read
 
+# Superseded pull request runs are cancelled; runs on main never are, so every
+# commit on main finishes its checks.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -35,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,3 +106,191 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  image:
+    name: Image build (linux/amd64, linux/arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+      digest: ${{ steps.archive.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The parent commit tells whether this commit changes the version.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide the version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: node scripts/image-version.mjs --event "$EVENT_NAME" --ref "$REF" | tee -a "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The build stages run on the runner's platform and cross-publish, so
+      # arm64 builds without emulation.
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          docker buildx build
+          --platform linux/amd64,linux/arm64
+          --build-arg VERSION="$VERSION"
+          --output type=oci,dest=cretflow.oci.tar
+          .
+      - name: Check the version of both platforms
+        id: archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            label=$(skopeo inspect --override-os linux --override-arch "$arch" --config oci-archive:cretflow.oci.tar \
+              | jq -r '.config.Labels["org.opencontainers.image.version"]')
+            echo "linux/$arch carries version $label"
+            if [ "$label" != "$VERSION" ]; then
+              echo "::error::The linux/$arch image carries version $label instead of $VERSION."
+              exit 1
+            fi
+          done
+          digest=$(tar -xOf cretflow.oci.tar index.json | jq -r '.manifests | if length == 1 then .[0].digest else error("expected one image index") end')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Image"
+            echo
+            echo "- Version: \`$VERSION\`"
+            echo "- Index digest: \`$digest\`"
+            echo "- Platforms: linux/amd64, linux/arm64"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: cretflow.oci.tar
+          if-no-files-found: error
+          retention-days: 7
+          # The layers are compressed already.
+          compression-level: 0
+
+  end-to-end:
+    name: End-to-end (linux/amd64)
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - name: Load the amd64 image
+        run: skopeo copy --override-os linux --override-arch amd64 oci-archive:cretflow.oci.tar docker-daemon:cretflow:e2e
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: src/CretFlow.Web/.nvmrc
+          cache: npm
+          cache-dependency-path: tests/CretFlow.EndToEnd/package-lock.json
+      - name: Install
+        working-directory: tests/CretFlow.EndToEnd
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run
+        working-directory: tests/CretFlow.EndToEnd
+        env:
+          CRETFLOW_IMAGE: cretflow:e2e
+        run: npm test
+      - name: Container log
+        if: failure()
+        run: docker logs cretflow-e2e || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: end-to-end-results
+          path: tests/CretFlow.EndToEnd/test-results
+          retention-days: 7
+
+  arm64:
+    name: Start (linux/arm64)
+    needs: image
+    # A standard arm64 runner: no emulation needed.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - name: Load the arm64 image
+        run: |
+          command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
+          skopeo copy --override-os linux --override-arch arm64 oci-archive:cretflow.oci.tar docker-daemon:cretflow:arm64
+          test "$(docker image inspect --format '{{.Architecture}}' cretflow:arm64)" = arm64
+      - name: Start
+        run: >-
+          docker run --detach --name cretflow-arm64
+          --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true
+          --volume cretflow-data:/data --volume cretflow-keys:/keys
+          --env CRETFLOW_PUBLIC_URL=http://localhost:8080
+          --publish 127.0.0.1:8080:8080
+          cretflow:arm64
+      - name: Check /healthz and the first-start page
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail --max-time 5 http://127.0.0.1:8080/healthz; then
+              echo
+              break
+            fi
+            if [ "$attempt" = 60 ]; then
+              echo "::error::/healthz did not answer within two minutes."
+              exit 1
+            fi
+            sleep 2
+          done
+          curl --silent --fail --max-time 5 http://127.0.0.1:8080/healthz | grep --quiet '^Healthy$'
+          # 204: no owner yet, so the page shows the first-start screen.
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 http://127.0.0.1:8080/api/setup)" = 204
+          curl --silent --fail --max-time 5 http://127.0.0.1:8080/ | grep --quiet '<div id="root">'
+          docker logs cretflow-arm64 2>&1 | grep --quiet -E '"Category": ?"CretFlow.SetupCode"'
+          echo "The arm64 image answers /healthz, has no owner and serves the page."
+      - name: Container log
+        if: always()
+        run: docker logs cretflow-arm64 2>&1 | grep -v 'CretFlow.SetupCode' || true
+
+  scan:
+    name: Image scan (${{ matrix.platform }})
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      # Trivy reads the first image of a multi-platform layout whatever
+      # platform it is asked for, so the platform is copied out on its own,
+      # with its manifest unchanged.
+      - name: Take the ${{ matrix.platform }} image out of the archive
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          skopeo copy --override-os "${PLATFORM%/*}" --override-arch "${PLATFORM#*/}" oci-archive:cretflow.oci.tar oci:scan-image
+          jq -r '.manifests[0].digest' scan-image/index.json
+      # v0.36.0 was tagged after the compromise of the action's tags in March
+      # 2026 and pins setup-trivy to the restored v0.2.6 by SHA; the Trivy
+      # version is set explicitly to one with every 2026 advisory fixed.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          input: scan-image
+          severity: CRITICAL
+          ignore-unfixed: false
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+          format: table

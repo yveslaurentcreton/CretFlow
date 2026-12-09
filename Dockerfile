@@ -13,12 +13,16 @@ RUN npm run build
 # The SDK band follows global.json.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG TARGETARCH
-ARG VERSION=0.0.0-dev
+# The version is passed by every build: CI derives it from .release-please-manifest.json
+# (scripts/image-version.mjs); a local build names its own, as in AGENTS.md.
+ARG VERSION
+RUN test -n "$VERSION" || { echo "Pass the version: --build-arg VERSION=<version>" >&2; exit 1; }
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/ src/
 COPY --from=frontend /src/src/CretFlow.Api/wwwroot/ src/CretFlow.Api/wwwroot/
-RUN --mount=type=cache,target=/root/.nuget/packages \
+# One platform at a time holds the package cache: two restores that unpack into it together lose each other's files.
+RUN --mount=type=cache,id=cretflow-nuget,target=/root/.nuget/packages,sharing=locked \
     dotnet publish src/CretFlow.Api/CretFlow.Api.csproj \
         --configuration Release \
         --arch "$TARGETARCH" \
@@ -31,7 +35,7 @@ RUN chmod -R u=rwX,go=rX /app \
     && mkdir -p /volumes/data /volumes/keys
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0
-ARG VERSION=0.0.0-dev
+ARG VERSION
 LABEL org.opencontainers.image.title="CretFlow" \
       org.opencontainers.image.description="Personal automations between the systems you work in, on your own server." \
       org.opencontainers.image.source="https://github.com/yveslaurentcreton/CretFlow" \
