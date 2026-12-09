@@ -41,6 +41,7 @@ internal static partial class HostSetup
         builder.AddTelemetry();
         builder.Services.AddOptions<ForwardedHeadersOptions>()
             .Configure<IOptions<CretFlowOptions>>((forwarded, options) => TrustOnly(forwarded, options.Value.TrustedProxyEntries()));
+        builder.Services.AddSingleton<UntrustedProxyWarning>();
         builder.Services.AddHealthChecks();
 
         builder.Services.AddData();
@@ -51,6 +52,12 @@ internal static partial class HostSetup
 
     public static WebApplication MapCretFlow(this WebApplication app)
     {
+        var untrustedProxyWarning = app.Services.GetRequiredService<UntrustedProxyWarning>();
+        app.Use((context, next) =>
+        {
+            untrustedProxyWarning.Inspect(context);
+            return next(context);
+        });
         app.UseForwardedHeaders();
         app.UseAuthentication();
         app.UseAuthorization();

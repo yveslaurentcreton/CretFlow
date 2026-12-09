@@ -30,8 +30,13 @@ already run:
 3. Set `CRETFLOW_PUBLIC_URL` to `https://cretflow.example.com`.
 4. Set `CRETFLOW_TRUSTED_PROXIES` to the address or network of the reverse
    proxy, so CretFlow trusts the `X-Forwarded-For` and `X-Forwarded-Proto`
-   headers it adds. Without it, CretFlow sees every request as coming from
-   the proxy, and the sign-in rate limit counts all clients together.
+   headers it adds. This is required behind a reverse proxy or a tunnel.
+   Without it, CretFlow sees every request as coming from the proxy, and the
+   sign-in rate limit and lockout count all clients together, so one client
+   can keep you from signing in. CretFlow then logs, once per start, a
+   warning that names `CRETFLOW_TRUSTED_PROXIES`. In Docker, the address
+   CretFlow sees is the proxy's address on the Docker network, for example
+   the network of the compose project; `docker network inspect` shows it.
 
 When the public URL starts with `https`, CretFlow marks its cookies `Secure`,
 so the browser sends them only over HTTPS.
