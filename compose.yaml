@@ -2,13 +2,16 @@
 #
 #   docker compose up -d
 #
-# Then open http://localhost:8080 and create the owner account.
+# Then read the setup code with `docker logs cretflow`, open http://localhost:8080
+# and create the owner account.
 
 name: cretflow
 
 services:
   cretflow:
     image: ghcr.io/yveslaurentcreton/cretflow:0.1.0
+    # A fixed name, so `docker logs cretflow` shows the setup code of the first start.
+    container_name: cretflow
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"

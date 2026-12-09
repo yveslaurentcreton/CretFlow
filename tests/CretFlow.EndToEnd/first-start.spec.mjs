@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { imageVersion } from './compose.mjs';
+import { imageVersion, setupCode } from './compose.mjs';
 
 // The tests share one fresh instance and run in order: the first creates the owner.
 test.describe.configure({ mode: 'serial' });
@@ -9,7 +9,19 @@ const owner = { displayName: 'Alex Example', userName: 'alex@example.com', passw
 test('first start, sign out, sign in and a reload on a deep route', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Create the owner account' })).toBeVisible();
+  await expect(page.getByText('docker logs cretflow')).toBeVisible();
 
+  // A code that is not the one in the log is refused at its field, and nothing is created.
+  await page.getByLabel('Setup code').fill('K7QF-2MXP-9RTD-4HWN');
+  await page.getByLabel('Your name').fill(owner.displayName);
+  await page.getByLabel('User name').fill(owner.userName);
+  await page.getByLabel('Password', { exact: true }).fill(owner.password);
+  await page.getByLabel('Repeat password').fill(owner.password);
+  await page.getByRole('button', { name: 'Create account and continue' }).click();
+  await expect(page.getByRole('alert')).toHaveText('This setup code is not valid. Copy it again from the container log; a restart creates a new code.');
+  await expect(page.getByLabel('Setup code')).toHaveAttribute('aria-invalid', 'true');
+
+  await page.getByLabel('Setup code').fill(setupCode());
   await page.getByLabel('Your name').fill(owner.displayName);
   await page.getByLabel('User name').fill(owner.userName);
   await page.getByLabel('Password', { exact: true }).fill(owner.password);
