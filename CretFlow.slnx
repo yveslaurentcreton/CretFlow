@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CretFlow.Api/CretFlow.Api.csproj" />
+    <Project Path="src/CretFlow.AppHost/CretFlow.AppHost.csproj" />
+    <Project Path="src/CretFlow.Connectors.Demo/CretFlow.Connectors.Demo.csproj" />
+    <Project Path="src/CretFlow.Connectors.Google/CretFlow.Connectors.Google.csproj" />
+    <Project Path="src/CretFlow.Connectors.Microsoft365/CretFlow.Connectors.Microsoft365.csproj" />
+    <Project Path="src/CretFlow.Connectors/CretFlow.Connectors.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CretFlow.Api.Tests/CretFlow.Api.Tests.csproj" />
+  </Folder>
+</Solution>
