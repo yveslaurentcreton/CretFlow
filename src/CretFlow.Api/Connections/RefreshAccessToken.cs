@@ -124,7 +124,8 @@ internal sealed partial class RefreshAccessToken(
 
         var now = _timeProvider.GetUtcNow();
         var newRefreshToken = response.RefreshToken is { Length: > 0 } rotated ? _protector.Protect(CredentialKind.RefreshToken, rotated) : (ProtectedCredential?)null;
-        if (connection.RecordRefresh(newRefreshToken, accepted.GrantedScopes, now.UtcDateTime) is ConnectionChange.Refused)
+        var grantExpiresAt = accepted.GrantLifetime is { } lifetime ? (now + lifetime).UtcDateTime : (DateTime?)null;
+        if (connection.RecordRefresh(newRefreshToken, accepted.GrantedScopes, now.UtcDateTime, grantExpiresAt) is ConnectionChange.Refused)
         {
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
         }

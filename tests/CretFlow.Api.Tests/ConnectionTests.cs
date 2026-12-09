@@ -277,6 +277,23 @@ public sealed class ConnectionTests
     }
 
     [Fact]
+    public void RecordRefresh_WithOrWithoutAGrantExpiry_UpdatesItOrKeepsTheStoredOne()
+    {
+        // Arrange
+        var connection = Connected();
+        var expiresAt = Now.AddDays(30);
+
+        // Act
+        connection.RecordRefresh(newRefreshToken: null, grantedScopes: null, Now.AddHours(1), expiresAt);
+        var afterUpdate = connection.GrantExpiresAt;
+        connection.RecordRefresh(newRefreshToken: null, grantedScopes: null, Now.AddHours(2));
+
+        // Assert
+        Assert.Equal(expiresAt, afterUpdate);
+        Assert.Equal(expiresAt, connection.GrantExpiresAt);
+    }
+
+    [Fact]
     public void RecordRefresh_Pending_IsRefusedAndChangesNothing()
     {
         // Arrange

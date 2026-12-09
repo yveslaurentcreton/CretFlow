@@ -175,8 +175,8 @@ internal sealed class Connection
     }
 
     // A null refresh token keeps the stored one, which is how a provider without rotation answers; null granted
-    // scopes keep the stored ones.
-    public ConnectionChange RecordRefresh(ProtectedCredential? newRefreshToken, IEnumerable<string>? grantedScopes, DateTime now)
+    // scopes keep the stored ones, and so does a null grant expiry (Google's time-based access, when it is returned).
+    public ConnectionChange RecordRefresh(ProtectedCredential? newRefreshToken, IEnumerable<string>? grantedScopes, DateTime now, DateTime? grantExpiresAt = null)
     {
         if (State is not ConnectionState.Connected)
         {
@@ -191,6 +191,11 @@ internal sealed class Connection
         if (grantedScopes is not null)
         {
             GrantedScopes = Scopes(grantedScopes);
+        }
+
+        if (grantExpiresAt is { } expiresAt)
+        {
+            GrantExpiresAt = expiresAt;
         }
 
         LastRefreshAt = now;
