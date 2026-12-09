@@ -7,8 +7,16 @@ internal static class SettingsEndpoints
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var settings = endpoints.MapGroup("/api/settings");
+        settings.MapGet("/public-url", (GetPublicUrl getPublicUrl) => TypedResults.Ok(getPublicUrl.Execute().ToResponse()));
         settings.MapPost("/backups", (BackUpNow backUpNow) => TypedResults.Ok(backUpNow.Execute().ToResponse()));
         return endpoints;
+    }
+
+    private static GetPublicUrlResponse ToResponse(this PublicUrl publicUrl)
+    {
+        return new GetPublicUrlResponse(
+            PublicUrl: publicUrl.Url.AbsoluteUri,
+            RedirectUri: publicUrl.RedirectUri.AbsoluteUri);
     }
 
     private static BackUpNowResponse ToResponse(this DatabaseBackupFile backup)

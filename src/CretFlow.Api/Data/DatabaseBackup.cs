@@ -11,7 +11,7 @@ internal sealed partial class DatabaseBackup(
     public const int DailyBackupsKept = 7;
     public static readonly TimeSpan DailyInterval = TimeSpan.FromDays(1);
 
-    private readonly DataOptions _options = options.Value;
+    private readonly IOptions<DataOptions> _options = options;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<DatabaseBackup> _logger = logger;
     private readonly Lock _gate = new();
@@ -21,8 +21,8 @@ internal sealed partial class DatabaseBackup(
         lock (_gate)
         {
             var backup = new DatabaseBackupFile(kind, _timeProvider.GetUtcNow().UtcDateTime);
-            Directory.CreateDirectory(_options.BackupsDirectory);
-            var path = Path.Combine(_options.BackupsDirectory, backup.FileName);
+            Directory.CreateDirectory(_options.Value.BackupsDirectory());
+            var path = Path.Combine(_options.Value.BackupsDirectory(), backup.FileName);
             var partialPath = path + ".partial";
             File.Delete(partialPath);
             WriteOnlineBackup(partialPath);
@@ -54,7 +54,7 @@ internal sealed partial class DatabaseBackup(
     private void WriteOnlineBackup(string targetPath)
     {
         var targetConnectionString = new SqliteConnectionStringBuilder { DataSource = targetPath, Pooling = false }.ToString();
-        using var source = new SqliteConnection(_options.ConnectionString);
+        using var source = new SqliteConnection(_options.Value.ConnectionString());
         using var target = new SqliteConnection(targetConnectionString);
         source.Open();
         target.Open();
@@ -70,19 +70,19 @@ internal sealed partial class DatabaseBackup(
     {
         foreach (var backup in DailyBackups().Skip(DailyBackupsKept))
         {
-            File.Delete(Path.Combine(_options.BackupsDirectory, backup.FileName));
+            File.Delete(Path.Combine(_options.Value.BackupsDirectory(), backup.FileName));
             LogBackupRemoved(_logger, backup.FileName);
         }
     }
 
     private List<DatabaseBackupFile> DailyBackups()
     {
-        if (!Directory.Exists(_options.BackupsDirectory))
+        if (!Directory.Exists(_options.Value.BackupsDirectory()))
         {
             return [];
         }
 
-        return Directory.EnumerateFiles(_options.BackupsDirectory, DatabaseBackupFile.SearchPattern(BackupKind.Daily))
+        return Directory.EnumerateFiles(_options.Value.BackupsDirectory(), DatabaseBackupFile.SearchPattern(BackupKind.Daily))
             .Select(path => DatabaseBackupFile.Parse(Path.GetFileName(path), BackupKind.Daily))
             .OfType<DatabaseBackupFile>()
             .OrderByDescending(backup => backup.CreatedAtUtc)

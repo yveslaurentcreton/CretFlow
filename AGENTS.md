@@ -18,8 +18,11 @@ dotnet format --verify-no-changes             # the formatting check CI runs; dr
 dotnet run --project src/CretFlow.AppHost     # the API for development, with the Aspire dashboard
 ```
 
-The development launch profile keeps the database and the key ring in
-`.data/` at the repository root, which Git ignores.
+The API reads its settings from `CRETFLOW_` environment variables into options
+classes that are checked at start, so a missing or invalid value stops it with
+a message naming the variable. The development launch profile sets them and
+keeps the database and the key ring in `.data/` at the repository root, which
+Git ignores.
 
 CI runs build and tests on Linux, Windows and macOS, and the formatting check
 on Linux ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same
@@ -58,6 +61,15 @@ pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
 separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
 file in a temporary directory per test (`CretFlowApplication`).
+
+## Logs and telemetry
+
+Logs are JSON on standard output, written through `[LoggerMessage]` methods.
+They carry ids, counts, codes and durations, never a token, secret or calendar
+content; `LoggingTests` checks this. OpenTelemetry exports traces, metrics and
+logs over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `/healthz`
+answers while the process runs; `/readyz` checks the database, the migrations
+and the instance lease, and names only the checks that failed.
 
 ## The connector boundary
 

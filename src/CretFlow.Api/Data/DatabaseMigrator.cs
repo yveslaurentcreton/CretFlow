@@ -20,13 +20,13 @@ internal sealed partial class DatabaseMigrator(
 
     private readonly IDbContextFactory<CretFlowDbContext> _contextFactory = contextFactory;
     private readonly DatabaseBackup _backup = backup;
-    private readonly DataOptions _options = options.Value;
+    private readonly IOptions<DataOptions> _options = options;
     private readonly ILogger<DatabaseMigrator> _logger = logger;
 
     public async Task<DatabaseState> ReadStateAsync(CancellationToken cancellationToken)
     {
-        var exists = File.Exists(_options.DatabasePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(_options.DatabasePath)!);
+        var exists = File.Exists(_options.Value.DatabasePath());
+        Directory.CreateDirectory(Path.GetDirectoryName(_options.Value.DatabasePath())!);
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
         // EF Core turns on WAL only for a database it creates itself; this connection may have created the file already.
@@ -60,7 +60,7 @@ internal sealed partial class DatabaseMigrator(
         {
             var restoreHint = backup is null
                 ? "The database was new; remove it and start again."
-                : $"The backup {backup.FileName} in {_options.BackupsDirectory} holds the database from before the migration; restore it to go back.";
+                : $"The backup {backup.FileName} in {_options.Value.BackupsDirectory()} holds the database from before the migration; restore it to go back.";
             throw new DatabaseStartException($"Applying the database migrations failed: {exception.Message} {restoreHint}", exception);
         }
 

@@ -18,11 +18,12 @@ internal sealed class DataOptions
     [ConfigurationKeyName("CRETFLOW_MIGRATE_ON_START")]
     public bool MigrateOnStart { get; set; } = true;
 
-    public string DatabasePath => Path.Combine(Path.GetFullPath(DataDirectory), DatabaseFileName);
+    // Methods, not properties: options validation reads every property, also before the paths are valid.
+    public string DatabasePath() => Path.Combine(Path.GetFullPath(DataDirectory), DatabaseFileName);
 
-    public string BackupsDirectory => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
+    public string BackupsDirectory() => Path.Combine(Path.GetFullPath(DataDirectory), "backups");
 
-    public string FullKeysDirectory => Path.GetFullPath(KeysDirectory);
+    public string FullKeysDirectory() => Path.GetFullPath(KeysDirectory);
 
-    public string ConnectionString => new SqliteConnectionStringBuilder { DataSource = DatabasePath }.ToString();
+    public string ConnectionString() => new SqliteConnectionStringBuilder { DataSource = DatabasePath() }.ToString();
 }

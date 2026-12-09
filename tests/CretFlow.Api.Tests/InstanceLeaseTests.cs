@@ -51,6 +51,8 @@ public sealed class InstanceLeaseTests : IDisposable
         Assert.NotNull(body);
         Assert.Equal("Unhealthy", body.Status);
         Assert.Equal(["instance lease"], body.FailedChecks);
+        using var health = await client.GetAsync(new Uri("/healthz", UriKind.Relative), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
     [Fact]

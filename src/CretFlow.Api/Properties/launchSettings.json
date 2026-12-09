@@ -7,6 +7,7 @@
       "applicationUrl": "http://localhost:5180",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
+        "CRETFLOW_PUBLIC_URL": "http://localhost:5180",
         "CRETFLOW_DATA_DIR": "../../.data/data",
         "CRETFLOW_KEYS_DIR": "../../.data/keys"
       }

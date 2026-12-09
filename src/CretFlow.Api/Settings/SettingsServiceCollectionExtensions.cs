@@ -5,6 +5,7 @@ internal static class SettingsServiceCollectionExtensions
     public static IServiceCollection AddSettings(this IServiceCollection services)
     {
         services.AddScoped<BackUpNow>();
+        services.AddScoped<GetPublicUrl>();
         return services;
     }
 }

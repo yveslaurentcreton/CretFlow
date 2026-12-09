@@ -5,12 +5,12 @@ namespace CretFlow.Api.Data;
 internal sealed class DatabaseStartup(DatabaseMigrator migrator, IOptions<DataOptions> options) : IHostedService
 {
     private readonly DatabaseMigrator _migrator = migrator;
-    private readonly DataOptions _options = options.Value;
+    private readonly IOptions<DataOptions> _options = options;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         CreateDirectories();
-        if (_options.MigrateOnStart)
+        if (_options.Value.MigrateOnStart)
         {
             await _migrator.MigrateAsync(cancellationToken);
             return;
@@ -30,7 +30,7 @@ internal sealed class DatabaseStartup(DatabaseMigrator migrator, IOptions<DataOp
 
     private void CreateDirectories()
     {
-        string[] directories = [Path.GetDirectoryName(_options.DatabasePath)!, _options.BackupsDirectory, _options.FullKeysDirectory];
+        string[] directories = [Path.GetDirectoryName(_options.Value.DatabasePath())!, _options.Value.BackupsDirectory(), _options.Value.FullKeysDirectory()];
         foreach (var directory in directories)
         {
             try

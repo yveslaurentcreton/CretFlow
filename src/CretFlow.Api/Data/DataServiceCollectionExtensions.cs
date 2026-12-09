@@ -13,7 +13,7 @@ internal static class DataServiceCollectionExtensions
     public static IServiceCollection AddData(this IServiceCollection services)
     {
         services.AddDbContextFactory<CretFlowDbContext>((provider, database) =>
-            database.UseSqlite(provider.GetRequiredService<IOptions<DataOptions>>().Value.ConnectionString));
+            database.UseSqlite(provider.GetRequiredService<IOptions<DataOptions>>().Value.ConnectionString()));
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CretFlowDbContext>());
 
         services.AddSingleton<DatabaseBackup>();
@@ -29,7 +29,7 @@ internal static class DataServiceCollectionExtensions
         services.AddDataProtection().SetApplicationName("CretFlow");
         services.AddOptions<KeyManagementOptions>()
             .Configure<IOptions<DataOptions>, ILoggerFactory>((keyManagement, data, loggerFactory) =>
-                keyManagement.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(data.Value.FullKeysDirectory), loggerFactory));
+                keyManagement.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(data.Value.FullKeysDirectory()), loggerFactory));
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(DatabaseHealthCheck.Name, tags: [ReadinessTag])

@@ -10,7 +10,9 @@ namespace CretFlow.Api.Tests;
 internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicationFactory<Program>
 {
     private readonly TestDirectory _directory = directory;
-    private readonly Dictionary<string, string?> _settings = [];
+    public const string PublicUrl = "https://cretflow.contoso.example/";
+
+    private readonly Dictionary<string, string?> _settings = new() { ["CRETFLOW_PUBLIC_URL"] = PublicUrl };
     private readonly List<Action<IServiceCollection>> _serviceChanges = [];
 
     public LogCapture Logs { get; } = new();
@@ -18,6 +20,12 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
     public CretFlowApplication WithSetting(string name, string? value)
     {
         _settings[name] = value;
+        return this;
+    }
+
+    public CretFlowApplication WithServices(Action<IServiceCollection> change)
+    {
+        _serviceChanges.Add(change);
         return this;
     }
 
