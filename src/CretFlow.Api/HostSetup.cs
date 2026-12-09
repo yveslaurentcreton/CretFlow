@@ -3,6 +3,7 @@ using CretFlow.Api.Access;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Settings;
+using CretFlow.Connectors.Microsoft365;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -53,6 +54,7 @@ internal static partial class HostSetup
         builder.Services.AddAccess();
         builder.Services.AddProviderHttpClients();
         builder.Services.AddProviderConnections();
+        builder.Services.AddMicrosoft365Connector();
         builder.Services.AddSettings();
         return builder;
     }

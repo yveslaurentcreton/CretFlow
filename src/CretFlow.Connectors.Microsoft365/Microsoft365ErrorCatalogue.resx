@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="AppNotFound.Explanation" xml:space="preserve">
+    <value>The app registration was not found in this tenant.</value>
+  </data>
+  <data name="AppNotFound.Action" xml:space="preserve">
+    <value>Check the directory (tenant) id and the application (client) id against the app registration's overview.</value>
+  </data>
+  <data name="RedirectUriMismatch.Explanation" xml:space="preserve">
+    <value>The redirect URI that CretFlow sent does not match one registered for the app.</value>
+  </data>
+  <data name="RedirectUriMismatch.Action" xml:space="preserve">
+    <value>Copy the redirect URI from CretFlow again and add it to the app registration, under the platform CretFlow shows.</value>
+  </data>
+  <data name="SecretSentByPublicClient.Explanation" xml:space="preserve">
+    <value>The app registration is a public client, but CretFlow sent a client secret.</value>
+  </data>
+  <data name="SecretSentByPublicClient.Action" xml:space="preserve">
+    <value>Choose "Mobile and desktop" in CretFlow, or register the Web platform for the app.</value>
+  </data>
+  <data name="SecretRequired.Explanation" xml:space="preserve">
+    <value>The app registration needs a client secret, but CretFlow sent none.</value>
+  </data>
+  <data name="SecretRequired.Action" xml:space="preserve">
+    <value>Choose "Web" in CretFlow and enter a client secret, or register the "Mobile and desktop" platform for the app.</value>
+  </data>
+  <data name="SecretInvalid.Explanation" xml:space="preserve">
+    <value>The client secret is wrong or has expired.</value>
+  </data>
+  <data name="SecretInvalid.Action" xml:space="preserve">
+    <value>Create a new client secret in the app registration and replace it in CretFlow.</value>
+  </data>
+  <data name="AdminApprovalRequired.Explanation" xml:space="preserve">
+    <value>An administrator of the tenant must approve the permissions CretFlow asks for.</value>
+  </data>
+  <data name="AdminApprovalRequired.Action" xml:space="preserve">
+    <value>Ask the tenant's IT to grant consent for the app registration, then sign in again.</value>
+  </data>
+  <data name="ConsentDeclined.Explanation" xml:space="preserve">
+    <value>The permissions were not accepted at the sign-in.</value>
+  </data>
+  <data name="ConsentDeclined.Action" xml:space="preserve">
+    <value>Sign in again and accept the permissions CretFlow asks for.</value>
+  </data>
+  <data name="ConditionalAccessBlocked.Explanation" xml:space="preserve">
+    <value>A Conditional Access policy of the tenant blocked the sign-in, for example from a device the tenant does not manage.</value>
+  </data>
+  <data name="ConditionalAccessBlocked.Action" xml:space="preserve">
+    <value>Ask the tenant's IT which policy applies and whether CretFlow can be allowed.</value>
+  </data>
+  <data name="AccountNotInTenant.Explanation" xml:space="preserve">
+    <value>The account you signed in with is not in this tenant.</value>
+  </data>
+  <data name="AccountNotInTenant.Action" xml:space="preserve">
+    <value>Sign in with the account the client gave you in this tenant.</value>
+  </data>
+  <data name="AssignmentRequired.Explanation" xml:space="preserve">
+    <value>The tenant requires users to be assigned to the app before they can sign in.</value>
+  </data>
+  <data name="AssignmentRequired.Action" xml:space="preserve">
+    <value>Ask the tenant's IT to assign your account to the app registration.</value>
+  </data>
+  <data name="CodeExpiredOrUsed.Explanation" xml:space="preserve">
+    <value>The sign-in code expired or was already used. Codes last about a minute.</value>
+  </data>
+  <data name="CodeExpiredOrUsed.Action" xml:space="preserve">
+    <value>Sign in again.</value>
+  </data>
+  <data name="GrantExpired.Explanation" xml:space="preserve">
+    <value>The authorization expired or was revoked, for example after a period without use, a password reset or a sign-in frequency policy.</value>
+  </data>
+  <data name="GrantExpired.Action" xml:space="preserve">
+    <value>Re-authorize the connection.</value>
+  </data>
+  <data name="MultifactorRequired.Explanation" xml:space="preserve">
+    <value>The tenant requires multifactor authentication for this sign-in.</value>
+  </data>
+  <data name="MultifactorRequired.Action" xml:space="preserve">
+    <value>Re-authorize the connection and complete the multifactor authentication.</value>
+  </data>
+</root>
