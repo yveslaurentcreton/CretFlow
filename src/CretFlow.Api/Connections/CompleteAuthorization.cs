@@ -33,6 +33,9 @@ internal sealed partial class CompleteAuthorization(
     private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly ILogger<CompleteAuthorization> _logger = logger;
 
+    // The access token of a completed grant, remembered only once the grant is saved.
+    private CachedAccessToken? _grantedAccessToken;
+
     public async Task<CompleteAuthorizationOutcome> ExecuteAsync(AuthorizationAnswer answer, CancellationToken cancellationToken)
     {
         if (answer.Code is null && answer.Error is null)
@@ -73,6 +76,10 @@ internal sealed partial class CompleteAuthorization(
         {
             await RedeemAsync(pending, answer, stopping);
             await _unitOfWork.SaveChangesAsync(stopping);
+            if (_grantedAccessToken is { } accessToken)
+            {
+                _accessTokens.Remember(pending.ConnectionId, accessToken);
+            }
         }
         catch (ConcurrentUpdateException)
         {
@@ -244,7 +251,7 @@ internal sealed partial class CompleteAuthorization(
         {
             case AuthorizationCompletion.Completed:
                 pending.Complete();
-                _accessTokens.Remember(connection.Id, CachedAccessToken.From(response, now));
+                _grantedAccessToken = CachedAccessToken.From(response, now);
                 LogCompleted(_logger, pending.Id, connection.Id);
                 break;
             case AuthorizationCompletion.AccountMismatch:

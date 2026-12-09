@@ -242,6 +242,32 @@ public sealed class AuthorizationTests : IDisposable
     }
 
     [Fact]
+    public async Task Callback_ConnectionRemovedWhileTheRedemptionRuns_IsRefusedAndKeepsNoAccessToken()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+        var code = _tokenEndpoint.SignIn(started.AuthorizationUrl);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokenEndpoint.Gate = gate;
+
+        // Act
+        var callback = OAuthFlow.CallbackAsync(browser, OAuthFlow.Query(code, started.State));
+        await Eventually.WaitUntilAsync("the redemption at the token endpoint", () => _tokenEndpoint.RequestCount == 1);
+        var removed = await browser.StatusAsync(HttpMethod.Delete, $"/api/connections/{connectionId}");
+        gate.SetResult();
+        using var redirect = await callback;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, removed);
+        Assert.Equal(OAuthFlow.ConnectionPage(connectionId, started.AuthorizationId), redirect.Headers.Location?.AbsoluteUri);
+        Assert.Null(application.Services.GetRequiredService<AccessTokenCache>().Find(connectionId));
+        Assert.Equal(HttpStatusCode.NotFound, await browser.StatusAsync(HttpMethod.Get, $"/api/connections/{connectionId}"));
+    }
+
+    [Fact]
     public async Task Callback_ValidStateWithoutSession_SendsTheBrowserToSignInAndRedeemsNothing()
     {
         // Arrange
