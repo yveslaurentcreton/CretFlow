@@ -9,5 +9,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CretFlow.Api.Tests/CretFlow.Api.Tests.csproj" />
+    <Project Path="tests/CretFlow.Connectors.Tests/CretFlow.Connectors.Tests.csproj" />
   </Folder>
 </Solution>
