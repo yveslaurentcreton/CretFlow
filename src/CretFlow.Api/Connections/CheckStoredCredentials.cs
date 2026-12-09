@@ -7,7 +7,8 @@ namespace CretFlow.Api.Connections;
 
 // A connected connection whose stored values the key ring cannot decrypt needs re-authorization for missing keys, and
 // one set aside for missing keys whose values decrypt again is connected again. Stored values are never deleted or
-// overwritten, so a wrong mount on one start does not cost the owner his authorizations.
+// overwritten, so a wrong mount on one start does not cost the owner his authorizations. A save that loses to another
+// writer of a connection is checked once more on fresh data; a second loss is left to the next check.
 internal sealed partial class CheckStoredCredentials(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
@@ -20,6 +21,19 @@ internal sealed partial class CheckStoredCredentials(
     private readonly ILogger<CheckStoredCredentials> _logger = logger;
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CheckAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            await CheckAsync(cancellationToken);
+        }
+    }
+
+    private async Task CheckAsync(CancellationToken cancellationToken)
     {
         var changed = false;
         foreach (var connection in await _connections.ListAsync(cancellationToken))
@@ -114,7 +128,7 @@ internal sealed partial class StoredCredentialsCheck(
             await scope.ServiceProvider.GetRequiredService<CheckStoredCredentials>().ExecuteAsync(cancellationToken);
             _checkedWhileHeld = true;
         }
-        catch (Exception exception) when (exception is SqliteException or DbUpdateException)
+        catch (Exception exception) when (exception is SqliteException or DbUpdateException or ConcurrentUpdateException)
         {
             LogCheckFailed(_logger, exception);
         }

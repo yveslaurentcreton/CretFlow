@@ -27,6 +27,9 @@ public sealed class AnonymousAccessTests : IDisposable
         "GET {*path:nonfile}",
         "HEAD {*path:nonfile}",
         "* {*path:file}",
+        // The OAuth redirect: without the owner's session it looks nothing up and sends the browser to sign in.
+        "GET /oauth/callback",
+        "GET /cretflow/oauth/callback",
     ];
 
     private readonly TestDirectory _directory = new();

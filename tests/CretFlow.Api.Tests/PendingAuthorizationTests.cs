@@ -1,4 +1,5 @@
 using CretFlow.Api.Connections;
+using CretFlow.Connectors.Authorization;
 
 namespace CretFlow.Api.Tests;
 
@@ -72,20 +73,69 @@ public sealed class PendingAuthorizationTests
     }
 
     [Fact]
-    public void Fail_AfterUse_RecordsTheProviderCodeOnce()
+    public void FailAtProvider_AfterUse_RecordsTheProviderErrorOnce()
     {
         // Arrange
         var pending = Start();
         pending.Use(Now.AddMinutes(1));
 
         // Act
-        pending.Fail("access_denied", "The owner declined the consent.");
+        pending.FailAtProvider(new ProviderError("access_denied", "The owner declined the consent.", [65004]), "AADSTS65004");
         var again = Record.Exception(pending.Complete);
 
         // Assert
         Assert.Equal(PendingAuthorizationStatus.Failed, pending.StatusAt(Now.AddMinutes(20)));
-        Assert.Equal("access_denied", pending.ProviderCode);
+        Assert.Equal(AuthorizationFailureReason.ProviderError, pending.FailureReason);
+        Assert.Equal("AADSTS65004", pending.ProviderCode);
+        Assert.Equal("access_denied", pending.OAuthError);
+        Assert.Equal([65004L], pending.ProviderErrorCodes);
+        Assert.Equal("The owner declined the consent.", pending.ProviderDescription);
         Assert.IsType<InvalidOperationException>(again);
+    }
+
+    [Fact]
+    public void Refuse_AfterUse_RecordsCretFlowsReasonWithoutAProviderCode()
+    {
+        // Arrange
+        var pending = Start();
+        pending.Use(Now.AddMinutes(1));
+
+        // Act
+        pending.Refuse(AuthorizationFailureReason.ScopeMissing, "synthetic.calendar.read");
+
+        // Assert
+        Assert.Equal(PendingAuthorizationStatus.Failed, pending.StatusAt(Now.AddMinutes(2)));
+        Assert.Equal(AuthorizationFailureReason.ScopeMissing, pending.FailureReason);
+        Assert.Equal("synthetic.calendar.read", pending.FailureDetail);
+        Assert.Null(pending.ProviderCode);
+    }
+
+    [Fact]
+    public void Refuse_WithoutUse_Throws()
+    {
+        // Arrange
+        var pending = Start();
+
+        // Act
+        var exception = Record.Exception(() => pending.Refuse(AuthorizationFailureReason.ProviderUnavailable, detail: null));
+
+        // Assert
+        Assert.IsType<InvalidOperationException>(exception);
+        Assert.Null(pending.FailureReason);
+    }
+
+    [Fact]
+    public void StatusAt_UsedWithoutOutcome_IsPendingWithinItsLifetimeAndFailedAfter()
+    {
+        // Arrange
+        var pending = Start();
+
+        // Act
+        pending.Use(Now.AddMinutes(9));
+
+        // Assert
+        Assert.Equal(PendingAuthorizationStatus.Pending, pending.StatusAt(Now.AddMinutes(10).AddTicks(-1)));
+        Assert.Equal(PendingAuthorizationStatus.Failed, pending.StatusAt(Now.AddMinutes(10)));
     }
 
     [Fact]

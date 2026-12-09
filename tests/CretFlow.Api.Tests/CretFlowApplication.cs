@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace CretFlow.Api.Tests;
@@ -36,6 +37,16 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
 
     // The test profile in place of every connector's own, so no test depends on a real provider.
     public CretFlowApplication WithSyntheticProfiles() => WithServices(SyntheticAuthorizationProfile.ReplaceProfiles);
+
+    public CretFlowApplication WithSyntheticProfiles(Func<string, SyntheticAuthorizationProfile> create) =>
+        WithServices(services => SyntheticAuthorizationProfile.ReplaceProfiles(services, create));
+
+    // The fake answers every outbound request of the application, with retries that do not wait.
+    public CretFlowApplication WithTokenEndpoint(FakeTokenEndpoint tokenEndpoint) => WithServices(services =>
+    {
+        services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(tokenEndpoint.CreateHandler));
+        services.ConfigureAll<HttpStandardResilienceOptions>(resilience => resilience.Retry.Delay = TimeSpan.Zero);
+    });
 
     public CretFlowApplication WithTimeProvider(TimeProvider timeProvider)
     {
@@ -89,11 +100,21 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
+            // No test reaches a real host: an outbound request without a fake fails, unless it stays on this machine.
+            services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new OfflineHandler()));
             foreach (var change in _serviceChanges)
             {
                 change(services);
             }
         });
+    }
+
+    private sealed class OfflineHandler() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.RequestUri?.IsLoopback == true
+                ? base.SendAsync(request, cancellationToken)
+                : throw new InvalidOperationException($"A test sent a request to {request.RequestUri?.IdnHost} without a fake to answer it.");
     }
 
     [GeneratedRegex("[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}")]

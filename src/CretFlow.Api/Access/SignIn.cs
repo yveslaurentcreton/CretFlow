@@ -69,7 +69,11 @@ internal sealed partial class SignIn(
     private static partial void LogSignInLockedOut(ILogger logger);
 }
 
-internal sealed record SignInRequest(string UserName, string Password, bool KeepSignedIn);
+internal sealed record SignInRequest(string UserName, string Password, bool KeepSignedIn)
+{
+    // The password never reaches a log, an exception or a debugger's view.
+    public override string ToString() => nameof(SignInRequest);
+}
 
 internal abstract record SignInOutcome
 {

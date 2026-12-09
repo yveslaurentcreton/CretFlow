@@ -69,11 +69,12 @@ internal static class ConnectionEndpoints
             RenameConnectionOutcome.Renamed => TypedResults.NoContent(),
             RenameConnectionOutcome.NotFound => TypedResults.NotFound(),
             RenameConnectionOutcome.DuplicateLabel duplicate => DuplicateLabel(duplicate.Existing),
+            RenameConnectionOutcome.Conflict => ChangedMeanwhile(),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
 
-    private static async Task<Results<NoContent, ValidationProblem, NotFound>> ReplaceSecretAsync(
+    private static async Task<Results<NoContent, ValidationProblem, NotFound, ProblemHttpResult>> ReplaceSecretAsync(
         Guid id,
         ReplaceConnectionSecretRequest request,
         IValidator<ReplaceConnectionSecretRequest> validator,
@@ -91,6 +92,7 @@ internal static class ConnectionEndpoints
             ReplaceConnectionSecretOutcome.Replaced => TypedResults.NoContent(),
             ReplaceConnectionSecretOutcome.NotFound => TypedResults.NotFound(),
             ReplaceConnectionSecretOutcome.Refused refused => TypedResults.ValidationProblem(refused.Errors),
+            ReplaceConnectionSecretOutcome.Conflict => ChangedMeanwhile(),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
@@ -105,9 +107,14 @@ internal static class ConnectionEndpoints
             RemoveConnectionOutcome.InUse => TypedResults.Problem(
                 title: "A flow uses this connection. Remove the flow first.",
                 statusCode: StatusCodes.Status409Conflict),
+            RemoveConnectionOutcome.Conflict => ChangedMeanwhile(),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
+
+    private static ProblemHttpResult ChangedMeanwhile() => TypedResults.Problem(
+        title: "The connection changed while this request ran. Reload it and try again.",
+        statusCode: StatusCodes.Status409Conflict);
 
     private static ProblemHttpResult DuplicateLabel(Connection existing) => TypedResults.Problem(
         title: "Another connection has this label.",

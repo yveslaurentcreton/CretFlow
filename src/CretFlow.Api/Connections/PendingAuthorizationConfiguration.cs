@@ -23,6 +23,15 @@ internal sealed class PendingAuthorizationConfiguration : IEntityTypeConfigurati
         builder.Property(pending => pending.ReconfiguredRequiredScopes).HasConversion(ConnectionColumns.OptionalScopes, ConnectionColumns.ScopesComparer);
         builder.Property(pending => pending.Outcome).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
         builder.Property(pending => pending.ProviderCode).HasMaxLength(ConnectionColumns.ProviderCodeMaximumLength);
+        builder.Property(pending => pending.OAuthError).HasMaxLength(ConnectionColumns.ProviderCodeMaximumLength);
+        builder.Property(pending => pending.ProviderErrorCodes).HasConversion(ConnectionColumns.ErrorCodes, ConnectionColumns.ErrorCodesComparer);
+        builder.Property(pending => pending.ProviderDescription).HasMaxLength(PendingAuthorization.DescriptionMaximumLength);
+        builder.Property(pending => pending.FailureReason).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
+        builder.Property(pending => pending.FailureDetail).HasMaxLength(PendingAuthorization.DescriptionMaximumLength);
+
+        // The update that marks the authorization used succeeds only while it is unused, so two redirects with the
+        // same state cannot both redeem the code.
+        builder.Property(pending => pending.UsedAt).IsConcurrencyToken();
         builder.Ignore(pending => pending.Reconfiguration);
         builder.HasIndex(pending => pending.StateHash).IsUnique();
         builder.HasIndex(pending => pending.CreatedAt);

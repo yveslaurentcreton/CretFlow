@@ -1,3 +1,4 @@
+using CretFlow.Connectors.Authorization;
 using FluentValidation;
 
 namespace CretFlow.Api.Connections;
@@ -18,12 +19,22 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<ReplaceConnectionSecret>();
         services.AddScoped<RemoveConnection>();
         services.AddScoped<CheckStoredCredentials>();
+        services.AddScoped<StartAuthorization>();
+        services.AddScoped<CompleteAuthorization>();
+        services.AddScoped<GetAuthorization>();
+        services.AddScoped<RefreshAccessToken>();
+        services.AddScoped<RemoveOldAuthorizations>();
+        services.AddSingleton<ITokenEndpointClient, TokenEndpointClient>();
+        services.AddSingleton<AccessTokenCache>();
+        services.AddSingleton<IAccessTokenSource, ConnectionAccessTokenSource>();
         services.AddSingleton<IValidator<CreateConnectionRequest>, CreateConnectionRequestValidator>();
         services.AddSingleton<IValidator<RenameConnectionRequest>, RenameConnectionRequestValidator>();
         services.AddSingleton<IValidator<ReplaceConnectionSecretRequest>, ReplaceConnectionSecretRequestValidator>();
+        services.AddSingleton<IValidator<StartAuthorizationRequest>, StartAuthorizationRequestValidator>();
 
         // After the database start and the instance lease (AddData), before the application takes requests.
         services.AddHostedService<StoredCredentialsCheck>();
+        services.AddHostedService<OldAuthorizationsCleanup>();
         return services;
     }
 }

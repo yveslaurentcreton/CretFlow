@@ -1,0 +1,75 @@
+using System.Collections.Frozen;
+using CretFlow.Api.Connections;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
+using Polly.Retry;
+
+namespace CretFlow.Api;
+
+// The one place where CretFlow's outbound HTTP clients are registered: a named client per host, and no host beyond
+// those REQ-056 lists. A client for another host is added here, with its host on that list.
+internal static class ProviderHttpClients
+{
+    public const string MicrosoftLoginHost = "login.microsoftonline.com";
+    public const string GoogleOAuthHost = "oauth2.googleapis.com";
+    public const string GoogleSignInHost = "accounts.google.com";
+
+    // Set on a request that must be sent once: a code is redeemed once, and the provider refuses a repetition.
+    public static readonly HttpRequestOptionsKey<bool> SendOnce = new("CretFlow.SendOnce");
+
+    private static readonly FrozenSet<string> TokenHosts = FrozenSet.Create(StringComparer.OrdinalIgnoreCase, MicrosoftLoginHost, GoogleOAuthHost);
+
+    // The sign-in pages the owner's browser is sent to; CretFlow itself never connects to them.
+    private static readonly FrozenSet<string> AuthorizationHosts = FrozenSet.Create(StringComparer.OrdinalIgnoreCase, MicrosoftLoginHost, GoogleSignInHost);
+
+    public static IServiceCollection AddProviderHttpClients(this IServiceCollection services)
+    {
+        foreach (var host in TokenHosts)
+        {
+            services.AddHttpClient(ClientName(host), client => client.BaseAddress = new Uri($"https://{host}/"))
+                .AddStandardResilienceHandler(ConfigureTokenRequests);
+        }
+
+        return services;
+    }
+
+    // Null for an address that is not HTTPS on a token host, so a profile cannot send credentials anywhere else.
+    public static string? TokenClientName(Uri tokenEndpoint) =>
+        tokenEndpoint.Scheme == Uri.UriSchemeHttps && tokenEndpoint.IsDefaultPort && TokenHosts.Contains(tokenEndpoint.IdnHost)
+            ? ClientName(tokenEndpoint.IdnHost.ToLowerInvariant())
+            : null;
+
+    // False for an address that is not HTTPS on an authorization host, so a profile cannot send the owner's browser,
+    // with the state and the code challenge, anywhere else.
+    public static bool IsAuthorizationEndpoint(Uri authorizationEndpoint) =>
+        authorizationEndpoint.Scheme == Uri.UriSchemeHttps
+            && authorizationEndpoint.IsDefaultPort
+            && authorizationEndpoint.UserInfo.Length == 0
+            && AuthorizationHosts.Contains(authorizationEndpoint.IdnHost);
+
+    private static string ClientName(string host) => $"CretFlow.{host}";
+
+    // A refresh may be repeated: Microsoft does not revoke a refresh token when it is used, and Google documents no
+    // rotation. Retry-After is honoured; OAuth's own transient errors are retried like a 5xx.
+    private static void ConfigureTokenRequests(HttpStandardResilienceOptions options)
+    {
+        options.Retry.ShouldRetryAfterHeader = true;
+        options.Retry.ShouldHandle = ShouldRetryAsync;
+    }
+
+    private static async ValueTask<bool> ShouldRetryAsync(RetryPredicateArguments<HttpResponseMessage> arguments)
+    {
+        if (arguments.Context.GetRequestMessage()?.Options.TryGetValue(SendOnce, out var sendOnce) == true && sendOnce)
+        {
+            return false;
+        }
+
+        if (HttpClientResiliencePredicates.IsTransient(arguments.Outcome))
+        {
+            return true;
+        }
+
+        return arguments.Outcome.Result is { } response
+            && await TokenEndpointAnswers.IsTransientErrorAsync(response, arguments.Context.CancellationToken);
+    }
+}

@@ -11,6 +11,7 @@ internal sealed class PendingAuthorization
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
+    public const int DescriptionMaximumLength = 2000;
 
     private PendingAuthorization()
     {
@@ -46,9 +47,20 @@ internal sealed class PendingAuthorization
 
     public PendingAuthorizationOutcome Outcome { get; private set; }
 
+    public AuthorizationFailureReason? FailureReason { get; private set; }
+
+    // The code the owner sees and quotes, such as an AADSTS code, as the profile's catalogue names it.
     public string? ProviderCode { get; private set; }
 
+    // The OAuth error value and the provider's numeric codes, kept so the catalogue can explain them when read.
+    public string? OAuthError { get; private set; }
+
+    public IReadOnlyList<long> ProviderErrorCodes { get; private set; } = [];
+
     public string? ProviderDescription { get; private set; }
+
+    // What CretFlow's own refusal names, such as the missing scope; never a code or token of the grant.
+    public string? FailureDetail { get; private set; }
 
     public ConnectionReconfiguration? Reconfiguration =>
         ReconfiguredSettings is null || ReconfiguredRequiredScopes is null
@@ -88,6 +100,9 @@ internal sealed class PendingAuthorization
         PendingAuthorizationOutcome.Completed => PendingAuthorizationStatus.Completed,
         PendingAuthorizationOutcome.Failed => PendingAuthorizationStatus.Failed,
         _ when UsedAt is null && now >= ExpiresAt => PendingAuthorizationStatus.Expired,
+
+        // Used, but its outcome was never recorded, as after a crash during the redemption: it failed.
+        _ when now >= ExpiresAt => PendingAuthorizationStatus.Failed,
         _ => PendingAuthorizationStatus.Pending,
     };
 
@@ -114,14 +129,33 @@ internal sealed class PendingAuthorization
         Outcome = PendingAuthorizationOutcome.Completed;
     }
 
-    // The provider's code and description, as the owner sees them; never a code or token of the grant.
-    public void Fail(string providerCode, string? providerDescription)
+    // The provider's answer, as the owner sees it; never a code or token of the grant.
+    public void FailAtProvider(ProviderError providerError, string providerCode)
     {
         EnsureUsedAndOpen();
         Outcome = PendingAuthorizationOutcome.Failed;
-        ProviderCode = providerCode;
-        ProviderDescription = providerDescription;
+        FailureReason = AuthorizationFailureReason.ProviderError;
+        ProviderCode = Truncate(providerCode, ConnectionColumns.ProviderCodeMaximumLength);
+        OAuthError = Truncate(providerError.Error, ConnectionColumns.ProviderCodeMaximumLength);
+        ProviderErrorCodes = [.. providerError.ErrorCodes];
+        ProviderDescription = providerError.Description is null ? null : Truncate(providerError.Description, DescriptionMaximumLength);
     }
+
+    // CretFlow's own refusal of a grant the provider issued, or a provider that could not be reached.
+    public void Refuse(AuthorizationFailureReason reason, string? detail)
+    {
+        if (reason is AuthorizationFailureReason.ProviderError)
+        {
+            throw new ArgumentException("A provider error is recorded with FailAtProvider.", nameof(reason));
+        }
+
+        EnsureUsedAndOpen();
+        Outcome = PendingAuthorizationOutcome.Failed;
+        FailureReason = reason;
+        FailureDetail = detail is null ? null : Truncate(detail, DescriptionMaximumLength);
+    }
+
+    private static string Truncate(string value, int maximumLength) => value.Length <= maximumLength ? value : value[..maximumLength];
 
     private void EnsureUsedAndOpen()
     {
@@ -157,6 +191,31 @@ internal enum PendingAuthorizationOutcome
     Pending,
     Completed,
     Failed,
+}
+
+internal enum AuthorizationFailureReason
+{
+    // The provider answered with an OAuth error, at the redirect or from its token endpoint.
+    ProviderError,
+
+    // The provider could not be reached or answered with a transient failure; the owner tries again.
+    ProviderUnavailable,
+    ScopeMissing,
+    AccountMismatch,
+    AccountRejected,
+    DuplicateAccount,
+    RefreshTokenMissing,
+
+    // The key ring cannot decrypt the verifier or the client secret.
+    CredentialsUnreadable,
+    AppDetailsRefused,
+
+    // Another writer changed or removed the connection while the code was redeemed; nothing of the grant was stored.
+    ConnectionChanged,
+
+    // The redemption ended without an outcome: CretFlow failed while it redeemed the code or stored the grant, or
+    // stopped. A used authorization without an outcome reads so once its lifetime is over.
+    Interrupted,
 }
 
 internal enum PendingAuthorizationStatus
