@@ -47,10 +47,7 @@ internal static class SessionEndpoints
         {
             SignInOutcome.SignedIn => TypedResults.NoContent(),
             SignInOutcome.Rejected => TypedResults.Unauthorized(),
-            SignInOutcome.LockedOut lockedOut => TypedResults.Problem(
-                title: "The account is locked after too many failed sign-ins.",
-                statusCode: StatusCodes.Status423Locked,
-                extensions: new Dictionary<string, object?> { ["lockedUntil"] = lockedOut.Until }),
+            SignInOutcome.LockedOut lockedOut => Locked(lockedOut.Until),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
@@ -90,4 +87,10 @@ internal static class SessionEndpoints
             _ => throw new System.Diagnostics.UnreachableException(),
         };
     }
+
+    // The same answer for every attempt during the lockout, whatever it gave.
+    private static ProblemHttpResult Locked(DateTimeOffset until) => TypedResults.Problem(
+        title: "The account is locked after too many failed sign-ins.",
+        statusCode: StatusCodes.Status423Locked,
+        extensions: new Dictionary<string, object?> { ["lockedUntil"] = until });
 }

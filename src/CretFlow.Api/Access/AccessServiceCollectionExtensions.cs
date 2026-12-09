@@ -52,6 +52,7 @@ internal static class AccessServiceCollectionExtensions
         services.AddSingleton<AntiforgeryTokens>();
         services.AddRateLimiter(rateLimiter => rateLimiter.AddSignInPolicy());
 
+        services.AddSingleton<OwnerAccountGate>();
         services.AddScoped<GetSetupStatus>();
         services.AddScoped<SetUpOwner>();
         services.AddScoped<SignIn>();

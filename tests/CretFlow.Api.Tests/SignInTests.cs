@@ -7,6 +7,7 @@ namespace CretFlow.Api.Tests;
 
 public sealed class SignInTests : IDisposable
 {
+    private const int SignInRateLimitWindowAttempts = 5;
     private static readonly TimeSpan SignInRateLimitWindow = TimeSpan.FromMinutes(1);
 
     private readonly TestDirectory _directory = new();
@@ -136,6 +137,96 @@ public sealed class SignInTests : IDisposable
     }
 
     [Fact]
+    public async Task SignIn_WrongPasswordsSentTogether_CountsEveryFailureAndLocksAtTheTenth()
+    {
+        // Arrange
+        var hasher = new PasswordHasherProbe();
+        using var application = PasswordHasherProbe.Install(Application(), hasher);
+        await SetUpOwnerAndSignOutAsync(application);
+
+        // Act
+        var first = await SignInTogetherAsync(application, SignInRateLimitWindowAttempts);
+        var countAfterFirst = FailedSignInCount();
+        _clock.Advance(SignInRateLimitWindow);
+        var second = await SignInTogetherAsync(application, SignInRateLimitWindowAttempts);
+        _clock.Advance(SignInRateLimitWindow);
+        using var browser = new Browser(application);
+        using var rightPassword = await browser.SignInResponseAsync();
+
+        // Assert
+        Assert.All(first, status => Assert.Equal(HttpStatusCode.Unauthorized, status));
+        Assert.Equal((long)SignInRateLimitWindowAttempts, countAfterFirst);
+        Assert.Equal(4, second.Count(status => status == HttpStatusCode.Unauthorized));
+        Assert.Equal(1, second.Count(status => status == (HttpStatusCode)423));
+        Assert.Equal((HttpStatusCode)423, rightPassword.StatusCode);
+        Assert.Equal(1, hasher.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task SignIn_UnknownUserName_ChecksAPasswordHashLikeTheOwnersName()
+    {
+        // Arrange
+        var hasher = new PasswordHasherProbe();
+        using var application = PasswordHasherProbe.Install(Application(), hasher);
+        await SetUpOwnerAndSignOutAsync(application);
+        using var browser = new Browser(application);
+
+        // Act
+        var before = hasher.Verifications;
+        using var ownerName = await browser.SignInResponseAsync(password: "not-the-example-password");
+        var afterOwnerName = hasher.Verifications;
+        using var unknownName = await browser.SignInResponseAsync(userName: "robin@example.com", password: "not-the-example-password");
+        var afterUnknownName = hasher.Verifications;
+
+        // Assert
+        Assert.Equal(1, afterOwnerName - before);
+        Assert.Equal(1, afterUnknownName - afterOwnerName);
+    }
+
+    [Fact]
+    public async Task SignIn_UnknownUserNames_CountTowardsTheLockout()
+    {
+        // Arrange
+        using var application = Application();
+        await SetUpOwnerAndSignOutAsync(application);
+        using var browser = new Browser(application);
+
+        // Act
+        var tenthFailureAt = await FailTenTimesAsync(browser, userName: "robin@example.com");
+        _clock.Advance(SignInRateLimitWindow);
+        using var rightPassword = await browser.SignInResponseAsync();
+
+        // Assert
+        Assert.Equal((HttpStatusCode)423, rightPassword.StatusCode);
+        var problem = await rightPassword.Content.ReadFromJsonAsync<LockoutBody>(TestContext.Current.CancellationToken);
+        Assert.Equal(tenthFailureAt + TimeSpan.FromMinutes(15), problem?.LockedUntil);
+    }
+
+    [Fact]
+    public async Task SignIn_OwnerNameOrUnknownName_GetTheSameAnswerBeforeAndDuringALockout()
+    {
+        // Arrange
+        using var application = Application();
+        await SetUpOwnerAndSignOutAsync(application);
+        using var browser = new Browser(application);
+
+        // Act
+        var ownerBefore = await AnswerAsync(browser, Browser.OwnerUserName, "not-the-example-password");
+        var unknownBefore = await AnswerAsync(browser, "robin@example.com", "not-the-example-password");
+        _clock.Advance(SignInRateLimitWindow);
+        await FailTenTimesAsync(browser, startAt: 3);
+        _clock.Advance(SignInRateLimitWindow);
+        var ownerDuring = await AnswerAsync(browser, Browser.OwnerUserName, Browser.OwnerPassword);
+        var unknownDuring = await AnswerAsync(browser, "robin@example.com", "not-the-example-password");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, ownerBefore.Status);
+        Assert.Equal(ownerBefore, unknownBefore);
+        Assert.Equal((HttpStatusCode)423, ownerDuring.Status);
+        Assert.Equal(ownerDuring, unknownDuring);
+    }
+
+    [Fact]
     public async Task SignIn_MoreThanFivePerMinuteFromOneAddress_IsRefusedUntilTheWindowPasses()
     {
         // Arrange
@@ -189,11 +280,11 @@ public sealed class SignInTests : IDisposable
     }
 
     // Five attempts fit in one rate-limit window, so the clock moves on to the next window after five.
-    private async Task<DateTimeOffset> FailTenTimesAsync(Browser browser)
+    private async Task<DateTimeOffset> FailTenTimesAsync(Browser browser, string userName = Browser.OwnerUserName, int startAt = 1)
     {
-        for (var i = 1; i <= 10; i++)
+        for (var i = startAt; i <= 10; i++)
         {
-            using var failed = await browser.SignInResponseAsync(password: "not-the-example-password");
+            using var failed = await browser.SignInResponseAsync(userName, password: "not-the-example-password");
             Assert.Equal(i < 10 ? HttpStatusCode.Unauthorized : (HttpStatusCode)423, failed.StatusCode);
             if (i == 10)
             {
@@ -209,8 +300,53 @@ public sealed class SignInTests : IDisposable
         throw new InvalidOperationException("Unreachable: the loop returns at the tenth attempt.");
     }
 
+    // Browsers that are ready at once send their wrong passwords together.
+    private static async Task<HttpStatusCode[]> SignInTogetherAsync(CretFlowApplication application, int count)
+    {
+        var browsers = Enumerable.Range(0, count).Select(_ => new Browser(application)).ToList();
+        try
+        {
+            foreach (var browser in browsers)
+            {
+                await browser.StatusAsync(HttpMethod.Get, "/api/session");
+            }
+
+            return await Task.WhenAll(browsers.Select(browser => browser.StatusAsync(
+                HttpMethod.Post,
+                "/api/session",
+                new { userName = Browser.OwnerUserName, password = "not-the-example-password", keepSignedIn = true })));
+        }
+        finally
+        {
+            browsers.ForEach(browser => browser.Dispose());
+        }
+    }
+
+    private long FailedSignInCount() => (long)SqliteFile.Scalar(_directory.DatabasePath, "SELECT AccessFailedCount FROM AspNetUsers")!;
+
+    // What a caller can tell apart: the status, the body without its per-request trace id, the content type and
+    // the cookies set.
+    private static async Task<Answer> AnswerAsync(Browser browser, string userName, string password)
+    {
+        using var response = await browser.SignInResponseAsync(userName, password);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        if (body.Length > 0)
+        {
+            var json = System.Text.Json.Nodes.JsonNode.Parse(body)!.AsObject();
+            json.Remove("traceId");
+            body = json.ToJsonString();
+        }
+
+        var cookies = response.Headers.TryGetValues("Set-Cookie", out var setCookies)
+            ? string.Join('|', setCookies.Select(cookie => cookie.Split('=')[0]).Order(StringComparer.Ordinal))
+            : "";
+        return new Answer(response.StatusCode, body, response.Content.Headers.ContentType?.ToString() ?? "", cookies);
+    }
+
     private static string SessionCookie(HttpResponseMessage response) =>
         Assert.Single(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("CretFlow.Session=", StringComparison.Ordinal));
 
     private sealed record LockoutBody(DateTimeOffset LockedUntil);
+
+    private sealed record Answer(HttpStatusCode Status, string Body, string ContentType, string Cookies);
 }
