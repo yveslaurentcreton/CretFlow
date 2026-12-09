@@ -61,6 +61,7 @@ internal sealed class GetAuthorization(
         AuthorizationFailureReason.DuplicateAccount => ("Another connection already uses this account through this app registration.", "Use the existing connection."),
         AuthorizationFailureReason.RefreshTokenMissing => ("The provider issued no refresh token, so CretFlow could not keep the connection.", "Check the app registration and sign in again."),
         AuthorizationFailureReason.CredentialsUnreadable => ("CretFlow cannot read the credentials of this sign-in with its current keys.", "Start the sign-in again, and enter the client secret again if you are asked."),
+        AuthorizationFailureReason.ConnectionChanged => ("The connection changed while you signed in, so this sign-in was not stored.", "Try again."),
         AuthorizationFailureReason.AppDetailsRefused => ($"The app details do not fit this registration: {detail}", "Correct the app details and sign in again."),
         _ => throw new System.Diagnostics.UnreachableException(),
     };

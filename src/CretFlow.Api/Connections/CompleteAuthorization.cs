@@ -65,7 +65,16 @@ internal sealed partial class CompleteAuthorization(
         }
 
         await RedeemAsync(pending, answer, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            // Another writer changed or removed the connection since it was read: nothing of this grant is stored.
+            return await RecordFailureAsync(pending, AuthorizationFailureReason.ConnectionChanged, cancellationToken);
+        }
+
         return pending.Outcome is PendingAuthorizationOutcome.Completed
             ? new CompleteAuthorizationOutcome.Completed(pending.ConnectionId, pending.Id)
             : new CompleteAuthorizationOutcome.Failed(pending.ConnectionId, pending.Id);
@@ -239,6 +248,29 @@ internal sealed partial class CompleteAuthorization(
             default:
                 throw new System.Diagnostics.UnreachableException();
         }
+    }
+
+    // On fresh data, as the outcome the wizard shows. A pending authorization that is gone was removed with its
+    // connection; one that cannot be saved reads as failed once its lifetime is over.
+    private async Task<CompleteAuthorizationOutcome> RecordFailureAsync(PendingAuthorization pending, AuthorizationFailureReason reason, CancellationToken cancellationToken)
+    {
+        LogRefusedGrant(_logger, pending.Id, pending.ConnectionId, reason);
+        _unitOfWork.DiscardChanges();
+        var fresh = await _pendingAuthorizations.FindAsync(pending.Id, cancellationToken);
+        if (fresh is { Outcome: PendingAuthorizationOutcome.Pending, UsedAt: not null })
+        {
+            fresh.Refuse(reason, detail: null);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch (ConcurrentUpdateException)
+            {
+                _unitOfWork.DiscardChanges();
+            }
+        }
+
+        return new CompleteAuthorizationOutcome.Failed(pending.ConnectionId, pending.Id);
     }
 
     private string? Unprotect(CredentialKind kind, ProtectedCredential value) =>

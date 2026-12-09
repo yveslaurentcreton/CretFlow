@@ -206,6 +206,9 @@ internal enum AuthorizationFailureReason
     // The key ring cannot decrypt the verifier or the client secret.
     CredentialsUnreadable,
     AppDetailsRefused,
+
+    // Another writer changed or removed the connection while the code was redeemed; nothing of the grant was stored.
+    ConnectionChanged,
 }
 
 internal enum PendingAuthorizationStatus

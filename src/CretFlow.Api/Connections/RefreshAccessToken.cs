@@ -6,7 +6,9 @@ namespace CretFlow.Api.Connections;
 // Redeems a connection's stored refresh token for a new access token. A new refresh token from the provider is
 // stored in the same save as the refresh time; without one the stored token stays. Nothing is sent for a connection
 // that needs re-authorization. A failure that is not transient comes back as a PermanentFailure with its reason; this
-// use case leaves the connection's state as it is (S-015 moves it).
+// use case leaves the connection's state as it is (S-015 moves it). A save that loses to another writer of the
+// connection, such as a re-authorization, discards the token response: the outcome is TemporarilyUnavailable and
+// the next refresh uses what that writer stored.
 internal sealed partial class RefreshAccessToken(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
@@ -127,7 +129,16 @@ internal sealed partial class RefreshAccessToken(
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            LogLostToAnotherWriter(_logger, connection.Id);
+            return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
+        }
+
         LogRefreshed(_logger, connection.Id, newRefreshToken is not null);
         return new TokenRefreshOutcome.Refreshed(CachedAccessToken.From(response, now));
     }
@@ -143,6 +154,9 @@ internal sealed partial class RefreshAccessToken(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The access token of connection {ConnectionId} was refreshed; a new refresh token was stored: {Rotated}")]
     private static partial void LogRefreshed(ILogger logger, Guid connectionId, bool rotated);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The refresh of connection {ConnectionId} was discarded: the connection changed while the token endpoint answered")]
+    private static partial void LogLostToAnotherWriter(ILogger logger, Guid connectionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The refresh of connection {ConnectionId} failed for good: {Reason} {ProviderCode}")]
     private static partial void LogPermanentFailure(ILogger logger, Guid connectionId, ReauthorizationReason reason, string? providerCode);

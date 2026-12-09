@@ -47,12 +47,13 @@ internal sealed class FakeTokenEndpoint
 
     public void AnswerNext(HttpStatusCode statusCode, string? error = null) => _script.Enqueue(new ScriptedAnswer(statusCode, error));
 
-    // As the provider does after the owner signed in: a code for the request in the authorization URL.
-    public string SignIn(Uri authorizationUrl)
+    // As the provider does after the owner signed in: a code for the request in the authorization URL. The code is
+    // for the given account, or for AccountKey at its redemption.
+    public string SignIn(Uri authorizationUrl, string? accountKey = null)
     {
         var query = QueryHelpers.ParseQuery(authorizationUrl.Query);
         var code = Issue("synthetic-authorization-code");
-        _codes[code] = new IssuedCode(query["client_id"]!, query["redirect_uri"]!, query["code_challenge"]!, query["scope"]!.ToString().Split(' '));
+        _codes[code] = new IssuedCode(query["client_id"]!, query["redirect_uri"]!, query["code_challenge"]!, query["scope"]!.ToString().Split(' '), accountKey);
         return code;
     }
 
@@ -126,7 +127,7 @@ internal sealed class FakeTokenEndpoint
         var refreshToken = Issue("synthetic-refresh-token");
         var scopes = GrantedScopes ?? code.Scopes;
         _refreshTokens[refreshToken] = new KnownRefreshToken(code.ClientId, _expectedSecrets.GetValueOrDefault(code.ClientId), scopes);
-        return Tokens(refreshToken, scopes, idToken: $"{SyntheticAuthorizationProfile.IdTokenPrefix}|{AccountKey}|{AccountName}");
+        return Tokens(refreshToken, scopes, idToken: $"{SyntheticAuthorizationProfile.IdTokenPrefix}|{code.AccountKey ?? AccountKey}|{AccountName}");
     }
 
     private HttpResponseMessage Refresh(Dictionary<string, string> form)
@@ -190,7 +191,7 @@ internal sealed class FakeTokenEndpoint
         return value;
     }
 
-    private sealed record IssuedCode(string ClientId, string RedirectUri, string CodeChallenge, IReadOnlyList<string> Scopes);
+    private sealed record IssuedCode(string ClientId, string RedirectUri, string CodeChallenge, IReadOnlyList<string> Scopes, string? AccountKey);
 
     private sealed record KnownRefreshToken(string ClientId, string? ClientSecret, IReadOnlyList<string> Scopes);
 

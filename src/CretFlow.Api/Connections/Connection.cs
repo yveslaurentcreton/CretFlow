@@ -18,6 +18,10 @@ internal sealed class Connection
 
     public Guid Id { get; private set; }
 
+    // Advanced by the database context on every save that changes the connection or its calendars, and checked by
+    // it: a save of a connection that changed since it was read throws ConcurrentUpdateException and stores nothing.
+    public long Version { get; private set; }
+
     public string Provider { get; private set; } = "";
 
     public string Label { get; private set; } = "";

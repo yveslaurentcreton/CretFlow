@@ -2,6 +2,8 @@ using CretFlow.Api.Data;
 
 namespace CretFlow.Api.Connections;
 
+// A save that loses to another writer of the connection is tried once more on fresh data, since the owner asked for
+// the removal whatever changed; a second loss answers Conflict.
 internal sealed partial class RemoveConnection(
     IConnectionRepository connections,
     IConnectionUsage usage,
@@ -16,6 +18,28 @@ internal sealed partial class RemoveConnection(
     private readonly ILogger<RemoveConnection> _logger = logger;
 
     public async Task<RemoveConnectionOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RemoveAsync(id, cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+        }
+
+        try
+        {
+            return await RemoveAsync(id, cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            return new RemoveConnectionOutcome.Conflict();
+        }
+    }
+
+    private async Task<RemoveConnectionOutcome> RemoveAsync(Guid id, CancellationToken cancellationToken)
     {
         var connection = await _connections.FindAsync(id, cancellationToken);
         if (connection is null)
@@ -50,4 +74,7 @@ internal abstract record RemoveConnectionOutcome
     public sealed record NotFound : RemoveConnectionOutcome;
 
     public sealed record InUse : RemoveConnectionOutcome;
+
+    // Another writer saved the connection twice while it was removed.
+    public sealed record Conflict : RemoveConnectionOutcome;
 }

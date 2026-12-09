@@ -37,6 +37,13 @@ namespace CretFlow.Api.Data.Migrations
                 type: "TEXT",
                 nullable: false,
                 defaultValue: "");
+
+            migrationBuilder.AddColumn<long>(
+                name: "Version",
+                table: "Connections",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: 0L);
         }
 
         /// <inheritdoc />
@@ -57,6 +64,10 @@ namespace CretFlow.Api.Data.Migrations
             migrationBuilder.DropColumn(
                 name: "ProviderErrorCodes",
                 table: "PendingAuthorizations");
+
+            migrationBuilder.DropColumn(
+                name: "Version",
+                table: "Connections");
         }
     }
 }

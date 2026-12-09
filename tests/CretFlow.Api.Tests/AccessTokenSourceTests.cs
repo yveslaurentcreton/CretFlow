@@ -293,5 +293,7 @@ public sealed class AccessTokenSourceTests : IDisposable
 
             return _database.SaveChangesAsync(cancellationToken);
         }
+
+        public void DiscardChanges() => _database.DiscardChanges();
     }
 }

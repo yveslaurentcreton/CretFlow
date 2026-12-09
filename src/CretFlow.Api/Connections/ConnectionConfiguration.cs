@@ -29,6 +29,7 @@ internal sealed class ConnectionConfiguration : IEntityTypeConfiguration<Connect
         builder.Property(connection => connection.ProviderCode).HasMaxLength(ConnectionColumns.ProviderCodeMaximumLength);
         builder.Property(connection => connection.TargetCalendarId).HasMaxLength(ConnectionCalendar.CalendarIdMaximumLength);
         builder.Property(connection => connection.TargetCalendarName).HasMaxLength(ConnectionCalendar.NameMaximumLength);
+        builder.Property(connection => connection.Version).IsConcurrencyToken();
         builder.Ignore(connection => connection.Settings);
 
         // The label is unique ignoring case; one account is connected once per app registration.

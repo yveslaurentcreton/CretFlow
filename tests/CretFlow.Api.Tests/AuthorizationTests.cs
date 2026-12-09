@@ -3,7 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using CretFlow.Api.Connections;
+using CretFlow.Connectors.Authorization;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
@@ -347,6 +349,90 @@ public sealed class AuthorizationTests : IDisposable
     }
 
     [Fact]
+    public async Task Refresh_HeldWhileTheOwnerReauthorizesWithNewAppDetails_LosesItsSaveAndTheNewGrantRefreshesNext()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        (await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId)).Redirect.Dispose();
+        var source = application.Services.GetRequiredService<IAccessTokenSource>();
+        _clock.Advance(TimeSpan.FromHours(1));
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokenEndpoint.Gate = gate;
+        _tokenEndpoint.ExpectSecret("client-2", "synthetic-client-secret-8");
+        var newAppDetails = new
+        {
+            redirectChoice = "public",
+            providerSettings = new { clientId = "client-2", tenantId = "00000000-0000-0000-0000-000000000001", shape = "web", redirectChoice = "public" },
+            secret = "synthetic-client-secret-8",
+            secretExpiresOn = "2028-01-31",
+        };
+
+        // Act
+        var heldRefresh = source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+        await Eventually.WaitUntilAsync("the held refresh at the token endpoint", () => _tokenEndpoint.Requests.Count(request => request.GrantType == "refresh_token") == 1);
+        _tokenEndpoint.Gate = null;
+        var (reauthorization, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId, newAppDetails);
+        redirect.Dispose();
+        var newRefreshToken = ConnectionSeed.Unprotect(application, CredentialKind.RefreshToken, ConnectionSeed.StoredValues(_directory, "Contoso").RefreshToken!);
+        gate.SetResult();
+        var held = await heldRefresh;
+        var storedAfterHeld = ConnectionSeed.Unprotect(application, CredentialKind.RefreshToken, ConnectionSeed.StoredValues(_directory, "Contoso").RefreshToken!);
+        _clock.Advance(TimeSpan.FromHours(1));
+        var next = await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("completed", (await OAuthFlow.OutcomeAsync(browser, connectionId, reauthorization.AuthorizationId)).GetProperty("status").GetString());
+        Assert.IsType<AccessTokenResult.TemporarilyUnavailable>(held);
+        Assert.Equal(newRefreshToken, storedAfterHeld);
+        Assert.IsType<AccessTokenResult.Issued>(next);
+        var lastRefresh = _tokenEndpoint.Requests.Last(request => request.GrantType == "refresh_token");
+        Assert.Equal("client-2", lastRefresh.Form["client_id"]);
+        Assert.Equal(newRefreshToken, lastRefresh.Form["refresh_token"]);
+        Assert.Equal("connected", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Completion_TwoFirstCompletionsFromTwoBrowsers_OneWinsAndTheOtherIsRefusedToTryAgain()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        using var otherBrowser = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await otherBrowser.SignInAsync());
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        var first = await OAuthFlow.StartAsync(browser, connectionId);
+        var second = await OAuthFlow.StartAsync(otherBrowser, connectionId);
+        var firstCode = _tokenEndpoint.SignIn(first.AuthorizationUrl, "synthetic-account-1");
+        var secondCode = _tokenEndpoint.SignIn(second.AuthorizationUrl, "synthetic-account-2");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokenEndpoint.Gate = gate;
+
+        // Act
+        var firstCallback = OAuthFlow.CallbackAsync(browser, OAuthFlow.Query(firstCode, first.State));
+        var secondCallback = OAuthFlow.CallbackAsync(otherBrowser, OAuthFlow.Query(secondCode, second.State));
+        await Eventually.WaitUntilAsync("both redemptions at the token endpoint", () => _tokenEndpoint.RequestCount == 2);
+        gate.SetResult();
+        using var firstRedirect = await firstCallback;
+        using var secondRedirect = await secondCallback;
+
+        // Assert
+        Assert.Equal(OAuthFlow.ConnectionPage(connectionId, first.AuthorizationId), firstRedirect.Headers.Location?.AbsoluteUri);
+        Assert.Equal(OAuthFlow.ConnectionPage(connectionId, second.AuthorizationId), secondRedirect.Headers.Location?.AbsoluteUri);
+        var outcomes = new[]
+        {
+            (Account: "synthetic-account-1", Outcome: await OAuthFlow.OutcomeAsync(browser, connectionId, first.AuthorizationId)),
+            (Account: "synthetic-account-2", Outcome: await OAuthFlow.OutcomeAsync(otherBrowser, connectionId, second.AuthorizationId)),
+        };
+        var winner = Assert.Single(outcomes, outcome => outcome.Outcome.GetProperty("status").GetString() == "completed");
+        var loser = Assert.Single(outcomes, outcome => outcome.Outcome.GetProperty("status").GetString() == "failed");
+        Assert.Equal("connectionChanged", loser.Outcome.GetProperty("reason").GetString());
+        Assert.Equal("Try again.", loser.Outcome.GetProperty("action").GetString());
+        Assert.Equal(winner.Account, StoredAccountKey("Contoso"));
+    }
+
+    [Fact]
     public async Task Start_UnknownConnectionOrNoRedirectChoice_IsRefused()
     {
         // Arrange
@@ -393,6 +479,15 @@ public sealed class AuthorizationTests : IDisposable
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/connections/{connectionId}/authorization", new { redirectChoice = "public" });
         browser.SendsAntiforgeryToken = true;
         return status;
+    }
+
+    private string? StoredAccountKey(string label)
+    {
+        using var connection = SqliteFile.Open(_directory.DatabasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT AccountKey FROM Connections WHERE Label = $label";
+        command.Parameters.AddWithValue("$label", label);
+        return command.ExecuteScalar() as string;
     }
 
     private static string? Unprotected(CretFlowApplication application, string? protectedSecret) =>
