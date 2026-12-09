@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using CretFlow.Api.Connections;
+using CretFlow.Connectors.Google;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using Polly.Retry;
@@ -13,6 +14,7 @@ internal static class ProviderHttpClients
     public const string MicrosoftLoginHost = "login.microsoftonline.com";
     public const string GoogleOAuthHost = "oauth2.googleapis.com";
     public const string GoogleSignInHost = "accounts.google.com";
+    public const string GoogleApiHost = GoogleCalendarApi.Host;
 
     // Set on a request that must be sent once: a code is redeemed once, and the provider refuses a repetition.
     public static readonly HttpRequestOptionsKey<bool> SendOnce = new("CretFlow.SendOnce");
@@ -30,6 +32,11 @@ internal static class ProviderHttpClients
                 .AddStandardResilienceHandler(ConfigureTokenRequests);
         }
 
+        // The Google connector's Calendar API client, under the name the connector gives it.
+        services.AddHttpClient<IGoogleCalendarListClient, GoogleCalendarListClient>(
+                GoogleCalendarApi.HttpClientName,
+                client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
+            .AddStandardResilienceHandler(ConfigureApiRequests);
         return services;
     }
 
@@ -55,6 +62,14 @@ internal static class ProviderHttpClients
     {
         options.Retry.ShouldRetryAfterHeader = true;
         options.Retry.ShouldHandle = ShouldRetryAsync;
+    }
+
+    // A read may be repeated after a transient failure; a POST is sent once, since a repeated calendars.insert would
+    // create a second calendar.
+    private static void ConfigureApiRequests(HttpStandardResilienceOptions options)
+    {
+        options.Retry.ShouldRetryAfterHeader = true;
+        options.Retry.DisableForUnsafeHttpMethods();
     }
 
     private static async ValueTask<bool> ShouldRetryAsync(RetryPredicateArguments<HttpResponseMessage> arguments)

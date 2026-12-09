@@ -3,6 +3,7 @@ using CretFlow.Api.Access;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Settings;
+using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Microsoft365;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -55,6 +56,7 @@ internal static partial class HostSetup
         builder.Services.AddProviderHttpClients();
         builder.Services.AddProviderConnections();
         builder.Services.AddMicrosoft365Connector();
+        builder.Services.AddGoogleConnector();
         builder.Services.AddSettings();
         return builder;
     }
@@ -83,6 +85,7 @@ internal static partial class HostSetup
         app.MapSessionEndpoints();
         app.MapConnectionEndpoints();
         app.MapAuthorizationEndpoints();
+        app.MapConnectionCalendarEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();
         return app;

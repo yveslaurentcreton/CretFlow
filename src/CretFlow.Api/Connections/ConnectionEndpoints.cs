@@ -1,3 +1,4 @@
+using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Microsoft365;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -18,6 +19,7 @@ internal static class ConnectionEndpoints
         connections.MapPut("/{id:guid}/secret", ReplaceSecretAsync);
         connections.MapDelete("/{id:guid}", RemoveAsync);
         connections.MapGet("/setup/microsoft365", GetMicrosoft365Setup);
+        connections.MapGet("/setup/google", GetGoogleSetup);
         return endpoints;
     }
 
@@ -46,6 +48,24 @@ internal static class ConnectionEndpoints
                 shape.Allowed,
                 shape.NotAllowedReason))],
             [.. facts.Permissions.Select(permission => new Microsoft365SetupResponse.Permission(permission.Name, permission.Meaning))]));
+    }
+
+    // The OAuth client to create, the redirect URIs with whether Google accepts them for CretFlow's public URL, and the
+    // scopes of each calendar access, from the profile that builds the requests.
+    private static Ok<GoogleSetupResponse> GetGoogleSetup(GoogleAuthorizationProfile profile, IOptions<CretFlowOptions> options)
+    {
+        var facts = profile.GetSetupFacts(options.Value.PublicUri());
+        return TypedResults.Ok(new GoogleSetupResponse(
+            facts.ClientType,
+            [.. facts.Redirects.Select(redirect => new GoogleSetupResponse.Redirect(
+                ConnectionApiValues.Of(redirect.Choice),
+                redirect.RedirectUri.AbsoluteUri,
+                ConnectionApiValues.Of(redirect.Completion),
+                redirect.Allowed,
+                redirect.NotAllowedReason))],
+            [.. facts.CalendarAccesses.Select(access => new GoogleSetupResponse.CalendarAccess(
+                ConnectionApiValues.Of(access.Access),
+                [.. access.Permissions.Select(permission => new GoogleSetupResponse.Permission(permission.Scope, permission.Name, permission.Meaning))]))]));
     }
 
     private static async Task<Results<Created<CreateConnectionResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(

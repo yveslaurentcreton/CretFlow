@@ -24,6 +24,10 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<GetAuthorization>();
         services.AddScoped<RefreshAccessToken>();
         services.AddScoped<RemoveOldAuthorizations>();
+        services.AddScoped<GoogleCalendarCalls>();
+        services.AddScoped<ListConnectionCalendars>();
+        services.AddScoped<CreateConnectionCalendar>();
+        services.AddScoped<ChooseTargetCalendar>();
         services.AddSingleton<ITokenEndpointClient, TokenEndpointClient>();
         services.AddSingleton<AccessTokenCache>();
         services.AddSingleton<IAccessTokenSource, ConnectionAccessTokenSource>();
@@ -31,6 +35,8 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddSingleton<IValidator<RenameConnectionRequest>, RenameConnectionRequestValidator>();
         services.AddSingleton<IValidator<ReplaceConnectionSecretRequest>, ReplaceConnectionSecretRequestValidator>();
         services.AddSingleton<IValidator<StartAuthorizationRequest>, StartAuthorizationRequestValidator>();
+        services.AddSingleton<IValidator<CreateConnectionCalendarRequest>, CreateConnectionCalendarRequestValidator>();
+        services.AddSingleton<IValidator<ChooseTargetCalendarRequest>, ChooseTargetCalendarRequestValidator>();
 
         // After the database start and the instance lease (AddData), before the application takes requests.
         services.AddHostedService<StoredCredentialsCheck>();

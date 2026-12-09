@@ -130,3 +130,18 @@ internal sealed record Microsoft365SetupResponse(IReadOnlyList<Microsoft365Setup
 
     internal sealed record Permission(string Name, string Meaning);
 }
+
+// The setup facts of a Google OAuth client: the application type to create, per redirect the URI to register, how the
+// sign-in completes and whether Google accepts it with CretFlow's public URL, and per calendar access the scopes to
+// add on the consent screen.
+internal sealed record GoogleSetupResponse(
+    string ClientType,
+    IReadOnlyList<GoogleSetupResponse.Redirect> Redirects,
+    IReadOnlyList<GoogleSetupResponse.CalendarAccess> CalendarAccesses)
+{
+    internal sealed record Redirect(string Name, string RedirectUri, string Completion, bool Allowed, string? NotAllowedReason);
+
+    internal sealed record CalendarAccess(string Name, IReadOnlyList<Permission> Permissions);
+
+    internal sealed record Permission(string Scope, string Name, string Meaning);
+}
