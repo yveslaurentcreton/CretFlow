@@ -24,9 +24,26 @@ a message naming the variable. The development launch profile sets them and
 keeps the database and the key ring in `.data/` at the repository root, which
 Git ignores.
 
-CI runs build and tests on Linux, Windows and macOS, and the formatting check
-on Linux ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same
-before you push.
+The frontend lives in `src/CretFlow.Web` (React, TypeScript, Vite); its
+Node.js version is in `.nvmrc` there. From that directory:
+
+```sh
+npm ci                # install exactly what package-lock.json lists
+npm run lint          # ESLint, including the message catalogue check
+npm run typecheck     # tsc
+npm test              # Vitest
+npm run build         # the production build, into src/CretFlow.Api/wwwroot
+npm run dev           # the development server; /api goes to the API on port 5180
+```
+
+The API serves the production build from its web root, with a fallback to
+`index.html` for every page route; unknown `/api` paths answer 404. Build the
+frontend before `dotnet publish` so the build is part of the published output.
+
+CI runs build and tests on Linux, Windows and macOS, the formatting check on
+Linux, and the frontend checks above on Linux
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same before
+you push.
 
 ## Layout
 
@@ -38,11 +55,34 @@ before you push.
   beyond the .NET base libraries.
 - `src/CretFlow.Connectors.*`: one project per connector (Microsoft 365,
   Google, Demo).
+- `src/CretFlow.Web`: the frontend. `src/app` holds the shell (sidebar, top
+  bar, owner menu, theme, router, session check), `src/screens` the screens,
+  `src/api` one typed wrapper per API resource, `src/styles` the design tokens
+  (`tokens.css`) and the CSS, and `src/messages/en.json` every text a user
+  reads. Tests stand beside the sources (`*.test.ts`, `*.test.tsx`).
 - `src/CretFlow.AppHost`: Aspire, for development only.
 - `tests/`: one test project per tested project; test files end in `Tests.cs`.
 
 Build rules for every project are in `Directory.Build.props`, package versions
 in `Directory.Packages.props`, style rules in `.editorconfig`.
+
+## Frontend
+
+- Every user-visible text comes from `src/messages/en.json` through `t()`.
+  The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
+  written straight into JSX: text between tags and strings in attributes a
+  user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
+- The shell asks `GET /api/session` first. Without a session (401) every
+  page shows the sign-in screen; nothing of the shell renders.
+- The router is a small module over the History API (`src/app/router.ts`);
+  no router package. Links use the `Link` component.
+- Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The
+  theme follows the system until the owner chooses one in the owner menu;
+  the choice is kept in the browser's local storage.
+- Packages are limited to the agreed list: React, React DOM, TypeScript,
+  Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
+  TypeScript and React Hooks rules and `globals`, and the React type
+  definitions. Discuss any other package before adding it.
 
 ## Data
 

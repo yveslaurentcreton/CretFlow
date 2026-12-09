@@ -1,4 +1,5 @@
 using System.Net;
+using CretFlow.Api.Access;
 using CretFlow.Api.Data;
 using CretFlow.Api.Settings;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -55,7 +56,9 @@ internal static partial class HostSetup
             Predicate = check => check.Tags.Contains(DataServiceCollectionExtensions.ReadinessTag),
             ResponseWriter = ReadinessResponse.WriteAsync,
         });
+        app.MapSessionEndpoints();
         app.MapSettingsEndpoints();
+        app.MapWebRoot();
         return app;
     }
 

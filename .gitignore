@@ -40,3 +40,6 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+
+# The frontend build that the API serves
+/src/CretFlow.Api/wwwroot/

@@ -2,6 +2,9 @@
 #
 # - .NET: restore, build and test the solution on Linux, Windows and macOS
 #   with the SDK that global.json pins; check the formatting once, on Linux.
+# - Frontend: install from the lock file, lint (including the message
+#   catalogue check), type check, unit tests and the production build of
+#   src/CretFlow.Web, on Linux with the Node.js version of its .nvmrc.
 #
 # The job holds a read-only token and no secret. Third-party actions are
 # pinned to full commit SHAs.
@@ -49,3 +52,30 @@ jobs:
       - name: Check formatting
         if: runner.os == 'Linux'
         run: dotnet format --no-restore --verify-no-changes
+
+  frontend:
+    name: Frontend lint, type check, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/CretFlow.Web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: src/CretFlow.Web/.nvmrc
+          cache: npm
+          cache-dependency-path: src/CretFlow.Web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build

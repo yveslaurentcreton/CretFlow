@@ -1,0 +1,29 @@
+/* Pages inside the shell and the screens outside it. */
+.page { padding: var(--cf-space-6) var(--cf-space-8) var(--cf-space-8); max-width: 1240px; }
+.page-head { display: flex; align-items: flex-end; gap: var(--cf-space-4); margin-bottom: var(--cf-space-5); }
+.page-head p { margin-top: var(--cf-space-1); max-width: 92ch; }
+.section-head { display: flex; align-items: baseline; gap: var(--cf-space-3); margin: var(--cf-space-6) 0 var(--cf-space-3); }
+.section-head:first-child { margin-top: 0; }
+.section-head .muted { font-size: var(--cf-text-sm); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--cf-space-4); }
+.stat { padding: var(--cf-space-3) var(--cf-space-5); }
+.stat .label { font-size: var(--cf-text-sm); color: var(--cf-text-muted); }
+.stat .value { font-size: var(--cf-text-xl); font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat .value small { font-size: var(--cf-text-sm); font-weight: 500; color: var(--cf-text-muted); letter-spacing: 0; margin-left: 6px; }
+
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--cf-space-2); padding: var(--cf-space-10) var(--cf-space-6); border: 1px dashed var(--cf-line-strong); border-radius: var(--cf-radius-lg); background: var(--cf-surface); }
+.empty p { font-size: var(--cf-text-sm); color: var(--cf-text-muted); max-width: 60ch; }
+.empty-icon { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--cf-surface-sunken); color: var(--cf-text-2); margin-bottom: var(--cf-space-2); }
+.empty-icon .ic { width: 24px; height: 24px; }
+.empty .btn { margin-top: var(--cf-space-2); }
+
+.auth { min-height: 100vh; display: grid; place-items: center; padding: var(--cf-space-8); background:
+  radial-gradient(circle at 1px 1px, var(--cf-canvas-dot) 1px, transparent 0) 0 0 / 22px 22px, var(--cf-bg); }
+.auth-card { width: 420px; max-width: 100%; padding: var(--cf-space-8); }
+.auth-card .brand { padding: 0 0 var(--cf-space-6); }
+.auth-card h1 { font-size: var(--cf-text-xl); }
+.auth-card > p { margin: var(--cf-space-2) 0 var(--cf-space-6); font-size: var(--cf-text-sm); color: var(--cf-text-muted); }
+.auth-foot { margin-top: var(--cf-space-6); padding-top: var(--cf-space-4); border-top: 1px solid var(--cf-line); font-size: var(--cf-text-xs); color: var(--cf-text-muted); display: flex; gap: var(--cf-space-2); }
+.form-error { margin-top: var(--cf-space-4); font-size: var(--cf-text-sm); color: var(--cf-danger); }
+.auth-submit { width: 100%; margin-top: var(--cf-space-6); height: 38px; }

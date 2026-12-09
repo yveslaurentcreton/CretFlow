@@ -16,6 +16,8 @@ internal sealed class TestDirectory : IDisposable
 
     public string KeysDirectory => Path.Combine(Root, "keys");
 
+    public string WebRootDirectory => Path.Combine(Root, "wwwroot");
+
     public string DatabasePath => Path.Combine(DataDirectory, "cretflow.db");
 
     public string BackupsDirectory => Path.Combine(DataDirectory, "backups");

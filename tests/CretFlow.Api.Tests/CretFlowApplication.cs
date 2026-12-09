@@ -58,6 +58,10 @@ internal sealed class CretFlowApplication(TestDirectory directory) : WebApplicat
     {
         builder.UseSetting("CRETFLOW_DATA_DIR", _directory.DataDirectory);
         builder.UseSetting("CRETFLOW_KEYS_DIR", _directory.KeysDirectory);
+        // Tests never depend on whether the frontend was built into the API's own web root:
+        // they serve their own, and skip the development manifest that points at the real one.
+        builder.UseWebRoot(_directory.WebRootDirectory);
+        builder.UseSetting(WebHostDefaults.StaticWebAssetsKey, Path.Combine(_directory.Root, "no-static-web-assets.json"));
         foreach (var (name, value) in _settings)
         {
             builder.UseSetting(name, value);
