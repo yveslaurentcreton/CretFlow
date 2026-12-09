@@ -112,7 +112,7 @@ internal sealed partial class CompleteAuthorization(
         if (answer.Error is { } error)
         {
             var providerError = new ProviderError(error, answer.ErrorDescription, []);
-            FailAtProvider(pending, providerError, profile.ExplainError(providerError).Code);
+            FailAtProvider(pending, providerError, profile.ExplainError(providerError, ProviderErrorStage.Redirect).Code);
             return;
         }
 
@@ -141,7 +141,7 @@ internal sealed partial class CompleteAuthorization(
                 await AcceptAsync(pending, connection, profile, settings, requestedScopes, issued.Response, cancellationToken);
                 break;
             case TokenEndpointAnswer.Refused refused:
-                FailAtProvider(pending, refused.Error, profile.ExplainError(refused.Error).Code);
+                FailAtProvider(pending, refused.Error, profile.ExplainError(refused.Error, ProviderErrorStage.Redemption).Code);
                 break;
             case TokenEndpointAnswer.Unavailable unavailable:
                 Refuse(pending, AuthorizationFailureReason.ProviderUnavailable, unavailable.Cause);

@@ -30,8 +30,14 @@
   <data name="ClientRejected.Action" xml:space="preserve">
     <value>Check the client id and the client secret on the client's page in the Google Cloud console, and enter them again.</value>
   </data>
+  <data name="CodeExpiredOrUsed.Explanation" xml:space="preserve">
+    <value>Google refused the sign-in code: it expired or was already used.</value>
+  </data>
+  <data name="CodeExpiredOrUsed.Action" xml:space="preserve">
+    <value>Sign in again.</value>
+  </data>
   <data name="GrantExpiredOrRevoked.Explanation" xml:space="preserve">
-    <value>Google refused the authorization: the sign-in code expired or was used, or the authorization expired or was revoked. When this happens about seven days after signing in, the Google project is probably in Testing, whose authorizations end after seven days.</value>
+    <value>Google refused the authorization: it expired or was revoked. When this happens about seven days after signing in, the Google project is probably in Testing, whose authorizations end after seven days.</value>
   </data>
   <data name="GrantExpiredOrRevoked.Action" xml:space="preserve">
     <value>Sign in again. Give the project the user type Personal, or External with the publishing status In production, so the authorization lasts.</value>

@@ -64,7 +64,7 @@ internal sealed partial class RefreshAccessToken(
         return answer switch
         {
             TokenEndpointAnswer.Issued issued => await AcceptAsync(connection, profile, requestedScopes, issued.Response, cancellationToken),
-            TokenEndpointAnswer.Refused refused => Permanent(connection, RefreshFailures.ReasonFor(refused.Error.Error), profile.ExplainError(refused.Error).Code, detail: null),
+            TokenEndpointAnswer.Refused refused => Permanent(connection, RefreshFailures.ReasonFor(refused.Error.Error), profile.ExplainError(refused.Error, ProviderErrorStage.Refresh).Code, detail: null),
             TokenEndpointAnswer.Unavailable unavailable => new TokenRefreshOutcome.TemporarilyUnavailable(unavailable.Cause),
             TokenEndpointAnswer.EndpointNotAllowed => new TokenRefreshOutcome.TemporarilyUnavailable("the token endpoint is not one of CretFlow's provider hosts"),
             _ => throw new System.Diagnostics.UnreachableException(),

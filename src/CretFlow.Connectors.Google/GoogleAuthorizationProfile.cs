@@ -96,7 +96,7 @@ public sealed class GoogleAuthorizationProfile : IAuthorizationProfile
 
     public TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context) => GoogleTokenResponse.Read(settings, context);
 
-    public ProviderErrorExplanation ExplainError(ProviderError providerError) => GoogleErrorCatalogue.Explain(providerError);
+    public ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage) => GoogleErrorCatalogue.Explain(providerError, stage);
 
     // What the owner needs to set up the OAuth client, from the same rules as the requests, so the two cannot disagree.
     public GoogleSetupFacts GetSetupFacts(Uri publicUrl)

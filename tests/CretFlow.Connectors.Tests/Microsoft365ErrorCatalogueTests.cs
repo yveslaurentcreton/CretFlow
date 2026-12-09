@@ -29,7 +29,6 @@ public sealed class Microsoft365ErrorCatalogueTests
         { "AADSTS50020", Microsoft365GuideSections.Registration },
         { "AADSTS50105", Microsoft365GuideSections.WhatToAskTheClientsIt },
         { "AADSTS54005", null },
-        { "invalid_grant", null },
         { "AADSTS700082", Microsoft365GuideSections.Reauthorization },
         { "AADSTS50173", Microsoft365GuideSections.Reauthorization },
         { "AADSTS70043", Microsoft365GuideSections.Reauthorization },
@@ -37,9 +36,16 @@ public sealed class Microsoft365ErrorCatalogueTests
         { "AADSTS50079", Microsoft365GuideSections.Reauthorization },
     };
 
+    // The codes the catalogue explains at one stage only (S-015): invalid_grant without an AADSTS number.
+    public static TheoryData<ProviderErrorStage, string, string, string?> StageErrors() => new()
+    {
+        { ProviderErrorStage.Redemption, "invalid_grant", "CodeExpiredOrUsed", null },
+        { ProviderErrorStage.Refresh, "invalid_grant", "GrantExpired", Microsoft365GuideSections.Reauthorization },
+    };
+
     [Theory]
     [MemberData(nameof(CataloguedCodes))]
-    public void Explain_CodeOfTheTable_HasAnExplanationAnActionAndItsGuideSection(string code, string? guideSection)
+    public void Explain_CodeOfTheTable_HasAnExplanationAnActionAndItsGuideSectionAtEveryStage(string code, string? guideSection)
     {
         // Arrange
         var providerError = code.StartsWith("AADSTS", StringComparison.Ordinal)
@@ -47,13 +53,69 @@ public sealed class Microsoft365ErrorCatalogueTests
             : new ProviderError(code, "synthetic description.", []);
 
         // Act
-        var explanation = Microsoft365ErrorCatalogue.Explain(providerError);
+        var explanations = Enum.GetValues<ProviderErrorStage>().Select(stage => Microsoft365ErrorCatalogue.Explain(providerError, stage)).ToList();
 
         // Assert
-        Assert.Equal(code, explanation.Code);
-        Assert.False(string.IsNullOrWhiteSpace(explanation.Explanation));
-        Assert.False(string.IsNullOrWhiteSpace(explanation.Action));
+        Assert.All(explanations, explanation =>
+        {
+            Assert.Equal(code, explanation.Code);
+            Assert.False(string.IsNullOrWhiteSpace(explanation.Explanation));
+            Assert.False(string.IsNullOrWhiteSpace(explanation.Action));
+            Assert.Equal(guideSection, explanation.GuideSection);
+        });
+        Assert.Single(explanations.Distinct());
+    }
+
+    [Theory]
+    [MemberData(nameof(StageErrors))]
+    public void Explain_InvalidGrantWithoutANumber_IsExplainedByTheEntryOfItsStage(ProviderErrorStage stage, string error, string entryName, string? guideSection)
+    {
+        // Arrange
+        var entry = Microsoft365ErrorCatalogue.Entries.Single(candidate => candidate.Name == entryName);
+
+        // Act
+        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError(error, "synthetic description without a code.", []), stage);
+
+        // Assert
+        Assert.Equal(error, explanation.Code);
+        Assert.Equal(entry.Explanation, explanation.Explanation);
+        Assert.Equal(entry.Action, explanation.Action);
         Assert.Equal(guideSection, explanation.GuideSection);
+    }
+
+    [Fact]
+    public void Explain_InvalidGrantWithoutANumber_ReadsAsAnExpiredCodeOnlyAtARedemptionAndAsAnExpiredGrantOnlyAtARefresh()
+    {
+        // Arrange
+        var providerError = new ProviderError("invalid_grant", Description: null, []);
+
+        // Act
+        var redemption = Microsoft365ErrorCatalogue.Explain(providerError, ProviderErrorStage.Redemption);
+        var refresh = Microsoft365ErrorCatalogue.Explain(providerError, ProviderErrorStage.Refresh);
+        var redirect = Microsoft365ErrorCatalogue.Explain(providerError, ProviderErrorStage.Redirect);
+
+        // Assert
+        Assert.Contains("sign-in code expired", redemption.Explanation, StringComparison.Ordinal);
+        Assert.Contains("authorization expired or was revoked", refresh.Explanation, StringComparison.Ordinal);
+        Assert.Equal(Microsoft365GuideSections.Reauthorization, refresh.GuideSection);
+        Assert.Null(redirect.Explanation);
+        Assert.Null(redirect.Action);
+        Assert.Equal(Microsoft365GuideSections.Troubleshooting, redirect.GuideSection);
+    }
+
+    [Fact]
+    public void Explain_InvalidGrantWithAnAadstsNumber_IsExplainedByTheNumberAtEveryStage()
+    {
+        // Act
+        var explanations = Enum.GetValues<ProviderErrorStage>()
+            .Select(stage => Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_grant", null, [54005]), stage))
+            .Distinct()
+            .ToList();
+
+        // Assert
+        var explanation = Assert.Single(explanations);
+        Assert.Equal("AADSTS54005", explanation.Code);
+        Assert.Contains("sign-in code expired", explanation.Explanation, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -78,10 +140,12 @@ public sealed class Microsoft365ErrorCatalogueTests
 
         // Act
         var catalogueCodes = Microsoft365ErrorCatalogue.Entries.SelectMany(entry => entry.Codes).Order(StringComparer.Ordinal).ToList();
+        var catalogueStageErrors = Microsoft365ErrorCatalogue.Entries.SelectMany(entry => entry.StageErrors.Select(code => (code.Stage, code.Error, entry.Name))).Order().ToList();
         var resourceKeys = resources.Cast<System.Collections.DictionaryEntry>().Select(entry => (string)entry.Key);
 
         // Assert
         Assert.Equal(tableCodes, catalogueCodes);
+        Assert.Equal(StageErrors().Select(row => (row.Data.Item1, row.Data.Item2, row.Data.Item3)).Order(), catalogueStageErrors);
         Assert.Equal(expectedKeys.Order(StringComparer.Ordinal), resourceKeys.Order(StringComparer.Ordinal));
     }
 
@@ -89,7 +153,7 @@ public sealed class Microsoft365ErrorCatalogueTests
     public void Explain_TokenEndpointErrorWithErrorCodes_ShowsTheAadstsCodeBesideTheOAuthError()
     {
         // Act
-        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_client", "synthetic description without a code.", [7000215]));
+        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_client", "synthetic description without a code.", [7000215]), ProviderErrorStage.Refresh);
 
         // Assert
         Assert.Equal("AADSTS7000215", explanation.Code);
@@ -101,7 +165,7 @@ public sealed class Microsoft365ErrorCatalogueTests
     public void Explain_RedirectWithAdminConsentRequired_ExplainsThatAnAdministratorMustApprove()
     {
         // Act
-        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_request", "AADSTS90094: The grant requires admin permission.", []));
+        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_request", "AADSTS90094: The grant requires admin permission.", []), ProviderErrorStage.Redirect);
 
         // Assert
         Assert.Equal("AADSTS90094", explanation.Code);
@@ -117,7 +181,7 @@ public sealed class Microsoft365ErrorCatalogueTests
     public void Explain_UnknownCode_IsShownVerbatimWithTheTroubleshootingSectionAndNoExplanation(string error, string? description)
     {
         // Act
-        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError(error, description, []));
+        var explanation = Microsoft365ErrorCatalogue.Explain(new ProviderError(error, description, []), ProviderErrorStage.Redirect);
 
         // Assert
         Assert.Equal(description is null ? error : "AADSTS99999", explanation.Code);
@@ -143,7 +207,7 @@ public sealed class Microsoft365ErrorCatalogueTests
     public void Explain_UnexpectedErrorBody_ExplainsWithoutThrowing(ProviderError providerError)
     {
         // Act
-        var exception = Record.Exception(() => Microsoft365ErrorCatalogue.Explain(providerError));
+        var exception = Record.Exception(() => Enum.GetValues<ProviderErrorStage>().Select(stage => Microsoft365ErrorCatalogue.Explain(providerError, stage)).ToList());
 
         // Assert
         Assert.Null(exception);
@@ -153,8 +217,8 @@ public sealed class Microsoft365ErrorCatalogueTests
     public void Explain_SameAadstsNumberWithAnotherOAuthError_GivesTheSameExplanationAndNoClassification()
     {
         // Act
-        var transient = Microsoft365ErrorCatalogue.Explain(new ProviderError("temporarily_unavailable", null, [700082]));
-        var permanent = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_grant", null, [700082]));
+        var transient = Microsoft365ErrorCatalogue.Explain(new ProviderError("temporarily_unavailable", null, [700082]), ProviderErrorStage.Refresh);
+        var permanent = Microsoft365ErrorCatalogue.Explain(new ProviderError("invalid_grant", null, [700082]), ProviderErrorStage.Refresh);
 
         // Assert
         Assert.Equal(transient with { Error = permanent.Error }, permanent);
