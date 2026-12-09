@@ -35,7 +35,7 @@
 .reqs li.ok { color: var(--cf-ok); }
 .form-done { margin-top: var(--cf-space-4); display: flex; gap: var(--cf-space-2); align-items: center; font-size: var(--cf-text-sm); color: var(--cf-ok); }
 
-.account { max-width: 760px; }
+.account, .settings { max-width: 760px; }
 .set-section { padding: var(--cf-space-6); }
 .set-section + .set-section { margin-top: var(--cf-space-4); }
 .set-section > header { margin-bottom: var(--cf-space-5); }

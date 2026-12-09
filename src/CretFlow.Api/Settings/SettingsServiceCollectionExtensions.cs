@@ -6,6 +6,7 @@ internal static class SettingsServiceCollectionExtensions
     {
         services.AddScoped<BackUpNow>();
         services.AddScoped<GetPublicUrl>();
+        services.AddSingleton<GetVersion>();
         return services;
     }
 }

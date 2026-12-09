@@ -2,6 +2,11 @@ using CretFlow.Api;
 using CretFlow.Api.Access;
 using CretFlow.Api.Data;
 
+if (args is [HealthCheckCommand.Name])
+{
+    return await HealthCheckCommand.RunAsync(Environment.GetEnvironmentVariable(HealthCheckCommand.PortsVariable), CancellationToken.None);
+}
+
 var command = args is [MigrateCommand.Name or ResetPasswordCommand.Name, ..] ? args[0] : null;
 var builder = WebApplication.CreateBuilder(command is null ? args : []);
 builder.AddCretFlow();
