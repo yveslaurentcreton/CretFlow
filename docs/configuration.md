@@ -14,7 +14,7 @@ followed by the name of the variable and the form it expects.
 | --- | --- | --- | --- |
 | `CRETFLOW_PUBLIC_URL` | yes | none | The absolute `http` or `https` URL at which your browser reaches CretFlow, without query or fragment, for example `https://cretflow.example.com`. See [Choosing the public URL](public-url.md). |
 | `CRETFLOW_DATA_DIR` | no | `/data` | The directory of the database and its backups. |
-| `CRETFLOW_KEYS_DIR` | no | `/keys` | The directory of the key ring that protects the sign-in cookies and, later, the stored credentials. |
+| `CRETFLOW_KEYS_DIR` | no | `/keys` | The directory of the key ring that protects the sign-in cookies and the stored credentials of connections. |
 | `CRETFLOW_MIGRATE_ON_START` | no | `true` | `true` upgrades the database schema at start, after a backup. `false` refuses to start while the schema is out of date; run `migrate` instead. See [Upgrade](upgrade.md). |
 | `CRETFLOW_TRUSTED_PROXIES` | behind a reverse proxy or a tunnel | none | The IP addresses or networks of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers CretFlow trusts, separated by commas, for example `192.0.2.1`; a network is written with its prefix length, such as `/24`. Without it, CretFlow trusts no forwarded headers: behind a proxy every client then has the proxy's address, and the sign-in limits count them all together, so one client can keep the owner from signing in. **Required** when a reverse proxy or a tunnel forwards the requests. CretFlow logs a warning once per start when forwarded headers arrive from an address that is not listed. |
 | `CRETFLOW_DEMO` | no | `false` | Reserved for the demo connector, which is not available yet. Accepts `true` or `false`. |

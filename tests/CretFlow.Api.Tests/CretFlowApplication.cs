@@ -34,6 +34,9 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
         return this;
     }
 
+    // The test profile in place of every connector's own, so no test depends on a real provider.
+    public CretFlowApplication WithSyntheticProfiles() => WithServices(SyntheticAuthorizationProfile.ReplaceProfiles);
+
     public CretFlowApplication WithTimeProvider(TimeProvider timeProvider)
     {
         _serviceChanges.Add(services => services.AddSingleton(timeProvider));

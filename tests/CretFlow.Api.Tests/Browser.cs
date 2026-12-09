@@ -15,11 +15,15 @@ internal sealed class Browser : IDisposable
     private readonly CretFlowApplication _application;
     private readonly Uri _baseAddress;
 
-    public Browser(CretFlowApplication application, Uri? baseAddress = null)
+    // An observer, such as a ResponseCapture, sees every request and response of this browser.
+    public Browser(CretFlowApplication application, Uri? baseAddress = null, DelegatingHandler? observer = null)
     {
         _application = application;
         _baseAddress = baseAddress ?? new Uri("https://localhost/");
-        Client = application.CreateDefaultClient(_baseAddress, new AntiforgeryHeader(this), new CookieContainerHandler(Cookies));
+        DelegatingHandler[] handlers = observer is null
+            ? [new AntiforgeryHeader(this), new CookieContainerHandler(Cookies)]
+            : [observer, new AntiforgeryHeader(this), new CookieContainerHandler(Cookies)];
+        Client = application.CreateDefaultClient(_baseAddress, handlers);
     }
 
     public CookieContainer Cookies { get; } = new();
@@ -28,9 +32,9 @@ internal sealed class Browser : IDisposable
 
     public bool SendsAntiforgeryToken { get; set; } = true;
 
-    public static async Task<Browser> WithOwnerAsync(CretFlowApplication application)
+    public static async Task<Browser> WithOwnerAsync(CretFlowApplication application, DelegatingHandler? observer = null)
     {
-        var browser = new Browser(application);
+        var browser = new Browser(application, observer: observer);
         var status = await browser.SetUpOwnerAsync();
         Assert.Equal(HttpStatusCode.NoContent, status);
         return browser;

@@ -1,0 +1,43 @@
+using CretFlow.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace CretFlow.Api.Connections;
+
+internal sealed class ConnectionRepository(CretFlowDbContext database) : IConnectionRepository
+{
+    private readonly CretFlowDbContext _database = database;
+
+    public async Task<IReadOnlyList<Connection>> ListAsync(CancellationToken cancellationToken) =>
+        await _database.Connections.OrderBy(connection => connection.NormalizedLabel).ToListAsync(cancellationToken);
+
+    public Task<Connection?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        _database.Connections.FirstOrDefaultAsync(connection => connection.Id == id, cancellationToken);
+
+    public Task<Connection?> FindByLabelAsync(string label, CancellationToken cancellationToken)
+    {
+        var normalizedLabel = Connection.NormalizeLabel(label);
+        return _database.Connections.FirstOrDefaultAsync(connection => connection.NormalizedLabel == normalizedLabel, cancellationToken);
+    }
+
+    public Task<Connection?> FindByAccountAsync(string provider, string clientId, string accountKey, CancellationToken cancellationToken) =>
+        _database.Connections.FirstOrDefaultAsync(
+            connection => connection.Provider == provider && connection.ClientId == clientId && connection.AccountKey == accountKey,
+            cancellationToken);
+
+    public void Add(Connection connection) => _database.Connections.Add(connection);
+
+    public void Remove(Connection connection) => _database.Connections.Remove(connection);
+}
+
+internal sealed class PendingAuthorizationRepository(CretFlowDbContext database) : IPendingAuthorizationRepository
+{
+    private readonly CretFlowDbContext _database = database;
+
+    public Task<PendingAuthorization?> FindByStateAsync(string state, CancellationToken cancellationToken)
+    {
+        var stateHash = PendingAuthorization.Hash(state);
+        return _database.PendingAuthorizations.FirstOrDefaultAsync(pending => pending.StateHash == stateHash, cancellationToken);
+    }
+
+    public void Add(PendingAuthorization pendingAuthorization) => _database.PendingAuthorizations.Add(pendingAuthorization);
+}

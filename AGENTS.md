@@ -231,6 +231,37 @@ cookie session, anti-forgery, the sign-in rate limit and the lockout.
   without echo, replaces it and ends every session. It is the recovery for a
   forgotten password, because CretFlow sends no mail.
 
+## Connections
+
+`src/CretFlow.Api/Connections` holds the connection aggregate (`Connection`
+with its `ConnectionCalendar`s), the `PendingAuthorization` aggregate of the
+OAuth client, their repositories and mappings, the token vault and the
+endpoints under `/api/connections`.
+
+- The token vault is `ICredentialProtector`: refresh tokens, client secrets
+  and PKCE verifiers are stored only as `ProtectedCredential`, encrypted with
+  ASP.NET Core Data Protection under one purpose per kind
+  (`CretFlow.Connections.RefreshToken`, `.ClientSecret`, `.PkceVerifier`).
+  A value that does not decrypt is a `CredentialUnprotection.Undecryptable`
+  result, never an exception.
+- The connection's rules are methods on the entity: state transitions,
+  same-account re-authorization, scope sufficiency, the secret rules per
+  provider and shape. A refused change returns an outcome and changes nothing.
+- At every start, before the application takes requests,
+  `CheckStoredCredentials` sets a connected connection whose values do not
+  decrypt to `ReauthorizationRequired` with reason `keysMissing`, and connects
+  one set aside for that reason again once they decrypt. It never deletes or
+  overwrites a stored value.
+- Responses carry `secretSet` and the expiry date, never a secret, a token or
+  a protected value; `ConnectionSecretsTests` searches every response and log
+  entry for them.
+- Providers plug in through `IAuthorizationProfile` in `CretFlow.Connectors`
+  (pure logic, one per provider key); without a profile for a provider,
+  creating a connection for it is refused. Tests register
+  `SyntheticAuthorizationProfile` with `WithSyntheticProfiles()` in place of
+  the connectors' own, and seed authorized connections with `ConnectionSeed`.
+  No test calls a real provider.
+
 ## Logs and telemetry
 
 Logs are JSON on standard output, written through `[LoggerMessage]` methods.

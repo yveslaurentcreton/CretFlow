@@ -1,0 +1,27 @@
+namespace CretFlow.Api.Connections;
+
+internal interface IConnectionRepository
+{
+    Task<IReadOnlyList<Connection>> ListAsync(CancellationToken cancellationToken);
+
+    Task<Connection?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    // Ignoring case, as the label rule does.
+    Task<Connection?> FindByLabelAsync(string label, CancellationToken cancellationToken);
+
+    // Backs the rule that one account cannot be added twice through the same app registration.
+    Task<Connection?> FindByAccountAsync(string provider, string clientId, string accountKey, CancellationToken cancellationToken);
+
+    void Add(Connection connection);
+
+    // Removes the connection with its calendars and pending authorizations.
+    void Remove(Connection connection);
+}
+
+internal interface IPendingAuthorizationRepository
+{
+    // By the plain state value of the redirect; only its hash is stored.
+    Task<PendingAuthorization?> FindByStateAsync(string state, CancellationToken cancellationToken);
+
+    void Add(PendingAuthorization pendingAuthorization);
+}
