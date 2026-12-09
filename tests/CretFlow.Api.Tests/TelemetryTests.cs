@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -33,6 +35,22 @@ public sealed class TelemetryTests : IDisposable
         // Assert
         Assert.Null(tracing);
         Assert.Null(metrics);
+    }
+
+    [Fact]
+    public void Services_NoOtlpEndpoint_LogOnlyToTheConsole()
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+
+        // Act
+        var builtIn = application.Services.GetServices<ILoggerProvider>()
+            .Where(provider => provider.GetType().Namespace?.StartsWith("Microsoft.Extensions.Logging", StringComparison.Ordinal) == true)
+            .ToList();
+
+        // Assert
+        var console = Assert.Single(builtIn);
+        Assert.IsType<ConsoleLoggerProvider>(console);
     }
 
     [Fact]

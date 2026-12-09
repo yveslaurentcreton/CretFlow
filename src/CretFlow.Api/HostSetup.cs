@@ -28,6 +28,9 @@ internal static partial class HostSetup
             .ValidateOnStart();
         builder.Services.TryAddSingleton(TimeProvider.System);
 
+        // Logs go to standard output only. The host's defaults also write to the debugger and, on Windows, to the
+        // event log, which throws when a stop logs after its disposal.
+        builder.Logging.ClearProviders();
         builder.Logging.AddJsonConsole(console =>
         {
             console.UseUtcTimestamp = true;
