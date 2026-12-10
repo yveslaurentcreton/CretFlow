@@ -3,6 +3,7 @@ using CretFlow.Api.Access;
 using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
+using CretFlow.Api.Flows;
 using CretFlow.Api.Settings;
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Microsoft365;
@@ -59,6 +60,7 @@ internal static partial class HostSetup
         builder.Services.AddAttention();
         builder.Services.AddMicrosoft365Connector();
         builder.Services.AddGoogleConnector();
+        builder.Services.AddFlows();
         builder.Services.AddSettings();
         return builder;
     }
@@ -77,6 +79,7 @@ internal static partial class HostSetup
         app.UseAuthorization();
         app.UseRateLimiter();
         app.UseAntiforgeryValidation();
+        app.UseRequestBodyLimit();
         app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/readyz", new HealthCheckOptions
         {
@@ -89,6 +92,7 @@ internal static partial class HostSetup
         app.MapAuthorizationEndpoints();
         app.MapConnectionCalendarEndpoints();
         app.MapAttentionEndpoints();
+        app.MapFlowEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();
         return app;

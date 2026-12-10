@@ -243,7 +243,7 @@ public sealed class InstanceNotActiveTests : IDisposable
             endpoint.Metadata.GetMetadata<RequiresInstanceLease>() is { CheckedByHandler: true },
             $"{endpoint.RoutePattern.RawText} does not check the instance lease."));
         Assert.All(
-            endpoints.Except(connectionEndpoints).Except(redirects),
+            endpoints.Except(connectionEndpoints).Except(redirects).Where(endpoint => !Flows.FlowsInstanceNotActiveTests.IsUnderFlows(endpoint)),
             endpoint => Assert.Null(endpoint.Metadata.GetMetadata<RequiresInstanceLease>()));
     }
 
