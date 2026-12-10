@@ -3,8 +3,10 @@ using CretFlow.Connectors.Flows;
 
 namespace CretFlow.Api.Flows;
 
-// The settings a new flow starts from (REQ-015), one row. Changing them changes no existing flow. The ranges are the
-// node types' own; runs are kept for a fixed 180 days, and titles in run items for TitleRetentionDays (REQ-059).
+// The settings a new flow starts from (REQ-015), one row. Changing those changes no existing flow: each flow keeps
+// its own in its definition. TitleRetentionDays is the exception: it is global, not copied into a flow, and applies to
+// the run items of every flow at once (REQ-059, S-028). The ranges are the node types' own; runs are kept for a fixed
+// 180 days.
 internal sealed class FlowDefaults
 {
     public const int SingletonId = 1;
