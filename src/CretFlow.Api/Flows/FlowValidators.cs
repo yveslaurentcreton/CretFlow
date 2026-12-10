@@ -2,7 +2,8 @@ using FluentValidation;
 
 namespace CretFlow.Api.Flows;
 
-// The shape of the request. Whether the definition makes a valid flow is FlowDefinitionValidator's check.
+// The shape of the request. Whether the definition makes a valid flow is FlowDefinitionValidator's check. A null node
+// or edge is refused by the list's rule: a child validator is not run for a null element.
 internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<SaveFlowDefinitionRequest>
 {
     public const int MaximumNodes = 50;
@@ -19,6 +20,7 @@ internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<Sav
             .Must(nodes => nodes!.Count <= MaximumNodes).WithMessage($"A flow has at most {MaximumNodes} nodes.")
             .When(request => request.Definition is not null);
         RuleForEach(request => request.Definition!.Nodes)
+            .NotNull()
             .SetValidator(new NodeValidator())
             .When(request => request.Definition?.Nodes is not null);
         RuleFor(request => request.Definition!.Edges)
@@ -26,6 +28,7 @@ internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<Sav
             .Must(edges => edges!.Count <= MaximumEdges).WithMessage($"A flow has at most {MaximumEdges} edges.")
             .When(request => request.Definition is not null);
         RuleForEach(request => request.Definition!.Edges)
+            .NotNull()
             .SetValidator(new EdgeValidator())
             .When(request => request.Definition?.Edges is not null);
     }
@@ -34,7 +37,6 @@ internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<Sav
     {
         public NodeValidator()
         {
-            RuleFor(node => node).NotNull();
             RuleFor(node => node.Id).NotEmpty().MaximumLength(NodeIdMaximumLength);
             RuleFor(node => node.Type).NotEmpty().MaximumLength(NodeTypeMaximumLength);
             RuleFor(node => node.Position).NotNull();
@@ -47,7 +49,6 @@ internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<Sav
     {
         public EdgeValidator()
         {
-            RuleFor(edge => edge).NotNull();
             RuleFor(edge => edge.From).NotEmpty().MaximumLength(NodeIdMaximumLength);
             RuleFor(edge => edge.To).NotEmpty().MaximumLength(NodeIdMaximumLength);
         }

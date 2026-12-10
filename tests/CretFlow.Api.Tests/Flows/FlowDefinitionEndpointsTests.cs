@@ -392,6 +392,26 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
         Assert.True(errors.TryGetProperty("expectedVersion", out _));
     }
 
+    // The request's shape is refused before the definition is built from it, also for an empty node or edge.
+    [Theory]
+    [InlineData("nodes")]
+    [InlineData("edges")]
+    public async Task SaveDefinition_NullNodeOrEdge_AnswersBadRequestAndKeepsTheVersion(string list)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        definition[list]!.AsArray().Add(null);
+
+        // Act
+        using var response = await SaveAsync(browser, flowId, definition, expectedVersion: 1);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await AssertUnchangedAsync(browser, flowId);
+    }
+
     [Fact]
     public async Task Versions_UnknownFlow_AnswersNotFound()
     {
