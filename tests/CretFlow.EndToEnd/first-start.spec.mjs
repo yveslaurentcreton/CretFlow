@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { imageVersion, setupCode } from './compose.mjs';
+import { imageVersion, port, setupCode } from './compose.mjs';
 
 // The tests share one fresh instance and run in order: the first creates the owner.
 test.describe.configure({ mode: 'serial' });
@@ -53,4 +53,39 @@ test('the version in Settings is the image version', async ({ page }) => {
 
   await page.goto('/settings');
   await expect(page.getByRole('definition')).toHaveText(imageVersion());
+});
+
+test('the connections screen adds a connection up to the sign-in', async ({ page }) => {
+  await page.goto('/connections');
+  await page.getByLabel('User name').fill(owner.userName);
+  await page.getByLabel('Password').fill(owner.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No connections yet' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  const wizard = page.getByRole('dialog', { name: 'Add connection' });
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+
+  // The redirect URI comes from the server, built from the public URL of this instance.
+  await expect(wizard.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
+  await expect(wizard.locator('.perms code')).toHaveText(['offline_access', 'openid', 'profile', 'Calendars.ReadBasic']);
+
+  await wizard.getByLabel('Connection name').fill('Contoso');
+  await wizard.getByLabel('Directory (tenant) ID').fill('00000000-0000-0000-0000-0000000000a1');
+  await wizard.getByLabel('Application (client) ID').fill('00000000-0000-0000-0000-0000000000b1');
+  await wizard.getByRole('textbox', { name: 'Client secret' }).fill('synthetic-secret-1');
+  await wizard.getByRole('button', { name: 'Continue' }).click();
+
+  // The sign-in itself needs a real tenant; the test stops at its link.
+  await expect(wizard.getByRole('heading', { name: 'Sign in to Microsoft 365' })).toBeVisible();
+  const signIn = wizard.getByRole('link', { name: 'Sign in with Microsoft' });
+  await expect(signIn).toHaveAttribute('target', '_blank');
+  await expect(signIn).toHaveAttribute('rel', /noopener/);
+  await expect(signIn).toHaveAttribute('href', /^https:\/\/login\.microsoftonline\.com\//);
+
+  await page.keyboard.press('Escape');
+  await expect(wizard).toBeHidden();
+  await expect(page.getByRole('row', { name: /Contoso/ })).toContainText('Pending');
 });

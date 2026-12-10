@@ -47,6 +47,16 @@ export function navigate(path: string): void {
   notify();
 }
 
+// Replaces the current address without a history entry, for example to take out a query once it was read.
+export function replace(path: string): void {
+  if (path === `${window.location.pathname}${window.location.search}`) {
+    return;
+  }
+
+  window.history.replaceState(null, '', path);
+  notify();
+}
+
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {

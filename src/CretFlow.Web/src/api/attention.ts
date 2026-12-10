@@ -27,3 +27,10 @@ export async function getOpenAttentionItems(): Promise<AttentionItem[]> {
 
   return ((await response.json()) as { items: AttentionItem[] }).items;
 }
+
+// The attention count in the sidebar reads the open items again when a change may have raised or resolved one.
+export const attentionChangedEvent = 'cretflow:attention-changed';
+
+export function announceAttentionChanged(): void {
+  window.dispatchEvent(new Event(attentionChangedEvent));
+}
