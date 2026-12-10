@@ -70,7 +70,7 @@ test('the connections screen adds a connection up to the sign-in', async ({ page
 
   // The redirect URI comes from the server, built from the public URL of this instance.
   await expect(wizard.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
-  await expect(wizard.locator('.perms code')).toHaveText(['offline_access', 'openid', 'profile', 'Calendars.ReadBasic']);
+  await expect(wizard.locator('.perms code')).toHaveText(['Calendars.ReadBasic', 'offline_access', 'openid', 'profile']);
 
   await wizard.getByLabel('Connection name').fill('Contoso');
   await wizard.getByLabel('Directory (tenant) ID').fill('00000000-0000-0000-0000-0000000000a1');

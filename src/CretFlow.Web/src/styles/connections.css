@@ -49,13 +49,16 @@
 .shape-note { margin-top: var(--cf-space-4); }
 .register { background: var(--cf-surface-2); border: 1px solid var(--cf-line); border-radius: var(--cf-radius-lg); padding: var(--cf-space-4); }
 .register h3 { display: flex; align-items: center; gap: var(--cf-space-2); margin-bottom: var(--cf-space-1); }
-.register .where { font-size: var(--cf-text-xs); color: var(--cf-text-muted); margin-bottom: var(--cf-space-4); }
+.register .where { font-size: var(--cf-text-xs); color: var(--cf-text-muted); margin-bottom: var(--cf-space-3); }
+/* The panel is spaced a little tighter than a form, so the whole step fits at 1440 x 900. */
+.register .field + .field { margin-top: var(--cf-space-3); }
+.register .guide-line { margin-top: var(--cf-space-2); }
 .register .banner { margin: 0; }
 .copy-field { display: flex; align-items: center; gap: var(--cf-space-2); padding: 4px 4px 4px 10px; border: 1px solid var(--cf-line-strong); border-radius: var(--cf-radius-md); background: var(--cf-surface); }
 .copy-field code { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; line-height: 1.45; color: var(--cf-text); }
 .copy-failed { display: block; }
 .perms { list-style: none; margin: 0; padding: 0; border: 1px solid var(--cf-line); border-radius: var(--cf-radius-md); background: var(--cf-surface); }
-.perms li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--cf-space-3); padding: 7px 10px; font-size: var(--cf-text-xs); color: var(--cf-text-muted); }
+.perms li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--cf-space-3); padding: 5px 10px; font-size: var(--cf-text-xs); color: var(--cf-text-muted); }
 .perms li + li { border-top: 1px solid var(--cf-line); }
 .perms code { font-size: 12px; color: var(--cf-text); font-weight: 600; overflow-wrap: anywhere; }
 .perms .badge { grid-row: span 2; align-self: center; }
@@ -103,4 +106,4 @@ details.more[open] summary { margin-bottom: var(--cf-space-2); }
   .wiz-cols { grid-template-columns: minmax(0, 1fr); }
   .connections-table .guid { font-size: 10px; }
 }
-.register details.ask-it { margin-top: var(--cf-space-3); }
+.register details.ask-it { margin-top: var(--cf-space-2); }

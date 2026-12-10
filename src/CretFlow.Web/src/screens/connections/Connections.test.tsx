@@ -69,10 +69,10 @@ const setup: Microsoft365Setup = {
     { name: 'public', platform: 'Mobile and desktop applications', redirectUri: 'http://localhost', completion: 'pasteBack', allowed: true, notAllowedReason: null },
   ],
   permissions: [
-    { name: 'offline_access', meaning: 'Keeps access without a new sign-in.' },
-    { name: 'openid', meaning: 'Signs the account in.' },
-    { name: 'profile', meaning: 'Reads the account name.' },
-    { name: 'Calendars.ReadBasic', meaning: 'Reads the calendar without bodies.' },
+    { name: 'Calendars.ReadBasic', meaning: 'Read events without the meeting body. The default.' },
+    { name: 'offline_access', meaning: 'Stay signed in (refresh token).' },
+    { name: 'openid', meaning: 'Sign the user in.' },
+    { name: 'profile', meaning: 'Show which account is connected.' },
   ],
 };
 
@@ -445,7 +445,7 @@ describe('Add connection wizard', () => {
 
     // Assert
     expect(dialog().querySelector('.copy-field code')?.textContent).toBe('https://cretflow.example.com/oauth/callback');
-    expect([...dialog().querySelectorAll('.perms code')].map((code) => code.textContent)).toEqual(['offline_access', 'openid', 'profile', 'Calendars.ReadBasic']);
+    expect([...dialog().querySelectorAll('.perms code')].map((code) => code.textContent)).toEqual(['Calendars.ReadBasic', 'offline_access', 'openid', 'profile']);
     expect(writeText).toHaveBeenCalledWith('https://cretflow.example.com/oauth/callback');
     expect(dialog().textContent).toContain('Copied');
   });
@@ -697,7 +697,7 @@ describe('Sign-in outcome', () => {
 
     // Assert
     expect(writeText).toHaveBeenCalledWith(
-      'AADSTS90094: An administrator of the tenant has to approve the permissions. Ask the client’s IT to grant admin consent. Permissions: offline_access, openid, profile, Calendars.ReadBasic.',
+      'AADSTS90094: An administrator of the tenant has to approve the permissions. Ask the client’s IT to grant admin consent. Permissions: Calendars.ReadBasic, offline_access, openid, profile.',
     );
   });
 

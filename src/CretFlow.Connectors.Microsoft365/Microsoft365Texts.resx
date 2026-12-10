@@ -13,16 +13,16 @@
     <value>Mobile and desktop applications</value>
   </data>
   <data name="Permission.offline_access" xml:space="preserve">
-    <value>Lets CretFlow keep the connection working without asking you to sign in again.</value>
+    <value>Stay signed in (refresh token).</value>
   </data>
   <data name="Permission.openid" xml:space="preserve">
-    <value>Tells CretFlow which account signed in.</value>
+    <value>Sign the user in.</value>
   </data>
   <data name="Permission.profile" xml:space="preserve">
-    <value>Lets CretFlow show the name of the account.</value>
+    <value>Show which account is connected.</value>
   </data>
   <data name="Permission.Calendars.ReadBasic" xml:space="preserve">
-    <value>Reads the events of your calendars, without their body, attachments and extensions.</value>
+    <value>Read events without the meeting body. The default.</value>
   </data>
   <data name="Settings.ClientIdNotAGuid" xml:space="preserve">
     <value>The application (client) id is a GUID, as the overview of the app registration shows it.</value>
