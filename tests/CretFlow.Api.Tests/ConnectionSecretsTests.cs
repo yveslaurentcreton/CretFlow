@@ -26,7 +26,9 @@ public sealed class ConnectionSecretsTests : IDisposable
     {
         // Arrange
         var capture = new ResponseCapture();
+        // The test runs the secret expiry check itself, so the hosted check does not run it at the same time.
         using var application = new CretFlowApplication(_directory)
+            .WithoutHostedService<SecretExpiryCheck>()
             .WithSyntheticProfiles()
             .WithSetting("Logging:LogLevel:Default", "Trace")
             .WithSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace")

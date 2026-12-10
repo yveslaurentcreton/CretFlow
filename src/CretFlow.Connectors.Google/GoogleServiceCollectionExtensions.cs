@@ -1,5 +1,7 @@
 using CretFlow.Connectors.Authorization;
+using CretFlow.Connectors.Flows;
 using CretFlow.Connectors.Google.Events;
+using CretFlow.Connectors.Google.Flows;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Connectors.Google;
@@ -12,6 +14,7 @@ public static class GoogleServiceCollectionExtensions
     {
         services.AddSingleton<GoogleAuthorizationProfile>();
         services.AddSingleton<IAuthorizationProfile>(provider => provider.GetRequiredService<GoogleAuthorizationProfile>());
+        services.AddScoped<INodeType, GoogleCalendarMirrorNodeType>();
         services.AddSingleton<GoogleWritePacer>();
         return services;
     }

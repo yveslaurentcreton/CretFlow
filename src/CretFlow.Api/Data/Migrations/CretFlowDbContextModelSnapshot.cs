@@ -372,6 +372,195 @@ namespace CretFlow.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CretFlow.Api.Flows.Flow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CursorJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DefinitionSavedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("DefinitionVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DeletionChoice")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("GuardWaivedForNextRun")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastRebaselineAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastRunAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSuccessAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("MarkerDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MarkerEventId")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MarkerGeneration")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextDueAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextRebaselineAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PauseReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextDueAt");
+
+                    b.ToTable("Flows", (string)null);
+                });
+
+            modelBuilder.Entity("CretFlow.Api.Flows.FlowDefaults", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DaysAhead")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DaysBack")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DeclinedMark")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DetailLevel")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("GuardMinimum")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("GuardPercent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("IntervalMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MarkerDelayMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("MarkerEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("MirrorDeclined")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PrivateAppointments")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reminders")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TentativeMark")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TitleRetentionDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UnansweredMark")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("FlowDefaults", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DaysAhead = 120,
+                            DaysBack = 7,
+                            DeclinedMark = "[x]",
+                            DetailLevel = "TitleTimeLocation",
+                            GuardMinimum = 20,
+                            GuardPercent = 25,
+                            IntervalMinutes = 2,
+                            MarkerDelayMinutes = 30,
+                            MarkerEnabled = true,
+                            MirrorDeclined = false,
+                            PrivateAppointments = "Mask",
+                            Reminders = "None",
+                            TentativeMark = "[~]",
+                            TitleRetentionDays = 30,
+                            UnansweredMark = "[?]"
+                        });
+                });
+
+            modelBuilder.Entity("CretFlow.Api.Flows.FlowVersion", b =>
+                {
+                    b.Property<Guid>("FlowId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SavedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("FlowId", "Version");
+
+                    b.ToTable("FlowVersions", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
                 {
                     b.Property<int>("Id")
@@ -468,6 +657,15 @@ namespace CretFlow.Api.Data.Migrations
                     b.HasOne("CretFlow.Api.Connections.Connection", null)
                         .WithMany()
                         .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CretFlow.Api.Flows.FlowVersion", b =>
+                {
+                    b.HasOne("CretFlow.Api.Flows.Flow", null)
+                        .WithMany()
+                        .HasForeignKey("FlowId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
