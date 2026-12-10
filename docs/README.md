@@ -26,4 +26,7 @@ heading.
   to do in each.
 - [Setting up Microsoft 365](microsoft365-setup.md): the app registration in
   the client's tenant, what to ask the client's IT, and every error code.
+- [Setting up Google](google-setup.md): the Google Cloud project, the
+  consent screen and the OAuth client, the calendar access, and every error
+  code.
 - [The calendar mirror](mirror.md)
