@@ -85,6 +85,8 @@ test('the connections screen adds a Microsoft 365 and a Google connection up to 
   await expect(signIn).toHaveAttribute('rel', /noopener/);
   await expect(signIn).toHaveAttribute('href', /^https:\/\/login\.microsoftonline\.com\//);
 
+  // A click beside the dialog, on the scrim, leaves the focus outside it; Escape closes the dialog all the same.
+  await page.locator('.scrim').click({ position: { x: 10, y: 10 } });
   await page.keyboard.press('Escape');
   await expect(wizard).toBeHidden();
   await expect(page.getByRole('row', { name: /Contoso/ })).toContainText('Pending');
