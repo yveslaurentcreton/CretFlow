@@ -66,6 +66,6 @@ internal sealed partial class ExecuteRun(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of flow {FlowId} ended before its end: the instance lease was lost or the application is stopping; the cursor stays")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of flow {FlowId} ended before its end: the instance lease was lost, the application is stopping, or the flow was saved during each attempt to record the end; the cursor stays")]
     private static partial void LogInterrupted(ILogger logger, Guid flowId, Guid runId);
 }

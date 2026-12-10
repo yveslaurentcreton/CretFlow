@@ -45,6 +45,10 @@ internal sealed class RunWorld : IDisposable
     // Called at every hook after it is recorded, with the services of the application whose run passed it.
     public Func<RunHook, IServiceProvider, Task>? AtHook { get; set; }
 
+    // Called after every read of a flow through IFlowRepository, for a test that saves the flow between a read and the
+    // save that follows it, as the owner may.
+    public Func<Task>? AfterFlowRead { get; set; }
+
     public void Dispose()
     {
         Application.Dispose();
@@ -79,6 +83,7 @@ internal sealed class RunWorld : IDisposable
                 services.AddScoped<INodeType, PassThroughProcessor>();
                 services.AddScoped<INodeType, RecordingAction>();
                 services.AddSingleton<IRunHooks>(provider => new Relay(this, provider));
+                services.AddScoped<IFlowRepository>(provider => new ObservedFlows(this, new FlowRepository(provider.GetRequiredService<CretFlowDbContext>())));
             });
         application.Start();
         return application;
@@ -154,6 +159,26 @@ internal sealed class RunWorld : IDisposable
         ReadAsync(database => database.RetryItems.AsNoTracking().Where(item => item.FlowId == flowId).ToListAsync());
 
     public static DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0, DateTimeKind.Utc);
+
+    private sealed class ObservedFlows(RunWorld world, FlowRepository flows) : IFlowRepository
+    {
+        public async Task<Flow?> FindAsync(Guid id, CancellationToken cancellationToken)
+        {
+            var flow = await flows.FindAsync(id, cancellationToken);
+            if (world.AfterFlowRead is { } afterFlowRead)
+            {
+                await afterFlowRead();
+            }
+
+            return flow;
+        }
+
+        public Task<IReadOnlyList<FlowVersion>> ListVersionsAsync(Guid flowId, CancellationToken cancellationToken) => flows.ListVersionsAsync(flowId, cancellationToken);
+
+        public void Add(Flow flow) => flows.Add(flow);
+
+        public void AddVersion(FlowVersion version) => flows.AddVersion(version);
+    }
 
     private sealed class Relay(RunWorld world, IServiceProvider services) : IRunHooks
     {

@@ -8,7 +8,8 @@ namespace CretFlow.Api.Runs;
 // the run with its counts per node, and the flow's last run and next due time. A stop pauses the flow for its reason,
 // except a spent throttle budget; a flow that is no longer active (the owner disabled it during the run) is not paused,
 // since Flow.Pause allows only an active flow. The flow is read fresh, so a change the owner saved during the run is
-// kept; a save that loses to another writer once is tried again on fresh data.
+// kept; a save that loses to another writer once is tried again on fresh data, and one that loses twice ends the run
+// as interrupted.
 internal sealed partial class FinishStep(
     IFlowRepository flows,
     IRunRepository runs,
@@ -84,6 +85,14 @@ internal sealed partial class FinishStep(
             catch (ConcurrentUpdateException) when (attempt < SaveAttempts)
             {
                 // The owner, or another writer, saved the flow since it was read: read it again.
+            }
+            catch (ConcurrentUpdateException)
+            {
+                // It lost again: the run ends as far as it got, its items saved and its cursor not, so the next run
+                // replays the batch without a write.
+                _unitOfWork.DiscardChanges();
+                run.Interrupt();
+                return;
             }
         }
 

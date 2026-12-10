@@ -115,6 +115,70 @@ public sealed class RunControlTests : IDisposable
         Assert.Equal((FlowState.Disabled, (PauseReason?)null, (string?)null), (flow.State, flow.PauseReason, flow.CursorJson));
     }
 
+    // The finish reads the flow fresh; the owner saves it between that read and the finish's save.
+    [Fact]
+    public async Task Execute_OwnerSavesTheFlowWhileTheRunFinishes_KeepsTheOwnersChangeAndStoresTheCursor()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", ThreeItems());
+        var reads = 0;
+        _world.AfterFlowRead = async () =>
+        {
+            // The first read is the run's load, the second the finish's.
+            if (++reads == 2)
+            {
+                await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+            }
+        };
+
+        // Act
+        var result = await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(result).Outcome);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Disabled, "cursor-1"), (flow.State, flow.CursorJson));
+        Assert.Equal(RunOutcome.Succeeded, Assert.Single(await _world.RunsAsync(flowId)).Outcome);
+    }
+
+    // The owner, and then another writer, save the flow inside both of the finish's attempts: the run ends as interrupted,
+    // its items saved and its cursor not, so the next run replays the batch without a write.
+    [Fact]
+    public async Task Execute_FlowSavedDuringEachAttemptOfTheFinish_EndsInterruptedWithoutThrowingAndLeavesTheCursor()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", ThreeItems());
+        var reads = 0;
+        var changing = false;
+        _world.AfterFlowRead = async () =>
+        {
+            if (changing || ++reads < 2)
+            {
+                return;
+            }
+
+            // A node moved on the canvas: the flow's row changes, its definition version does not.
+            changing = true;
+            var moved = RunWorld.Definition();
+            moved["nodes"]![0]!["position"]!["x"] = -reads;
+            await _world.ChangeFlowAsync(flowId, flow => flow.SaveDefinition(FlowDefinition.FromJson(moved.ToJsonString()), RunWorld.Start.UtcDateTime));
+            changing = false;
+        };
+
+        // Act
+        RunExecution? result = null;
+        var exception = await Record.ExceptionAsync(async () => result = await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Null(exception);
+        Assert.IsType<RunExecution.Interrupted>(result);
+        _world.AfterFlowRead = null;
+        Assert.Null((await _world.FlowAsync(flowId)).CursorJson);
+        Assert.Equal(3, (await _world.LinksAsync(flowId)).Count);
+    }
+
     [Fact]
     public async Task Execute_ApplicationWithoutTheLease_StartsNoRun()
     {

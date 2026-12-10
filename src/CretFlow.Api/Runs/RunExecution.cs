@@ -1,7 +1,8 @@
 namespace CretFlow.Api.Runs;
 
 // What ExecuteRun.ExecuteAsync did: started no run, finished one with its outcome, or ended one before its end because
-// the lease was lost or the application is stopping (the run is then stored as far as it got, without an outcome).
+// the lease was lost, the application is stopping, or another writer saved the flow during each attempt to record the
+// end (the run is then stored as far as it got, without an outcome, and its cursor stays).
 internal abstract record RunExecution
 {
     private RunExecution()
