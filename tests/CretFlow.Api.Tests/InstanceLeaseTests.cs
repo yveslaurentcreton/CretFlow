@@ -135,8 +135,9 @@ public sealed class InstanceLeaseTests : IDisposable
     [Fact]
     public async Task Dispose_WhileTheReleaseWaits_StopsWithoutErrorAndReleasesOnce()
     {
-        // Arrange
-        var application = new CretFlowApplication(_directory);
+        // Arrange: no other hosted service on a schedule, whose own failure under the held write lock would be logged
+        // with its exception as well.
+        var application = new CretFlowApplication(_directory).WithoutPeriodicServices(typeof(InstanceLeaseService));
         application.Start();
         var lease = application.Services.GetRequiredService<InstanceLeaseHolder>();
         using var writer = SqliteFile.Open(_directory.DatabasePath);

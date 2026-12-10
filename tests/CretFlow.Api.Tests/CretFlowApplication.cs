@@ -67,6 +67,24 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
         return this;
     }
 
+    // For a test that counts or excludes what the application logs while it runs: no hosted service works on its own
+    // schedule beside it (the lease renewal, the daily backup, the checks and the cleanups), except those it keeps. Each
+    // of them writes log entries of its own, such as the first daily backup of a fresh data directory, at a moment
+    // that depends on the thread pool and on the disk, not on the test.
+    public CretFlowApplication WithoutPeriodicServices(params Type[] keep)
+    {
+        _serviceChanges.Add(services =>
+        {
+            var periodic = services.Where(service => service.ServiceType == typeof(IHostedService) && service.ImplementationType?.IsSubclassOf(typeof(PeriodicBackgroundService)) == true && !keep.Contains(service.ImplementationType)).ToList();
+            Assert.NotEmpty(periodic);
+            foreach (var service in periodic)
+            {
+                services.Remove(service);
+            }
+        });
+        return this;
+    }
+
     public void Start() => _ = Services;
 
     // The setup code as the owner reads it: from the log line of this start that announces it.

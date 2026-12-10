@@ -220,6 +220,15 @@ function errorOf(input: HTMLInputElement): string | undefined {
   return ids.map((id) => document.getElementById(id)).find((element) => element?.getAttribute('role') === 'alert')?.textContent ?? undefined;
 }
 
+// A frame that comes before React has rendered the state set together with a focus request: the callback runs at
+// once, while the page still shows the state before.
+function frameBeforeTheRender() {
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    callback(0);
+    return 0;
+  });
+}
+
 async function openWizardAtDetails(page: HTMLElement) {
   await click(button(page, 'Add connection'));
   await click(button(dialog(), 'Continue'));
@@ -518,6 +527,22 @@ describe('Add connection wizard', () => {
     expect(window.location.href).not.toContain('synthetic-secret-1');
   });
 
+  it('appDetails_FrameBeforeTheRender_FocusesTheSignInLinkOfTheNextStep', async () => {
+    // Arrange
+    const page = await renderAt('/connections');
+    await openWizardAtDetails(page);
+    await fillDetails({ label: 'Fabrikam' });
+    await type(field(dialog(), 'Client secret'), 'synthetic-secret-1');
+    frameBeforeTheRender();
+
+    // Act
+    await submitDetails();
+
+    // Assert
+    expect(dialog().textContent).toContain('Sign in to Microsoft 365');
+    expect(document.activeElement).toBe(dialog().querySelector('a.btn.primary'));
+  });
+
   it('back_FromAppDetails_KeepsTheEnteredValues', async () => {
     // Arrange
     const page = await renderAt('/connections');
@@ -731,6 +756,25 @@ describe('Sign-in outcome', () => {
     expect(dialog().textContent).toContain('mirror@fabrikam.example.com');
   });
 
+  it('startAgain_DetailsRefusedWithAFrameBeforeTheRender_FocusesTheRefusedField', async () => {
+    // Arrange
+    serverWith({ ...failure(), status: 'expired', reason: null });
+    routes[`POST /api/connections/${fabrikamId}/authorization`] = {
+      status: 400,
+      body: { title: 'One or more validation errors occurred.', errors: { 'providerSettings.clientId': ['This application is not registered in the tenant.'] } },
+    };
+    await renderAt(landing);
+    frameBeforeTheRender();
+
+    // Act
+    await click(button(dialog(), 'Start the sign-in again'));
+
+    // Assert
+    const client = field(dialog(), 'Application (client) ID');
+    expect(errorOf(client)).toBe('This application is not registered in the tenant.');
+    expect(document.activeElement).toBe(client);
+  });
+
   it('paste_RefusedAndNoLongerValid_ShowsTheMessagesAndStartsAgain', async () => {
     // Arrange
     serverWith({ ...failure(), status: 'expired', reason: null });
@@ -839,6 +883,47 @@ describe('Small dialogs', () => {
     // Assert
     expect(field(dialog(), 'New client secret').value).toBe('');
     expect(document.body.innerHTML).not.toContain('synthetic-secret-3');
+  });
+
+  it('updateSecret_RetryRefusedWithAFrameBeforeTheRender_FocusesTheSecretField', async () => {
+    // Arrange
+    const secretKey = `PUT /api/connections/${contosoId}/secret`;
+    server({ 'GET /api/connections': { status: 200, body: { connections: [contoso] } }, [secretKey]: inactive });
+    const page = await renderAt('/connections');
+    await click(button(rowOf(page, 'Contoso'), 'Update secret'));
+    await type(field(dialog(), 'New client secret'), 'synthetic-secret-2');
+    await click(button(dialog(), 'Save secret'));
+    routes[secretKey] = { status: 400, body: { title: 'One or more validation errors occurred.', errors: { secret: ['The secret is too short.'] } } };
+    frameBeforeTheRender();
+
+    // Act
+    await click(button(dialog(), 'Try again'));
+
+    // Assert
+    const secret = field(dialog(), 'New client secret');
+    expect(errorOf(secret)).toBe('The secret is too short.');
+    expect(document.activeElement).toBe(secret);
+  });
+
+  it('rename_RetryRefusedWithAFrameBeforeTheRender_FocusesTheNameField', async () => {
+    // Arrange
+    const renameKey = `PATCH /api/connections/${fabrikamId}`;
+    server({ 'GET /api/connections': { status: 200, body: { connections: [contoso, connection()] } }, [renameKey]: inactive });
+    const page = await renderAt('/connections');
+    await click(page.querySelector(`[aria-label="More actions for Fabrikam"]`) as HTMLElement);
+    await click(button(page, 'Rename'));
+    await type(field(dialog(), 'Connection name'), 'Contoso');
+    await click(button(dialog(), 'Save name'));
+    routes[renameKey] = { status: 409, body: { title: 'A connection named Contoso already exists.', existingConnectionId: contosoId, existingConnectionLabel: 'Contoso' } };
+    frameBeforeTheRender();
+
+    // Act
+    await click(button(dialog(), 'Try again'));
+
+    // Assert
+    const name = field(dialog(), 'Connection name');
+    expect(errorOf(name)).toBe('A connection named Contoso already exists.');
+    expect(document.activeElement).toBe(name);
   });
 
   it('rename_DuplicateLabel_ShowsTheRefusalAtTheField', async () => {
