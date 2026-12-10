@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Microsoft365.Graph;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -52,6 +53,13 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
     // The fake answers the Google connector's Calendar API client; the token endpoint's fake, if any, every other one.
     public CretFlowApplication WithGoogleCalendar(FakeGoogleCalendar calendar) => WithServices(services =>
         services.AddHttpClient(GoogleCalendarApi.HttpClientName).ConfigurePrimaryHttpMessageHandler(calendar.CreateHandler));
+
+    // The fake answers the Microsoft 365 connector's Graph client, with retries that do not wait.
+    public CretFlowApplication WithGraphCalendar(FakeGraphCalendar calendar) => WithServices(services =>
+    {
+        services.AddHttpClient(GraphCalendarApi.HttpClientName).ConfigurePrimaryHttpMessageHandler(calendar.CreateHandler);
+        services.Configure<HttpStandardResilienceOptions>($"{GraphCalendarApi.HttpClientName}-standard", resilience => resilience.Retry.Delay = TimeSpan.Zero);
+    });
 
     public CretFlowApplication WithTimeProvider(TimeProvider timeProvider)
     {

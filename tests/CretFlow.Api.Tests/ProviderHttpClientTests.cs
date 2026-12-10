@@ -1,4 +1,5 @@
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Microsoft365.Graph;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Resilience;
@@ -47,6 +48,7 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.Contains(baseAddresses.Values, address => address?.Host == "login.microsoftonline.com");
         Assert.Contains(baseAddresses.Values, address => address?.Host == "oauth2.googleapis.com");
         Assert.Equal("www.googleapis.com", baseAddresses[GoogleCalendarApi.HttpClientName]?.Host);
+        Assert.Equal("graph.microsoft.com", baseAddresses[GraphCalendarApi.HttpClientName]?.Host);
         Assert.All(baseAddresses, pair =>
         {
             Assert.True(pair.Value is { Scheme: "https" } address && AllowedHosts.Contains(address.Host), $"The HTTP client {pair.Key} has the base address {pair.Value}.");
@@ -93,6 +95,90 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.True(resilience.Retry.MaxRetryAttempts > 0);
         Assert.True(read);
         Assert.False(insert);
+    }
+
+    [Theory]
+    [InlineData(503, false, null, true)]
+    [InlineData(500, false, null, true)]
+    [InlineData(502, false, null, true)]
+    [InlineData(408, false, null, true)]
+    [InlineData(0, false, "timeout", true)]
+    [InlineData(0, false, "connection", true)]
+    [InlineData(429, false, null, false)]
+    [InlineData(429, true, null, false)]
+    [InlineData(503, true, null, false)]
+    [InlineData(404, false, null, false)]
+    public async Task GraphClient_Retries_RepeatA5xxAndATimeoutButNeverThrottling(int status, bool withRetryAfter, string? exception, bool retried)
+    {
+        // Arrange
+        using var application = new CretFlowApplication(_directory);
+        var resilience = application.Services.GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>().Get($"{GraphCalendarApi.HttpClientName}-standard");
+        var request = new HttpRequestMessage(HttpMethod.Get, "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
+        var response = new HttpResponseMessage((System.Net.HttpStatusCode)status) { RequestMessage = request };
+        if (withRetryAfter)
+        {
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+        }
+
+        var outcome = exception switch
+        {
+            "timeout" => Polly.Outcome.FromException<HttpResponseMessage>(new Polly.Timeout.TimeoutRejectedException()),
+            "connection" => Polly.Outcome.FromException<HttpResponseMessage>(new HttpRequestException("synthetic connection failure")),
+            _ => Polly.Outcome.FromResult(response),
+        };
+        var context = ResilienceContextPool.Shared.Get(TestContext.Current.CancellationToken);
+        context.SetRequestMessage(request);
+
+        // Act
+        var retry = await resilience.Retry.ShouldHandle(new Polly.Retry.RetryPredicateArguments<HttpResponseMessage>(context, outcome, attemptNumber: 0));
+        var counted = await resilience.CircuitBreaker.ShouldHandle(new Polly.CircuitBreaker.CircuitBreakerPredicateArguments<HttpResponseMessage>(context, outcome));
+
+        // Assert
+        Assert.Equal(retried, retry);
+        Assert.Equal(retried, counted);
+        Assert.True(resilience.Retry.MaxRetryAttempts > 0);
+    }
+
+    // A redirect would send the request again, with its body (a client secret, a refresh token, a code) or its address
+    // (an event id, a delta token), to whatever host the answer names. No provider client follows one; the test reads
+    // every client that AddProviderHttpClients registers, so a client added later fails it until it follows none.
+    [Fact]
+    public void ProviderClients_PrimaryHandler_FollowsNoRedirect()
+    {
+        // Arrange
+        var services = new ServiceCollection().AddLogging();
+        services.AddProviderHttpClients();
+        using var provider = services.BuildServiceProvider();
+        var names = services
+            .Where(service => service.ServiceType == typeof(IConfigureOptions<HttpClientFactoryOptions>))
+            .Select(service => service.ImplementationInstance)
+            .OfType<ConfigureNamedOptions<HttpClientFactoryOptions>>()
+            .Select(options => options.Name)
+            .OfType<string>()
+            .Distinct()
+            .ToList();
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        // Act
+        var primaryHandlers = names.ToDictionary(name => name, name =>
+        {
+            var handler = factory.CreateHandler(name);
+            while (handler is DelegatingHandler delegating)
+            {
+                handler = delegating.InnerHandler;
+            }
+
+            return handler;
+        });
+
+        // Assert
+        Assert.Contains(GraphCalendarApi.HttpClientName, names);
+        Assert.Contains(GoogleCalendarApi.HttpClientName, names);
+        Assert.Contains("CretFlow.login.microsoftonline.com", names);
+        Assert.Contains("CretFlow.oauth2.googleapis.com", names);
+        Assert.All(primaryHandlers, pair => Assert.True(
+            pair.Value is SocketsHttpHandler { AllowAutoRedirect: false } or HttpClientHandler { AllowAutoRedirect: false },
+            $"The HTTP client {pair.Key} has the primary handler {pair.Value?.GetType().Name}, which follows redirects."));
     }
 
     [Theory]

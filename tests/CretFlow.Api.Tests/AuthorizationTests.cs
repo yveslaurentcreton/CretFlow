@@ -407,6 +407,30 @@ public sealed class AuthorizationTests : IDisposable
         Assert.Equal("pending", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
     }
 
+    // The token clients follow no redirect: the answer itself comes back, and a redirect is no token and no refusal.
+    [Theory]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task Callback_RedemptionAnsweredWithARedirect_IsNotFollowedAndOffersToTryAgain(HttpStatusCode statusCode)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await OAuthFlow.CreateConnectionAsync(browser, _tokenEndpoint);
+        _tokenEndpoint.AnswerNextWithBody(statusCode, "text/html", "<html><body>Moved</body></html>");
+
+        // Act
+        var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId);
+        redirect.Dispose();
+
+        // Assert
+        Assert.Equal(1, _tokenEndpoint.RequestCount);
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        Assert.Equal("providerUnavailable", outcome.GetProperty("reason").GetString());
+        Assert.Equal("pending", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
     [Fact]
     public async Task Reauthorization_OtherAccountWithNewAppDetails_IsRefusedAndLeavesTheConnectionAsItWas()
     {
