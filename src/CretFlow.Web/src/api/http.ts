@@ -3,7 +3,7 @@ const antiforgeryHeader = 'X-XSRF-TOKEN';
 
 // The server hands out the anti-forgery token in a cookie when the session is checked; every state-changing
 // request sends it back in a header.
-export function sendJson(method: 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<Response> {
+export function sendJson(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const token = readCookie(antiforgeryCookie);
   if (token !== undefined) {

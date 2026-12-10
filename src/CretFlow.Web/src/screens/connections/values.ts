@@ -1,0 +1,45 @@
+import type { Connection } from '../../api/connections';
+import type { MessageKey } from '../../messages/messages';
+
+// The form's own check of an id; the server is authoritative (REQ-004).
+const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isGuid(value: string): boolean {
+  return guid.test(value.trim());
+}
+
+const graphPrefix = 'https://graph.microsoft.com/';
+const googlePrefix = 'https://www.googleapis.com/auth/';
+
+// The calendar permission the connection holds, or asks for while it holds none, in its short form.
+export function calendarPermission(connection: Connection): string | null {
+  const scopes = connection.grantedScopes.length > 0 ? connection.grantedScopes : connection.requiredScopes;
+  const calendar = scopes.find((scope) => scope.includes('Calendars.') || scope.includes('/auth/calendar'));
+  return calendar === undefined ? null : calendar.replace(graphPrefix, '').replace(googlePrefix, '');
+}
+
+export const providerNames: Record<string, MessageKey> = {
+  microsoft365: 'connections.provider.microsoft365',
+  google: 'connections.provider.google',
+};
+
+export const reasonNames: Record<string, MessageKey> = {
+  grantRejected: 'connections.reason.grantRejected',
+  scopeMissing: 'connections.reason.scopeMissing',
+  keysMissing: 'connections.reason.keysMissing',
+  clientRejected: 'connections.reason.clientRejected',
+  policyBlocked: 'connections.reason.policyBlocked',
+};
+
+export const guideSectionNames: Record<string, MessageKey> = {
+  registration: 'guide.section.registration',
+  'redirect-uri': 'guide.section.redirectUri',
+  shapes: 'guide.section.shapes',
+  secret: 'guide.section.secret',
+  permissions: 'guide.section.permissions',
+  'what-to-ask-the-clients-it': 'guide.section.whatToAsk',
+  're-authorization': 'guide.section.reauthorization',
+  troubleshooting: 'guide.section.troubleshooting',
+};
+
+export const whatToAskSection = 'what-to-ask-the-clients-it';

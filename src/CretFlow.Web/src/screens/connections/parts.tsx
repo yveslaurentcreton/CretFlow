@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Problem } from '../../api/connections';
+import { guideUrl, useDocsBase } from '../../app/docs';
+import { Icon } from '../../app/Icon';
+import { t } from '../../messages/messages';
+import { guideSectionNames, whatToAskSection } from './values';
+
+// The instance does not hold the lease (REQ-044): the problem's own title and detail, and a way to ask again.
+export function InactiveNotice({ problem, onRetry, busy }: { problem: Problem; onRetry: () => void; busy: boolean }) {
+  return (
+    <div className="banner danger notice-block" role="alert">
+      <Icon name="alert" />
+      <div className="grow">
+        <b>{problem.title ?? t('connections.inactive.title')}</b>
+        {problem.detail === null ? null : <p>{problem.detail}</p>}
+      </div>
+      <button type="button" className="btn sm" onClick={onRetry} disabled={busy}>
+        <Icon name="refresh" size="xs" />
+        {t('connections.retry')}
+      </button>
+    </div>
+  );
+}
+
+// A request that got no usable answer: the shell's message and a way to try again.
+export function FailedNotice({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
+  return (
+    <div className="banner danger notice-block" role="alert">
+      <Icon name="alert" />
+      <div className="grow">
+        <b>{t('app.unavailable.title')}</b>
+        <p>{t('app.unavailable.body')}</p>
+      </div>
+      <button type="button" className="btn sm" onClick={onRetry} disabled={busy}>
+        <Icon name="refresh" size="xs" />
+        {t('app.unavailable.retry')}
+      </button>
+    </div>
+  );
+}
+
+// Copies a text that holds nothing secret, and says so in a live region when it worked.
+export function CopyButton({ text, label, describedBy }: { text: string; label: string; describedBy?: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const reset = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(reset.current), []);
+
+  const copy = async () => {
+    window.clearTimeout(reset.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+
+    reset.current = window.setTimeout(() => setState('idle'), 2500);
+  };
+
+  return (
+    <>
+      <button type="button" className="btn sm" onClick={() => void copy()} aria-describedby={describedBy}>
+        <Icon name={state === 'copied' ? 'check' : 'copy'} size="xs" />
+        <span>{state === 'copied' ? t('connections.copied') : label}</span>
+      </button>
+      <span className="sr-only" role="status">
+        {state === 'copied' ? t('connections.copied') : state === 'failed' ? t('connections.copyFailed') : ''}
+      </span>
+      {state === 'failed' ? <span className="hint copy-failed">{t('connections.copyFailed')}</span> : null}
+    </>
+  );
+}
+
+// A link to a section of the Microsoft 365 setup guide of the installed version, in a new tab.
+export function GuideLink({ section, children }: { section: string | null; children: ReactNode }) {
+  const base = useDocsBase();
+  return (
+    <a href={guideUrl(base, 'microsoft365-setup.md', section)} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
+export function guideSectionName(section: string): string {
+  const key = guideSectionNames[section];
+  return key === undefined ? section : t(key);
+}
+
+// What to ask the client's IT when the tenant does not let the owner do it himself. The permissions come from the
+// server's setup facts.
+export function AskIt({ open, permissions }: { open: boolean; permissions: string[] }) {
+  return (
+    <details className="more ask-it" open={open}>
+      <summary>{t('connections.askIt.title')}</summary>
+      <ul className="ask">
+        <li>
+          <b>{t('connections.askIt.registration.title')}</b>
+          {t('connections.askIt.registration.body')}
+        </li>
+        <li>
+          <b>{t('connections.askIt.consent.title')}</b>
+          {t('connections.askIt.consent.body', { permissions: permissions.join(', ') })}
+        </li>
+        <li>
+          <b>{t('connections.askIt.conditionalAccess.title')}</b>
+          {t('connections.askIt.conditionalAccess.body')}
+        </li>
+        <li>
+          <b>{t('connections.askIt.assignment.title')}</b>
+          {t('connections.askIt.assignment.body')}
+        </li>
+      </ul>
+      <p className="hint">
+        {t('connections.askIt.refuse')}{' '}
+        <GuideLink section={whatToAskSection}>{t('connections.askIt.guide')}</GuideLink>
+      </p>
+    </details>
+  );
+}
+
+export function FieldError({ id, message }: { id: string; message: string | undefined }) {
+  if (message === undefined) {
+    return null;
+  }
+
+  return (
+    <div className="field-error" id={id} role="alert">
+      <Icon name="alert" size="xs" />
+      <span>{message}</span>
+    </div>
+  );
+}

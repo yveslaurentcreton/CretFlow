@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getOpenAttentionItems } from '../api/attention';
+import { attentionChangedEvent, getOpenAttentionItems } from '../api/attention';
 import { getPublicUrl } from '../api/settings';
 import { t, type MessageKey } from '../messages/messages';
 import { Icon, Logo, type IconName } from './Icon';
@@ -47,18 +47,23 @@ export function Sidebar({ current }: { current: Screen }) {
   );
 }
 
-// The open attention items, all of which are about connections for now; read once when the shell opens.
+// The open attention items, all of which are about connections for now; read when the shell opens and again when a
+// screen announces a change that may have raised or resolved one.
 function useAttentionCount(): number {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
     let current = true;
-    getOpenAttentionItems().then(
-      (items) => current && setCount(items.length),
-      () => current && setCount(0),
-    );
+    const read = () =>
+      getOpenAttentionItems().then(
+        (items) => current && setCount(items.length),
+        () => current && setCount(0),
+      );
+    void read();
+    window.addEventListener(attentionChangedEvent, read);
     return () => {
       current = false;
+      window.removeEventListener(attentionChangedEvent, read);
     };
   }, []);
 

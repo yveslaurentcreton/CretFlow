@@ -585,8 +585,8 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         Assert.Equal("pasteBack", shapes["public"].GetProperty("completion").GetString());
         Assert.True(shapes["public"].GetProperty("allowed").GetBoolean());
         var permissions = facts.GetProperty("permissions").EnumerateArray().ToList();
-        Assert.Equal(["offline_access", "openid", "profile", "Calendars.ReadBasic"], permissions.Select(permission => permission.GetProperty("name").GetString()));
-        Assert.All(permissions, permission => Assert.False(string.IsNullOrWhiteSpace(permission.GetProperty("meaning").GetString())));
+        Assert.Equal(["Calendars.ReadBasic", "offline_access", "openid", "profile"], permissions.Select(permission => permission.GetProperty("name").GetString()));
+        Assert.All(permissions, permission => Assert.InRange(permission.GetProperty("meaning").GetString()!.Length, 1, 60));
     }
 
     [Fact]

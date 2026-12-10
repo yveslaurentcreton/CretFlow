@@ -183,15 +183,16 @@ describe('App', () => {
     // Arrange
     const fetch = serverAnswers({ status: 200, body: owner });
     const page = await renderAt('/');
-    const callsBefore = fetch.mock.calls.length;
+    const sessionChecks = () => fetch.mock.calls.filter(([input]) => String(input) === '/api/session').length;
+    const checksBefore = sessionChecks();
 
     // Act
     await click(page.querySelector('.nav a[href="/connections"]'));
 
-    // Assert
+    // Assert: the connections screen asks for its own data; the session is not checked again, as on a reload.
     expect(window.location.pathname).toBe('/connections');
     expect(currentNavLink(page)).toBe('Connections');
-    expect(fetch.mock.calls.length).toBe(callsBefore);
+    expect(sessionChecks()).toBe(checksBefore);
   });
 
   it('render_ServerUnreachable_OffersToTryAgain', async () => {

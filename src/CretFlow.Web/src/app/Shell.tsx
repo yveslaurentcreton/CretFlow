@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Owner } from '../api/session';
 import { t, type MessageKey } from '../messages/messages';
 import { Account } from '../screens/Account';
+import { Connections } from '../screens/connections/Connections';
 import { Overview } from '../screens/Overview';
 import { NotFound } from '../screens/NotFound';
 import { NothingYet } from '../screens/NothingYet';
@@ -53,7 +54,7 @@ function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owne
     case 'flows':
       return <NothingYet title={t('nav.flows')} intro={t('screen.flows.intro')} />;
     case 'connections':
-      return <NothingYet title={t('nav.connections')} intro={t('screen.connections.intro')} />;
+      return <Connections onSessionEnded={onSessionEnded} />;
     case 'activity':
       return <NothingYet title={t('nav.activity')} intro={t('screen.activity.intro')} />;
     case 'settings':

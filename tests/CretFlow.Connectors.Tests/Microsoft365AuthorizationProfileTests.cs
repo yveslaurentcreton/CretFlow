@@ -494,8 +494,8 @@ public sealed class Microsoft365AuthorizationProfileTests
         Assert.Equal("http://localhost/cretflow/oauth/callback", mobile.RedirectUri.AbsoluteUri);
         Assert.Equal(RedirectCompletion.PasteBack, mobile.Completion);
         Assert.True(mobile.Allowed);
-        Assert.Equal(["offline_access", "openid", "profile", "Calendars.ReadBasic"], facts.Permissions.Select(permission => permission.Name));
-        Assert.All(facts.Permissions, permission => Assert.False(string.IsNullOrWhiteSpace(permission.Meaning)));
+        Assert.Equal(["Calendars.ReadBasic", "offline_access", "openid", "profile"], facts.Permissions.Select(permission => permission.Name));
+        Assert.All(facts.Permissions, permission => Assert.InRange(permission.Meaning.Length, 1, 60));
     }
 
     [Fact]
