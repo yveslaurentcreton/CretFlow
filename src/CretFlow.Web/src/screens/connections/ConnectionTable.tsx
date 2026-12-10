@@ -225,7 +225,9 @@ function RowMenu({ connection, onAction }: { connection: Connection; onAction: T
   const button = useRef<HTMLButtonElement>(null);
   const microsoft = connection.provider === 'microsoft365';
   const items: { action: RowAction; label: string; icon: 'refresh' | 'key' | 'edit' | 'trash' }[] = [
-    ...(microsoft ? [{ action: 'reauthorize' as const, label: t('connections.action.reauthorize'), icon: 'refresh' as const }] : []),
+    ...(microsoft
+      ? [{ action: 'reauthorize' as const, label: t(connection.state === 'pending' ? 'connections.action.signIn' : 'connections.action.reauthorize'), icon: 'refresh' as const }]
+      : []),
     ...(microsoft && connection.providerSettings.shape === 'web' ? [{ action: 'secret' as const, label: t('connections.action.secret'), icon: 'key' as const }] : []),
     { action: 'rename', label: t('connections.action.rename'), icon: 'edit' },
     { action: 'remove', label: t('connections.action.remove'), icon: 'trash' },

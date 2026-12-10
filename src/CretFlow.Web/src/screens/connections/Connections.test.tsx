@@ -381,6 +381,22 @@ describe('Connections list', () => {
     expect(window.location.search).toBe('');
   });
 
+  it.each([
+    ['pending', 'Sign in'],
+    ['reauthorizationRequired', 'Re-authorize'],
+    ['connected', 'Re-authorize'],
+  ] as const)('rowMenu_Connection%s_NamesTheSignInAs%s', async (state, name) => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [connection({ state })] } } });
+    const page = await renderAt('/connections');
+
+    // Act
+    await click(page.querySelector('[aria-haspopup="menu"]') as HTMLElement);
+
+    // Assert
+    expect(page.querySelector('[role="menuitem"]')?.textContent).toBe(name);
+  });
+
   it('rowMenu_Keyboard_MovesBetweenItemsAndEscapeReturnsFocus', async () => {
     // Arrange
     server({ 'GET /api/connections': { status: 200, body: { connections: [connection()] } } });
