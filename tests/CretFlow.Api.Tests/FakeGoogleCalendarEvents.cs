@@ -37,6 +37,9 @@ internal sealed partial class FakeGoogleCalendar
     // Smaller pages than maxResults asks for, to make a test page through few events.
     public int? EventsPageSize { get; set; }
 
+    // A list shows a cancelled event with its id and status only, all Google guarantees for a deleted event.
+    public bool BareCancelledEventsInLists { get; set; }
+
     public IReadOnlyList<FakeViolation> Violations => [.. _violations];
 
     // The time of every insert, update and delete that reached the calendar, refused ones included.
@@ -367,7 +370,7 @@ internal sealed partial class FakeGoogleCalendar
         var answer = new JsonObject
         {
             ["kind"] = "calendar#events",
-            ["items"] = new JsonArray([.. listed.Skip(offset).Take(pageSize).Select(resource => (JsonNode)resource.DeepClone())]),
+            ["items"] = new JsonArray([.. listed.Skip(offset).Take(pageSize).Select(Listed)]),
         };
         if (offset + pageSize < listed.Count)
         {
@@ -376,6 +379,10 @@ internal sealed partial class FakeGoogleCalendar
 
         return Ok(answer);
     }
+
+    private JsonNode Listed(JsonObject resource) => BareCancelledEventsInLists && (string?)resource["status"] == "cancelled"
+        ? new JsonObject { ["id"] = (string?)resource["id"], ["status"] = "cancelled" }
+        : resource.DeepClone();
 
     // What Google refuses in an event body; null when it takes it.
     private static string? InvalidEvent(JsonObject resource)

@@ -124,7 +124,7 @@ public sealed class GoogleEventsResilienceTests : IDisposable
             await client.GetAsync(AccessToken, CalendarId, unknown, Token),
             await client.DeleteAsync(AccessToken, CalendarId, body.Id, Token),
             await client.DeleteAsync(AccessToken, CalendarId, body.Id, Token),
-            await client.UpdateAsync(AccessToken, CalendarId, unknown, body, inserted.ETag, Token),
+            await client.UpdateAsync(AccessToken, CalendarId, unknown, body, inserted.ETag!, Token),
         ];
 
         // Assert

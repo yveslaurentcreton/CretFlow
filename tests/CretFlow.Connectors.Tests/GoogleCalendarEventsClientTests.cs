@@ -232,6 +232,39 @@ public sealed class GoogleCalendarEventsClientTests
             request.Uri);
     }
 
+    // Google guarantees only the id of a deleted event that a list with showDeleted returns.
+    [Fact]
+    public async Task ListTagged_CancelledEventWithOnlyItsId_IsReadWithoutTheRest()
+    {
+        // Arrange
+        var client = Client(Json(HttpStatusCode.OK, $$$"""{"items":[{{{EventJson(EventId, ETag)}}},{"id":"abcdefgh","status":"cancelled"}]}"""));
+
+        // Act
+        var answer = await client.ListTaggedAsync(AccessToken, CalendarId, MirrorTags.FlowFilter(FlowId), DateTime.UnixEpoch, DateTime.UnixEpoch.AddDays(1), null, TestContext.Current.CancellationToken);
+
+        // Assert
+        var page = Assert.IsType<GoogleEventPage>(answer);
+        Assert.Equal(ETag, page.Events[0].ETag);
+        Assert.Equal(new GoogleEvent("abcdefgh", ETag: null, GoogleEventStatus.Cancelled, UpdatedUtc: null, Start: null, End: null, page.Events[1].Tags), page.Events[1]);
+        Assert.Empty(page.Events[1].Tags);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"abcdefgh"}""")]
+    [InlineData("""{"id":"abcdefgh","status":"confirmed"}""")]
+    [InlineData("""{"id":"abcdefgh","status":"tentative","etag":""}""")]
+    public async Task Get_EventThatIsNotCancelledWithoutAnEtag_IsUnreadable(string body)
+    {
+        // Arrange
+        var client = Client(Json(HttpStatusCode.OK, body));
+
+        // Act
+        var answer = await client.GetAsync(AccessToken, CalendarId, EventId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<GoogleEventAnswer.Unavailable>(answer);
+    }
+
     [Fact]
     public async Task ListTagged_LastEmptyPage_HasNoEventsAndNoToken()
     {
@@ -378,6 +411,8 @@ public sealed class GoogleCalendarEventsClientTests
         { ClientCall.Get, HttpStatusCode.OK, """{"id":"abcdefgh","etag":"\"1\"","end":{"date":"14-12-2026"}}""", typeof(GoogleEventAnswer.Unavailable) },
         { ClientCall.Get, HttpStatusCode.OK, """{"id":"abcdefgh","etag":"\"1\"","start":"synthetic-unreadable-value"}""", typeof(GoogleEventAnswer.Unavailable) },
         { ClientCall.List, HttpStatusCode.OK, """{"items":"synthetic-unreadable-value"}""", typeof(GoogleEventAnswer.Unavailable) },
+        { ClientCall.List, HttpStatusCode.OK, """{"items":[{"id":"abcdefgh","status":"cancelled","etag":7}]}""", typeof(GoogleEventAnswer.Unavailable) },
+        { ClientCall.List, HttpStatusCode.OK, """{"items":[{"id":"abcdefgh","status":"cancelled","start":"synthetic-unreadable-value"}]}""", typeof(GoogleEventAnswer.Unavailable) },
         { ClientCall.List, HttpStatusCode.OK, """{"items":[{"id":"abcdefgh","etag":"\"1\""},{"id":"synthetic-unreadable-value"}]}""", typeof(GoogleEventAnswer.Unavailable) },
         { ClientCall.List, HttpStatusCode.OK, """{"items":[42]}""", typeof(GoogleEventAnswer.Unavailable) },
         { ClientCall.List, HttpStatusCode.OK, """{"items":[], "nextPageToken": }""", typeof(GoogleEventAnswer.Unavailable) },

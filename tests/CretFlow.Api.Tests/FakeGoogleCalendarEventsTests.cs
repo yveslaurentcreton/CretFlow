@@ -85,7 +85,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
 
         // Act
         var inserted = Written(await _client.InsertAsync(AccessToken, CalendarId, body, Token));
-        var updated = Written(await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token));
+        var updated = Written(await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token));
         var edited = _google.EditByHand(body.Id, "Renamed by hand").ETag;
         await _client.DeleteAsync(AccessToken, CalendarId, body.Id, Token);
         var deleted = _google.Event(CalendarId, body.Id)!.ETag;
@@ -168,7 +168,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         _clock.Advance(TimeSpan.FromMinutes(5));
 
         // Act
-        var answer = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, Body("synthetic-event-1", hour: 11) with { Title = "[?] Contoso review" }, inserted.ETag, Token);
+        var answer = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, Body("synthetic-event-1", hour: 11) with { Title = "[?] Contoso review" }, inserted.ETag!, Token);
 
         // Assert
         var updated = Written(answer);
@@ -189,9 +189,9 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         _google.EditByHand(body.Id, "Renamed by hand");
 
         // Act
-        var stale = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
+        var stale = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
         var fresh = Assert.IsType<GoogleEventAnswer.Found>(await _client.GetAsync(AccessToken, CalendarId, body.Id, Token)).Event;
-        var retried = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, fresh.ETag, Token);
+        var retried = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, fresh.ETag!, Token);
 
         // Assert
         Assert.IsType<GoogleEventAnswer.PreconditionFailed>(stale);
@@ -316,6 +316,36 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         Assert.Equal([marker.Id, mine.Id, cancelled.Id], page.Events.Select(listed => listed.Id));
         Assert.True(page.Events[2].IsCancelled);
         Assert.Null(page.NextPageToken);
+    }
+
+    // Google guarantees only the id of a deleted event in a list with showDeleted; the switch lists it that bare.
+    [Fact]
+    public async Task ListTagged_BareCancelledEvents_AreListedWithTheirIdAndStatusOnly()
+    {
+        // Arrange
+        _google.BareCancelledEventsInLists = true;
+        var mine = Body("synthetic-event-1", hour: 9);
+        var cancelled = Body("synthetic-event-2", hour: 10);
+        await _client.InsertAsync(AccessToken, CalendarId, mine, Token);
+        await _client.InsertAsync(AccessToken, CalendarId, cancelled, Token);
+        _google.DeleteByHand(cancelled.Id);
+
+        // Act
+        var page = Page(await _client.ListTaggedAsync(AccessToken, CalendarId, MirrorTags.FlowFilter(FlowId), Monday, Monday.AddDays(1), null, Token));
+        var found = Assert.IsType<GoogleEventAnswer.Found>(await _client.GetAsync(AccessToken, CalendarId, cancelled.Id, Token)).Event;
+
+        // Assert
+        Assert.Equal([mine.Id, cancelled.Id], page.Events.Select(listed => listed.Id));
+        Assert.NotNull(page.Events[0].ETag);
+        var bare = page.Events[1];
+        Assert.True(bare.IsCancelled);
+        Assert.Null(bare.ETag);
+        Assert.Null(bare.UpdatedUtc);
+        Assert.Null(bare.Start);
+        Assert.Null(bare.End);
+        Assert.Empty(bare.Tags);
+        Assert.NotNull(found.ETag);
+        Assert.NotEmpty(found.Tags);
     }
 
     [Fact]
@@ -488,9 +518,9 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
 
         // Act
         var read = await _client.GetAsync(AccessToken, CalendarId, body.Id, Token);
-        var first = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
-        var second = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
-        var third = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
+        var first = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
+        var second = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
+        var third = await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
 
         // Assert
         Assert.IsType<GoogleEventAnswer.Found>(read);
@@ -526,7 +556,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         [
             await _client.InsertAsync(AccessToken, CalendarId, Body("synthetic-event-2", hour: 10), Token),
             await _client.GetAsync(AccessToken, CalendarId, body.Id, Token),
-            await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token),
+            await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token),
             await _client.DeleteAsync(AccessToken, CalendarId, body.Id, Token),
             await _client.ListTaggedAsync(AccessToken, CalendarId, MirrorTags.FlowFilter(FlowId), Monday, Monday.AddDays(1), null, Token),
         ];
@@ -569,7 +599,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
 
         // Act
         var inserted = Written(await _client.InsertAsync(AccessToken, CalendarId, body, Token));
-        await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
+        await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
         await _client.DeleteAsync(AccessToken, CalendarId, body.Id, Token);
 
         // Assert
@@ -621,7 +651,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         var inserted = Written(await _client.InsertAsync(AccessToken, CalendarId, body, Token));
         _clock.Advance(TimeSpan.FromMilliseconds(300));
         await _client.GetAsync(AccessToken, CalendarId, body.Id, Token);
-        await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag, Token);
+        await _client.UpdateAsync(AccessToken, CalendarId, body.Id, body, inserted.ETag!, Token);
         _clock.Advance(TimeSpan.FromSeconds(2));
         await _client.ListTaggedAsync(AccessToken, CalendarId, MirrorTags.FlowFilter(FlowId), Monday, Monday.AddDays(1), null, Token);
         await _client.DeleteAsync(AccessToken, CalendarId, body.Id, Token);

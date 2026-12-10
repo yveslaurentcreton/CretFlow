@@ -270,13 +270,11 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
         return nextPageToken is { Length: > MaximumPageTokenLength } ? Unreadable() : new GoogleEventPage(events, nextPageToken);
     }
 
+    // Google guarantees only the id of a deleted event in a list with showDeleted: a cancelled event needs nothing else,
+    // any other event needs its etag too. A member that is present must be readable.
     private static GoogleEvent? Event(JsonElement item)
     {
-        if (item.ValueKind != JsonValueKind.Object
-            || String(item, "id") is not { Length: <= MaximumIdLength } id
-            || String(item, "etag") is not { Length: <= MaximumIdLength } etag
-            || !TryTime(item, "start", out var start)
-            || !TryTime(item, "end", out var end))
+        if (item.ValueKind != JsonValueKind.Object || String(item, "id") is not { Length: <= MaximumIdLength } id)
         {
             return null;
         }
@@ -287,6 +285,15 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
             "tentative" => GoogleEventStatus.Tentative,
             _ => GoogleEventStatus.Confirmed,
         };
+        var etag = String(item, "etag");
+        if (etag is { Length: > MaximumIdLength }
+            || (etag is null && (status != GoogleEventStatus.Cancelled || item.TryGetProperty("etag", out _)))
+            || !TryTime(item, "start", out var start)
+            || !TryTime(item, "end", out var end))
+        {
+            return null;
+        }
+
         var updated = String(item, "updated") is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) ? value.UtcDateTime : (DateTime?)null;
         return new GoogleEvent(id, etag, status, updated, start, end, PrivateProperties(item));
     }

@@ -10,8 +10,10 @@ public enum GoogleEventStatus
 }
 
 // An event as Google answered it. It holds what the mirror's rules need and no calendar content: no title, location or
-// description. Start and End are null where Google left them out, as it may for a cancelled event.
-public sealed record GoogleEvent(string Id, string ETag, GoogleEventStatus Status, DateTime? UpdatedUtc, GoogleEventTime? Start, GoogleEventTime? End, IReadOnlyDictionary<string, string> Tags)
+// description. Google guarantees only the id of a deleted event in a list with showDeleted, so for a cancelled event
+// ETag, UpdatedUtc, Start, End and Tags may be absent (null, or no tags); an event that is not cancelled always has
+// its ETag.
+public sealed record GoogleEvent(string Id, string? ETag, GoogleEventStatus Status, DateTime? UpdatedUtc, GoogleEventTime? Start, GoogleEventTime? End, IReadOnlyDictionary<string, string> Tags)
 {
     public bool IsCancelled => Status == GoogleEventStatus.Cancelled;
 
