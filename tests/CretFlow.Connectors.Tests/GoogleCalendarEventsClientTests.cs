@@ -284,6 +284,24 @@ public sealed class GoogleCalendarEventsClientTests
         Assert.IsType<GoogleEventAnswer.Unavailable>(answer);
     }
 
+    // Google's bounds are written in whole seconds; the window never becomes narrower than the one asked for.
+    [Fact]
+    public async Task ListTagged_BoundsWithAFractionOfASecond_RoundOutwards()
+    {
+        // Arrange
+        var client = Client(Json(HttpStatusCode.OK, "{}"));
+        var timeMin = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(999);
+        var timeMax = new DateTime(2027, 4, 9, 0, 0, 0, DateTimeKind.Utc).AddTicks(1);
+
+        // Act
+        await client.ListTaggedAsync(AccessToken, CalendarId, MirrorTags.FlowFilter(FlowId), timeMin, timeMax, null, TestContext.Current.CancellationToken);
+
+        // Assert
+        var query = new Uri(Assert.Single(_requests).Uri).Query;
+        Assert.Contains("&timeMin=2026-12-03T00%3A00%3A00Z&", query, StringComparison.Ordinal);
+        Assert.Contains("&timeMax=2027-04-09T00%3A00%3A01Z&", query, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ListTagged_LastEmptyPage_HasNoEventsAndNoToken()
     {

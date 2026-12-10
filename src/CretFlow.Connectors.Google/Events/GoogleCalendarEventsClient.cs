@@ -92,8 +92,8 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
         var path = new StringBuilder(EventsPath(calendarId))
             .Append("?privateExtendedProperty=").Append(Uri.EscapeDataString(privateProperty))
             .Append("&showDeleted=true&singleEvents=true")
-            .Append("&timeMin=").Append(Uri.EscapeDataString(Rfc3339(timeMinUtc, nameof(timeMinUtc))))
-            .Append("&timeMax=").Append(Uri.EscapeDataString(Rfc3339(timeMaxUtc, nameof(timeMaxUtc))))
+            .Append("&timeMin=").Append(Uri.EscapeDataString(Rfc3339(WholeSecondDown(timeMinUtc), nameof(timeMinUtc))))
+            .Append("&timeMax=").Append(Uri.EscapeDataString(Rfc3339(WholeSecondUp(timeMaxUtc), nameof(timeMaxUtc))))
             .Append(CultureInfo.InvariantCulture, $"&maxResults={PageSize}");
         if (pageToken is not null)
         {
@@ -229,6 +229,12 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
     private static string Rfc3339(DateTime value, string name) => value.Kind == DateTimeKind.Local
         ? throw new ArgumentException("The time is in UTC.", name)
         : value.ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", CultureInfo.InvariantCulture);
+
+    // The bounds are written in whole seconds, rounded outwards so that the window is never narrower than asked.
+    private static DateTime WholeSecondDown(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerSecond));
+
+    private static DateTime WholeSecondUp(DateTime value) =>
+        value.Ticks % TimeSpan.TicksPerSecond == 0 || value > DateTime.MaxValue.AddSeconds(-1) ? value : WholeSecondDown(value).AddSeconds(1);
 
     private static string EventsPath(string calendarId)
     {
