@@ -120,4 +120,6 @@ A backup taken while CretFlow ran still names that running container as the
 holder of the instance lease. After a restore, `/readyz` therefore answers 503
 with the failed check `instance lease` for up to two minutes, until that lease
 has expired; then CretFlow takes the lease and becomes ready by itself. The
-pages work in the meantime.
+pages work in the meantime, except for connections: until CretFlow holds the
+lease, requests on connections answer "This CretFlow instance is not active."
+(see [One instance per data directory](installation.md#one-instance-per-data-directory)).

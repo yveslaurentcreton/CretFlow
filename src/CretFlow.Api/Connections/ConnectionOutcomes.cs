@@ -17,7 +17,38 @@ internal sealed class AuthorizationGrant
     public ConnectionReconfiguration? Reconfiguration { get; init; }
 }
 
-internal sealed record ConnectionReconfiguration(ConnectionAppDetails AppDetails, IReadOnlySet<string> RequiredScopes);
+// App details that a re-authorization changes. The secret is an intention, not a copy: keeping it means the secret and
+// expiry date that the connection has when the authorization completes, so a replacement in between stays.
+internal sealed record ConnectionReconfiguration(ProviderSettings Settings, ReconfiguredSecret Secret, IReadOnlySet<string> RequiredScopes)
+{
+    public ConnectionAppDetails AppDetailsFor(Connection connection) => Secret switch
+    {
+        ReconfiguredSecret.New newSecret => new(Settings, newSecret.Secret, newSecret.ExpiresOn),
+        ReconfiguredSecret.None => new(Settings, ClientSecret: null, SecretExpiresOn: null),
+        ReconfiguredSecret.Keep => new(Settings, connection.ClientSecret, connection.SecretExpiresOn),
+        _ => throw new System.Diagnostics.UnreachableException(),
+    };
+}
+
+// What a re-authorization does with the client secret when it completes.
+internal abstract record ReconfiguredSecret
+{
+    private ReconfiguredSecret()
+    {
+    }
+
+    // A secret the owner entered for this authorization, protected, with its optional expiry date.
+    public sealed record New(ProtectedCredential Secret, DateOnly? ExpiresOn) : ReconfiguredSecret
+    {
+        public override string ToString() => nameof(New);
+    }
+
+    // The settings describe a registration without a secret: the stored secret and its expiry date go.
+    public sealed record None : ReconfiguredSecret;
+
+    // The secret and expiry date that the connection has when the authorization completes.
+    public sealed record Keep : ReconfiguredSecret;
+}
 
 internal abstract record AuthorizationCompletion
 {

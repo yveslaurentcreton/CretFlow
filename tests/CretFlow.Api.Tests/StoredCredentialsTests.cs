@@ -142,7 +142,8 @@ public sealed class StoredCredentialsTests : IDisposable
     }
 
     // The second instance's clock is fake and starts before the first instance's lease ends, so the second cannot take
-    // the lease while the first runs. Its check and its lease renewal tick on the same schedule in either order, so
+    // the lease while the first runs; until it does, it refuses requests on connections (S-043), so the connections are
+    // read on the first instance meanwhile. Its check and its lease renewal tick on the same schedule in either order, so
     // the check may see the taken lease one tick later.
     [Fact]
     public async Task SecondInstance_EmptyKeyRingWhileTheFirstHoldsTheLease_ChangesNoConnectionUntilItTakesTheLease()
@@ -158,7 +159,10 @@ public sealed class StoredCredentialsTests : IDisposable
         using var second = new CretFlowApplication(_directory).WithSyntheticProfiles().WithSetting("CRETFLOW_KEYS_DIR", emptyKeys).WithTimeProvider(time);
         using var browser = new Browser(second);
         Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
-        var whileTheFirstRuns = await ListAsync(browser);
+        using var refusedWhileTheFirstRuns = await browser.SendAsync(HttpMethod.Get, "/api/connections");
+        using var firstBrowser = new Browser(first);
+        Assert.Equal(HttpStatusCode.NoContent, await firstBrowser.SignInAsync());
+        var whileTheFirstRuns = await ListAsync(firstBrowser);
         var storedWhileTheFirstRuns = StoredValues();
 
         // Act
@@ -172,6 +176,7 @@ public sealed class StoredCredentialsTests : IDisposable
         var afterTheLease = await ListAsync(browser);
 
         // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refusedWhileTheFirstRuns.StatusCode);
         Assert.Equal(("connected", null), whileTheFirstRuns["Contoso"]);
         Assert.Equal(("connected", null), whileTheFirstRuns["Fabrikam"]);
         Assert.Equal(("reauthorizationRequired", "grantRejected"), whileTheFirstRuns["Northwind Traders"]);

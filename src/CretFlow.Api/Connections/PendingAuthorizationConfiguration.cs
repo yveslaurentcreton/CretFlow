@@ -20,6 +20,7 @@ internal sealed class PendingAuthorizationConfiguration : IEntityTypeConfigurati
         builder.Property(pending => pending.RequestedScopes).HasConversion(ConnectionColumns.Scopes, ConnectionColumns.ScopesComparer);
         builder.Property(pending => pending.ReconfiguredSettings).HasConversion(ConnectionColumns.OptionalSettings);
         builder.Property(pending => pending.ReconfiguredClientSecret).HasConversion(ConnectionColumns.ProtectedCredential);
+        builder.Property(pending => pending.ReconfiguredSecretIntention).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
         builder.Property(pending => pending.ReconfiguredRequiredScopes).HasConversion(ConnectionColumns.OptionalScopes, ConnectionColumns.ScopesComparer);
         builder.Property(pending => pending.Outcome).HasConversion<string>().HasMaxLength(ConnectionColumns.EnumMaximumLength);
         builder.Property(pending => pending.ProviderCode).HasMaxLength(ConnectionColumns.ProviderCodeMaximumLength);

@@ -72,7 +72,7 @@ internal sealed partial class StartAuthorization(
         }
 
         var reconfiguration = IsReconfiguration(connection, request, settings)
-            ? new ConnectionReconfiguration(new ConnectionAppDetails(settings, Protect(details), details.SecretExpiresOn), profile.GetRequiredScopes(settings))
+            ? new ConnectionReconfiguration(settings, Secret(details), profile.GetRequiredScopes(settings))
             : null;
         var requiredScopes = reconfiguration?.RequiredScopes ?? connection.RequiredScopes;
         var requestedScopes = profile.GetRequestedScopes(settings, requiredScopes);
@@ -124,7 +124,8 @@ internal sealed partial class StartAuthorization(
                 .ToDictionary(group => group.Key, group => group.Select(failure => failure.ErrorMessage).ToArray());
     }
 
-    // A new secret replaces the stored one; otherwise the stored secret stays, unless the registration has none.
+    // A new secret replaces the stored one; otherwise the stored secret stays, unless the registration has none. The
+    // stored secret and its expiry date are read here only to check them: the completion keeps what is stored then.
     private static RequestedAppDetails AppDetails(Connection connection, StartAuthorizationRequest request)
     {
         var redirectChoice = ConnectionApiValues.Parse<RedirectChoice>(request.RedirectChoice)!.Value;
@@ -158,8 +159,14 @@ internal sealed partial class StartAuthorization(
     private bool StoredSecretDecrypts(RequestedAppDetails details) =>
         details.StoredSecret is not { } stored || _protector.Unprotect(CredentialKind.ClientSecret, stored) is CredentialUnprotection.Unprotected;
 
-    private ProtectedCredential? Protect(RequestedAppDetails details) =>
-        details.NewSecret is { } newSecret ? _protector.Protect(CredentialKind.ClientSecret, newSecret) : details.StoredSecret;
+    // Only a new secret travels with the pending authorization. Keeping the stored secret is an intention, so a secret
+    // that the owner replaces while the sign-in is open is the one the completion sends and keeps (S-043).
+    private ReconfiguredSecret Secret(RequestedAppDetails details) => details switch
+    {
+        { NewSecret: { } newSecret } => new ReconfiguredSecret.New(_protector.Protect(CredentialKind.ClientSecret, newSecret), details.SecretExpiresOn),
+        { StoredSecret: not null } => new ReconfiguredSecret.Keep(),
+        _ => new ReconfiguredSecret.None(),
+    };
 
     private static bool IsReconfiguration(Connection connection, StartAuthorizationRequest request, ProviderSettings settings) =>
         request.ProviderSettings is not null || request.Secret is not null || settings != connection.Settings;
