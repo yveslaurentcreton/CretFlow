@@ -10,19 +10,19 @@
     <value>Web application</value>
   </data>
   <data name="Permission.calendar.app.created" xml:space="preserve">
-    <value>Lets CretFlow create its own calendars in your Google account and manage their events. CretFlow cannot see or change any other calendar.</value>
+    <value>Create calendars and manage only those CretFlow created.</value>
   </data>
   <data name="Permission.calendar.events.owned" xml:space="preserve">
-    <value>Lets CretFlow create, change and delete events on the calendars you own. Calendars that others share with you are out of reach.</value>
+    <value>Create, change and delete events on calendars you own.</value>
   </data>
   <data name="Permission.calendar.calendarlist.readonly" xml:space="preserve">
-    <value>Lets CretFlow list your calendars, so you can pick the one it writes to.</value>
+    <value>List your calendars to pick the target.</value>
   </data>
   <data name="Permission.openid" xml:space="preserve">
-    <value>Tells CretFlow which Google account signed in.</value>
+    <value>Sign the user in.</value>
   </data>
   <data name="Permission.email" xml:space="preserve">
-    <value>Lets CretFlow show the e-mail address of that account.</value>
+    <value>Show which account is connected.</value>
   </data>
   <data name="Settings.ClientIdNotAGoogleClientId" xml:space="preserve">
     <value>The client id of a Google OAuth client ends in .apps.googleusercontent.com, as the client's page in the Google Cloud console shows it.</value>

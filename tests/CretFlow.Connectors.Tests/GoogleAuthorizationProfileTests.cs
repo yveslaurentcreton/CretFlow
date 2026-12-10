@@ -330,6 +330,17 @@ public sealed class GoogleAuthorizationProfileTests
         Assert.All(accesses.Values.SelectMany(permissions => permissions), permission => Assert.False(string.IsNullOrWhiteSpace(permission.Meaning)));
     }
 
+    // The wizard's panel lists each scope with its meaning in one short line, as the Microsoft 365 panel does.
+    [Fact]
+    public void GetSetupFacts_EveryPermission_HasAMeaningOfAtMost60Characters()
+    {
+        // Act
+        var facts = _profile.GetSetupFacts(new Uri("https://cretflow.example.com"));
+
+        // Assert
+        Assert.All(facts.CalendarAccesses.SelectMany(access => access.Permissions), permission => Assert.InRange(permission.Meaning.Length, 1, 60));
+    }
+
     private TokenResponseReading Read(TokenResponseKind kind, TokenResponse response, ProviderSettings? settings = null, IReadOnlyList<string>? requestedScopes = null) =>
         _profile.ReadTokenResponse(settings ?? Settings(), new TokenResponseContext(kind, requestedScopes ?? CreatedScopes, response));
 
