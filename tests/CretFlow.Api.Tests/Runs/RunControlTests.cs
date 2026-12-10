@@ -340,6 +340,34 @@ public sealed class RunControlTests : IDisposable
     }
 
     [Fact]
+    public async Task Execute_SecondRunOfAFlowWhileOneIsInProgress_StartsNoRun()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", ThreeItems());
+        RunExecution? second = null;
+        _world.Target.Script = async (_, number) =>
+        {
+            if (number == 1)
+            {
+                await using var scope = _world.Application.Services.CreateAsyncScope();
+                second = await scope.ServiceProvider.GetRequiredService<ExecuteRun>().ExecuteAsync(flowId, RunReason.RunNow, CancellationToken.None);
+            }
+
+            return null;
+        };
+
+        // Act
+        var first = await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(new RunExecution.NotStarted(RunNotStartedReason.AlreadyRunning), second);
+        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(first).Outcome);
+        Assert.Single(_world.Source.Reads);
+        Assert.Equal(3, _world.Target.Requests.Count);
+    }
+
+    [Fact]
     public async Task Execute_FlowNotActive_StartsNoRun()
     {
         // Arrange
