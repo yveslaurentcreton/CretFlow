@@ -18,10 +18,10 @@ encrypted, with the key ring in `/keys`
   [Setting up Microsoft 365](microsoft365-setup.md) walks through it, and
   says what to ask the client's IT when the tenant does not let you do it
   yourself.
-- **Google Calendar**: your own Google account, the target that CretFlow
-  writes a calendar to. It needs an OAuth client in a Google Cloud project of
-  your own. The wizard does not offer Google yet in this version; its setup
-  guide follows when it does.
+- **Google Calendar**: your own Google account, for example
+  `alex.example@example.com`, the target that CretFlow writes a calendar to.
+  You need an OAuth client of type "Web application" in a Google Cloud project
+  of your own; [Setting up Google](google-setup.md) walks through it.
 
 ## Add a connection
 
@@ -34,6 +34,10 @@ The guide of the provider describes every step.
 The redirect URI follows from CretFlow's public URL
 ([Choosing the public URL](public-url.md)). Neither Microsoft nor Google has
 to reach CretFlow: the redirect returns in your own browser.
+
+A Google connection ends with one more step, **Calendar**, which chooses the
+calendar CretFlow writes to. [The target calendar](#the-target-calendar)
+describes it.
 
 ## States
 
@@ -67,7 +71,47 @@ Re-authorize with the same account as before; CretFlow refuses another
 account and keeps the connection as it was. For Microsoft 365,
 [Re-authorization](microsoft365-setup.md#re-authorization) and
 [Troubleshooting](microsoft365-setup.md#troubleshooting) explain the causes
-and every error code.
+and every error code; for Google,
+[Re-authorization](google-setup.md#re-authorization) and
+[Troubleshooting](google-setup.md#troubleshooting). A Google connection that
+needs re-authorization about seven days after each sign-in belongs to a
+Google project in Testing; the attention list then says so.
+
+## Google connections
+
+A Google row shows, below its name, "Google Calendar", the calendar access
+(`calendar.app.created` or `calendar.events.owned`) and the target calendar,
+for example "target Clients". The account column shows the Google account and
+"Google account". A connected row without a target says "no target calendar
+yet" and has **Choose calendar** as its button. When Google limited the
+access in time, the state column also shows "Access granted until" with the
+date.
+
+A Google connection has the same states as a Microsoft 365 connection, except
+the secret expiry: a Google client secret has no expiry date in CretFlow.
+Its menu holds **Sign in** while it is pending and **Re-authorize**
+otherwise, **Update secret**, **Choose calendar**, **Rename** and **Remove**.
+
+The calendar access, chosen in the wizard, stays as it is: a re-authorization
+keeps it, and changing it means removing the connection and adding it again
+([Calendar access](google-setup.md#calendar-access)).
+
+### The target calendar
+
+The wizard's step **Calendar** chooses the calendar CretFlow writes mirrored
+events to:
+
+- with **Let CretFlow create its own calendar**, you enter the **Name of the
+  new calendar** (**Clients** by default) and select **Create**. CretFlow
+  creates the calendar in your Google account and makes it the target at
+  once;
+- with **Use a calendar I already own**, you pick one under **Calendars you
+  own** and select **Use this calendar**. Calendars only shared with the
+  account are not listed.
+
+**Skip for now** leaves the connection without a target; **Choose calendar**
+on its row opens the same step later, and also changes the target of a
+connection that has one. A re-authorization keeps the target calendar.
 
 ## Rename and remove
 
@@ -75,8 +119,9 @@ The menu of a connection holds **Rename** and **Remove**.
 
 - **Rename** changes only the name that flows and activity show.
 - **Remove** deletes the stored tokens and the client secret of the
-  connection. The app registration at the provider stays as it is; delete it
-  there when you no longer need it.
+  connection. The app registration or OAuth client at the provider stays as
+  it is, and so do the calendars at Google; delete them there when you no
+  longer need them.
 
 ## One instance at a time
 

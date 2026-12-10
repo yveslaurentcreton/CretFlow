@@ -1,7 +1,9 @@
 using CretFlow.Api.Access;
 using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
+using CretFlow.Api.Flows;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -9,6 +11,10 @@ namespace CretFlow.Api.Data;
 
 internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> options) : IdentityUserContext<OwnerUser>(options), IUnitOfWork
 {
+    private const int SqliteConstraint = 19;
+    private const int SqliteConstraintPrimaryKey = 1555;
+    private const int SqliteConstraintUnique = 2067;
+
     public DbSet<InstanceLease> InstanceLeases => Set<InstanceLease>();
 
     public DbSet<Connection> Connections => Set<Connection>();
@@ -16,6 +22,12 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
     public DbSet<PendingAuthorization> PendingAuthorizations => Set<PendingAuthorization>();
 
     public DbSet<AttentionItem> AttentionItems => Set<AttentionItem>();
+
+    public DbSet<Flow> Flows => Set<Flow>();
+
+    public DbSet<FlowVersion> FlowVersions => Set<FlowVersion>();
+
+    public DbSet<FlowDefaults> FlowDefaults => Set<FlowDefaults>();
 
     async Task<int> IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -27,19 +39,33 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
         {
             throw new ConcurrentUpdateException(exception);
         }
+        catch (DbUpdateException exception) when (IsEarlierFlowVersionKeptMeanwhile(exception))
+        {
+            throw new ConcurrentUpdateException(exception);
+        }
     }
+
+    // Two saves of one flow's definition that read the same version each keep that version under FlowVersions. The
+    // later one may insert that row before its flow's version check runs, and then loses on the row's key rather than
+    // on the check: the same lost race. Only a save of flows and their versions is read this way.
+    private static bool IsEarlierFlowVersionKeptMeanwhile(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: SqliteConstraint, SqliteExtendedErrorCode: SqliteConstraintPrimaryKey or SqliteConstraintUnique }
+        && exception.Entries.Any(entry => entry is { Entity: FlowVersion, State: EntityState.Added })
+        && exception.Entries.All(entry => entry.Entity is FlowVersion or Flow);
 
     void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         AdvanceConnectionVersions();
+        AdvanceFlowVersions();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         AdvanceConnectionVersions();
+        AdvanceFlowVersions();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
@@ -70,6 +96,16 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
         foreach (var connection in changed)
         {
             var version = Entry(connection).Property(entry => entry.Version);
+            version.CurrentValue = version.OriginalValue + 1;
+        }
+    }
+
+    // The same for flows: a definition save, a run's record and a pause by the executor each lose to a save since.
+    private void AdvanceFlowVersions()
+    {
+        foreach (var flow in ChangeTracker.Entries<Flow>().Where(entry => entry.State is EntityState.Modified))
+        {
+            var version = flow.Property(entry => entry.Version);
             version.CurrentValue = version.OriginalValue + 1;
         }
     }

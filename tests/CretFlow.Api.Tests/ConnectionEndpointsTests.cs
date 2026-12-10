@@ -413,6 +413,8 @@ public sealed class ConnectionEndpointsTests : IDisposable
         return (await ReadAsync(response)).GetProperty("id").GetGuid();
     }
 
+    // The authorization starts now on the application's clock. A fixed date would age with the calendar: once it is
+    // 24 hours old, the start of the cleanup of old authorizations deletes it, whenever that start gets a thread.
     internal static async Task AddCalendarAndPendingAuthorizationAsync(CretFlowApplication application, Guid connectionId, string pkceVerifier = "synthetic-pkce-verifier-1")
     {
         await using var scope = application.Services.CreateAsyncScope();
@@ -431,7 +433,7 @@ public sealed class ConnectionEndpointsTests : IDisposable
                 RedirectUri = new Uri("http://localhost/cretflow/oauth/callback"),
                 RequestedScopes = [SyntheticAuthorizationProfile.RequiredScope],
             },
-            ConnectionSeed.ConsentedAt));
+            scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime));
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 

@@ -2,9 +2,11 @@
 
 `CRETFLOW_PUBLIC_URL` is the address at which your browser reaches CretFlow,
 for example `http://localhost:8080` or `https://cretflow.example.com`. CretFlow
-uses it for links it builds and, once connections exist, as the base of the
-address Microsoft and Google send your browser back to after you sign in
-there: `<public URL>/oauth/callback`. **Settings** will show both.
+uses it for links it builds and as the base of the address Microsoft and
+Google send your browser back to after you sign in there:
+`<public URL>/oauth/callback`, or a `localhost` address when the public URL
+does not allow it ([below](#what-google-and-microsoft-accept)). **Settings**
+will show both.
 
 The value must be an absolute `http` or `https` URL without a query or a
 fragment. A path is allowed when CretFlow is served below one, for example
@@ -47,20 +49,34 @@ that the reverse proxy reaches, not on the internet.
 
 ## What Google and Microsoft accept
 
-These rules decide which public URL works for connections:
+After you sign in at Google or Microsoft, the provider sends your browser back
+to a redirect URI. Which one CretFlow uses follows from the public URL, and the
+wizard shows it with a **Copy** button:
 
-- **Google** accepts a redirect address only when it is HTTPS on a host whose
+| Redirect | Register at the provider | Used when | After the sign-in |
+| --- | --- | --- | --- |
+| Google, public | `<public URL>/oauth/callback`, for example `https://cretflow.example.com/oauth/callback` | the public URL is `https` and its host is under a public top-level domain, or its host is `localhost` | you return to CretFlow automatically |
+| Google, localhost | `http://localhost/cretflow/oauth/callback`; when the public URL is `http://localhost:8080`, `http://localhost:8080/cretflow/oauth/callback` | always offered; the only choice when Google would refuse the public one | paste-back; automatic when CretFlow runs at `http://localhost` |
+| Microsoft 365, Web | `<public URL>/oauth/callback` | the public URL is `https`, or its host is `localhost` | you return to CretFlow automatically |
+| Microsoft 365, Mobile and desktop | `http://localhost/cretflow/oauth/callback` | always | paste-back; automatic when CretFlow runs at `http://localhost` |
+
+- **Google** accepts a redirect URI only when it is HTTPS on a host whose
   top-level domain is on the [public suffix list](https://publicsuffix.org),
   such as `.com` or `.org`, or when it is `localhost`. It refuses an IP
   address and private top-level domains such as `.lan`, `.local` and
+  `.internal`; CretFlow also refuses names under `.arpa`, such as
   `.home.arpa`. A name such as `cretflow.example.com` that resolves only
   inside your network is enough: Google never connects to CretFlow, it only
-  sends your browser back to it.
-- **Microsoft 365** accepts an HTTPS address for its "Web" app registrations.
-  Its "Mobile and desktop" registrations use a `localhost` address instead
+  sends your browser back to it. Google compares the redirect URI exactly, so
+  the localhost redirect carries CretFlow's port when CretFlow runs at
+  `localhost`, and none otherwise
+  ([Setting up Google](google-setup.md#redirect-uri)).
+- **Microsoft 365** accepts an `http` redirect URI only for `localhost`, and
+  ignores the port of a `localhost` redirect
   ([Setting up Microsoft 365](microsoft365-setup.md#shapes)).
 
-When your public URL does not meet these rules, for example `http://localhost:8080`
-or `https://cretflow.home.arpa`, CretFlow will offer a `localhost` redirect
-for both providers: after signing in, the browser lands on a `localhost`
-address that does not load, and you paste that address into CretFlow.
+"Paste-back" means: after signing in, the browser lands on a `localhost`
+address that does not load, and you copy that address from the address bar
+into the wizard. With a public URL such as `https://cretflow.home.arpa`,
+Google completes this way; with `http://cretflow.example.com`, both providers
+do.
