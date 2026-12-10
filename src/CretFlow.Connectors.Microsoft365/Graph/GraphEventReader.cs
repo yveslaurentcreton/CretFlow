@@ -142,7 +142,9 @@ internal static class GraphEventReader
         return value;
     }
 
-    // False for a link member that is present but not an absolute address; true with null when it is absent.
+    // False for a link member that is present but not an absolute http or https address; true with null when it is
+    // absent. The scheme check keeps a path such as "/v1.0/..." unreadable on every platform: on Linux and macOS .NET
+    // reads it as an absolute file address.
     private static bool TryLink(JsonElement root, string name, out Uri? link)
     {
         link = null;
@@ -151,7 +153,15 @@ internal static class GraphEventReader
             return true;
         }
 
-        return value.ValueKind == JsonValueKind.String && Uri.TryCreate(value.GetString(), UriKind.Absolute, out link);
+        if (value.ValueKind != JsonValueKind.String
+            || !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var address)
+            || (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp))
+        {
+            return false;
+        }
+
+        link = address;
+        return true;
     }
 
     private static JsonElement? ObjectMember(JsonElement item, string name) =>

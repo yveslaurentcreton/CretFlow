@@ -290,6 +290,8 @@ public sealed class GraphCalendarClientTests
     [InlineData("""{"value":[]}""")]
     [InlineData("""{"value":[],"@odata.nextLink":"https://graph.microsoft.com/n","@odata.deltaLink":"https://graph.microsoft.com/d"}""")]
     [InlineData("""{"value":[],"@odata.nextLink":"synthetic-unreadable-value"}""")]
+    [InlineData("""{"value":[],"@odata.nextLink":"/v1.0/me/calendarView/delta?$skiptoken=synthetic-unreadable-value"}""")]
+    [InlineData("""{"value":[],"@odata.deltaLink":"file:///v1.0/me/calendarView/delta?$deltatoken=synthetic-unreadable-value"}""")]
     [InlineData("""{"value":[],"@odata.deltaLink":42}""")]
     [InlineData("""{"value":[42],"@odata.deltaLink":"https://graph.microsoft.com/d"}""")]
     [InlineData("""{"value":[{"subject":"synthetic-unreadable-value","start":{"dateTime":"2026-12-14T09:00:00","timeZone":"UTC"},"end":{"dateTime":"2026-12-14T10:00:00","timeZone":"UTC"}}],"@odata.deltaLink":"https://graph.microsoft.com/d"}""")]
