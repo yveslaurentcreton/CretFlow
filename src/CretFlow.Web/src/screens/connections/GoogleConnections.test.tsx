@@ -1056,4 +1056,27 @@ describe('Google row', () => {
     expect(calls(targetKey)).toEqual([{ calendarId: 'calendar-clients-1' }]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  it('chooseCalendar_RowMenuCreateThenClose_ReloadsTheList', async () => {
+    // Arrange
+    serveCalendarStep(google({ targetCalendarId: 'calendar-clients-1', targetCalendarName: 'Clients' }), [], {
+      [createKey]: (body) => ({ status: 201, body: { id: 'calendar-fabrikam-2', name: (body as { name: string }).name } }),
+    });
+    const page = await renderAt('/connections');
+    await click(rowOf(page, 'Personal Google').querySelector('[aria-haspopup="menu"]') as HTMLElement);
+    await click(button(page, 'Choose calendar'));
+    const hint = dialog().textContent;
+    await type(field(dialog(), 'Name of the new calendar'), 'Fabrikam');
+    await click(button(dialog(), 'Create'));
+    const readsBefore = calls('GET /api/connections').length;
+
+    // Act
+    await click(dialog().querySelector('[aria-label="Close"]') as HTMLElement);
+
+    // Assert
+    expect(hint).toContain('The new calendar replaces the current target.');
+    expect(calls(targetKey)).toHaveLength(0);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(calls('GET /api/connections').length).toBe(readsBefore + 1);
+  });
 });
