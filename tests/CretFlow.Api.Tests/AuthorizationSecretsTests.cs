@@ -6,11 +6,13 @@ using Microsoft.Extensions.Time.Testing;
 namespace CretFlow.Api.Tests;
 
 // Codes, verifiers, secrets and tokens never leave (REQ-055): every response of a session through the authorization
-// endpoints and the token source, and every log entry down to Trace, is searched for each value the fake token
+// endpoints, the token source, a connection set aside, its attention items, its re-authorization and a secret replaced
+// with the refresh that follows it, and every log entry down to Trace, is searched for each value the fake token
 // endpoint issued or received.
 public sealed class AuthorizationSecretsTests : IDisposable
 {
     private const string NewSecret = "synthetic-client-secret-8";
+    private const string ReplacementSecret = "synthetic-client-secret-9";
 
     private readonly TestDirectory _directory = new();
     private readonly FakeTokenEndpoint _tokenEndpoint = new();
@@ -65,14 +67,28 @@ public sealed class AuthorizationSecretsTests : IDisposable
         tokens.Add(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
         await browser.StatusAsync(HttpMethod.Get, "/api/connections");
         await browser.StatusAsync(HttpMethod.Get, $"/api/connections/{connectionId}");
+        await browser.StatusAsync(HttpMethod.Get, "/api/attention?state=open");
+        var (reauthorized, reauthorizedRedirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId);
+        reauthorizedRedirect.Dispose();
+        await OAuthFlow.OutcomeAsync(browser, connectionId, reauthorized.AuthorizationId);
+        _clock.Advance(TimeSpan.FromHours(1));
+        _tokenEndpoint.AnswerNext(HttpStatusCode.Unauthorized, "invalid_client");
+        tokens.Add(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
+        var replaced = await browser.StatusAsync(HttpMethod.Put, $"/api/connections/{connectionId}/secret", new { secret = ReplacementSecret });
+        await browser.StatusAsync(HttpMethod.Get, "/api/attention?state=open");
+        await browser.StatusAsync(HttpMethod.Get, "/api/attention?state=resolved");
 
         // Assert
         Assert.IsType<AccessTokenResult.Issued>(tokens[0]);
         Assert.IsType<AccessTokenResult.Issued>(tokens[1]);
         Assert.IsType<AccessTokenResult.TemporarilyUnavailable>(tokens[2]);
         Assert.IsType<AccessTokenResult.ReauthorizationRequired>(tokens[3]);
+        Assert.Equal(ReauthorizationReason.ClientRejected, Assert.IsType<AccessTokenResult.ReauthorizationRequired>(tokens[4]).Reason);
+        Assert.Equal(HttpStatusCode.NoContent, replaced);
+        Assert.Contains(_tokenEndpoint.Requests, request => request.Form.GetValueOrDefault("client_secret") == ReplacementSecret);
+        Assert.Contains(capture.Responses, response => response.Contains("\"kind\":\"connection.reauthorizationRequired\"", StringComparison.Ordinal));
         Assert.Contains(_tokenEndpoint.Requests, request => request.GrantType == "refresh_token");
-        string[] forbidden = [.. _tokenEndpoint.IssuedAndReceivedValues, NewSecret, replayCode, .. tokens.OfType<AccessTokenResult.Issued>().Select(token => token.AccessToken)];
+        string[] forbidden = [.. _tokenEndpoint.IssuedAndReceivedValues, NewSecret, ReplacementSecret, replayCode, .. tokens.OfType<AccessTokenResult.Issued>().Select(token => token.AccessToken)];
         Assert.True(forbidden.Length >= 12, $"Only {forbidden.Length} values were searched for.");
         Assert.Contains(application.Logs.Entries, entry => entry.Category.StartsWith("System.Net.Http.HttpClient", StringComparison.Ordinal));
         // Without the first line of each capture: it quotes the request, whose redirect address carries the code.

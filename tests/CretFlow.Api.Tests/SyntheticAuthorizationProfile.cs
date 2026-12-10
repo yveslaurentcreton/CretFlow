@@ -79,7 +79,7 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
         return new TokenResponseReading.Accepted(grantedScopes, Account(context.Response.IdToken), GrantLifetime: null);
     }
 
-    public ProviderErrorExplanation ExplainError(ProviderError providerError) => providerError.Error == ExplainedError
+    public ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage) => providerError.Error == ExplainedError
         ? new(providerError.Error, providerError.Error, Explanation, "Sign in again and accept.", GuideSection)
         : new(providerError.Error, providerError.Error, Explanation: null, Action: null, GuideSection: null);
 

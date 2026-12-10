@@ -23,16 +23,17 @@ internal static class ConnectionEndpoints
         return endpoints;
     }
 
-    private static async Task<Ok<ListConnectionsResponse>> ListAsync(ListConnections listConnections, CancellationToken cancellationToken)
+    private static async Task<Ok<ListConnectionsResponse>> ListAsync(ListConnections listConnections, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var connections = await listConnections.ExecuteAsync(cancellationToken);
-        return TypedResults.Ok(new ListConnectionsResponse([.. connections.Select(connection => connection.ToListItem())]));
+        var today = Today(timeProvider);
+        return TypedResults.Ok(new ListConnectionsResponse([.. connections.Select(connection => connection.ToListItem(today))]));
     }
 
-    private static async Task<Results<Ok<GetConnectionResponse>, NotFound>> GetAsync(Guid id, GetConnection getConnection, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<GetConnectionResponse>, NotFound>> GetAsync(Guid id, GetConnection getConnection, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var connection = await getConnection.ExecuteAsync(id, cancellationToken);
-        return connection is null ? TypedResults.NotFound() : TypedResults.Ok(connection.ToGetResponse());
+        return connection is null ? TypedResults.NotFound() : TypedResults.Ok(connection.ToGetResponse(Today(timeProvider)));
     }
 
     // What the wizard shows before sign-in, from the profile that builds the requests, for CretFlow's public URL.
@@ -72,6 +73,7 @@ internal static class ConnectionEndpoints
         CreateConnectionRequest request,
         IValidator<CreateConnectionRequest> validator,
         CreateConnection createConnection,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (await validator.ValidationProblemAsync(request, cancellationToken) is { } invalid)
@@ -82,7 +84,7 @@ internal static class ConnectionEndpoints
         var outcome = await createConnection.ExecuteAsync(request, cancellationToken);
         return outcome switch
         {
-            CreateConnectionOutcome.Created created => TypedResults.Created($"/api/connections/{created.Connection.Id}", created.Connection.ToCreateResponse()),
+            CreateConnectionOutcome.Created created => TypedResults.Created($"/api/connections/{created.Connection.Id}", created.Connection.ToCreateResponse(Today(timeProvider))),
             CreateConnectionOutcome.Invalid refused => TypedResults.ValidationProblem(refused.Errors),
             CreateConnectionOutcome.DuplicateLabel duplicate => DuplicateLabel(duplicate.Existing),
             _ => throw new System.Diagnostics.UnreachableException(),
@@ -163,7 +165,12 @@ internal static class ConnectionEndpoints
             ["existingConnectionLabel"] = existing.Label,
         });
 
-    private static ListConnectionsResponse.Connection ToListItem(this Connection connection)
+    private static DateOnly Today(TimeProvider timeProvider) => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+
+    private static string? ExpiryDateStatus(Connection connection) =>
+        connection is { HasSecretExpiry: true, SecretExpiresOn: null } ? "unknown" : null;
+
+    private static ListConnectionsResponse.Connection ToListItem(this Connection connection, DateOnly today)
     {
         return new ListConnectionsResponse.Connection
         {
@@ -182,6 +189,8 @@ internal static class ConnectionEndpoints
             ProviderCode = connection.ProviderCode,
             SecretSet = connection.ClientSecret is not null,
             SecretExpiresOn = connection.SecretExpiresOn,
+            Warning = ConnectionApiValues.Of(connection.SecretWarningOn(today)),
+            ExpiryDateStatus = ExpiryDateStatus(connection),
             GrantedScopes = Sorted(connection.GrantedScopes),
             RequiredScopes = Sorted(connection.RequiredScopes),
             ConsentedAt = connection.ConsentedAt,
@@ -192,7 +201,7 @@ internal static class ConnectionEndpoints
         };
     }
 
-    private static GetConnectionResponse ToGetResponse(this Connection connection)
+    private static GetConnectionResponse ToGetResponse(this Connection connection, DateOnly today)
     {
         return new GetConnectionResponse
         {
@@ -211,6 +220,8 @@ internal static class ConnectionEndpoints
             ProviderCode = connection.ProviderCode,
             SecretSet = connection.ClientSecret is not null,
             SecretExpiresOn = connection.SecretExpiresOn,
+            Warning = ConnectionApiValues.Of(connection.SecretWarningOn(today)),
+            ExpiryDateStatus = ExpiryDateStatus(connection),
             GrantedScopes = Sorted(connection.GrantedScopes),
             RequiredScopes = Sorted(connection.RequiredScopes),
             ConsentedAt = connection.ConsentedAt,
@@ -221,7 +232,7 @@ internal static class ConnectionEndpoints
         };
     }
 
-    private static CreateConnectionResponse ToCreateResponse(this Connection connection)
+    private static CreateConnectionResponse ToCreateResponse(this Connection connection, DateOnly today)
     {
         return new CreateConnectionResponse
         {
@@ -240,6 +251,8 @@ internal static class ConnectionEndpoints
             ProviderCode = connection.ProviderCode,
             SecretSet = connection.ClientSecret is not null,
             SecretExpiresOn = connection.SecretExpiresOn,
+            Warning = ConnectionApiValues.Of(connection.SecretWarningOn(today)),
+            ExpiryDateStatus = ExpiryDateStatus(connection),
             GrantedScopes = Sorted(connection.GrantedScopes),
             RequiredScopes = Sorted(connection.RequiredScopes),
             ConsentedAt = connection.ConsentedAt,

@@ -27,6 +27,8 @@ internal sealed class ConnectionRepository(CretFlowDbContext database) : IConnec
     public void Add(Connection connection) => _database.Connections.Add(connection);
 
     public void Remove(Connection connection) => _database.Connections.Remove(connection);
+
+    public void MarkChanged(Connection connection) => _database.Entry(connection).Property(entry => entry.Version).IsModified = true;
 }
 
 internal sealed class PendingAuthorizationRepository(CretFlowDbContext database) : IPendingAuthorizationRepository

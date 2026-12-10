@@ -18,6 +18,7 @@ internal sealed partial class CompleteAuthorization(
     ICredentialProtector protector,
     ITokenEndpointClient tokenEndpoint,
     AccessTokenCache accessTokens,
+    ConnectionAttention attention,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
     ILogger<CompleteAuthorization> logger)
@@ -29,12 +30,14 @@ internal sealed partial class CompleteAuthorization(
     private readonly ICredentialProtector _protector = protector;
     private readonly ITokenEndpointClient _tokenEndpoint = tokenEndpoint;
     private readonly AccessTokenCache _accessTokens = accessTokens;
+    private readonly ConnectionAttention _attention = attention;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly ILogger<CompleteAuthorization> _logger = logger;
 
-    // The access token of a completed grant, remembered only once the grant is saved.
+    // The access token of a completed grant and its connection, remembered only once the grant is saved.
     private CachedAccessToken? _grantedAccessToken;
+    private Connection? _grantedConnection;
 
     public async Task<CompleteAuthorizationOutcome> ExecuteAsync(AuthorizationAnswer answer, CancellationToken cancellationToken)
     {
@@ -76,9 +79,9 @@ internal sealed partial class CompleteAuthorization(
         {
             await RedeemAsync(pending, answer, stopping);
             await _unitOfWork.SaveChangesAsync(stopping);
-            if (_grantedAccessToken is { } accessToken)
+            if (_grantedAccessToken is { } accessToken && _grantedConnection is { } granted)
             {
-                _accessTokens.Remember(pending.ConnectionId, accessToken);
+                _accessTokens.Remember(pending.ConnectionId, accessToken, granted.Version);
             }
         }
         catch (ConcurrentUpdateException)
@@ -112,7 +115,7 @@ internal sealed partial class CompleteAuthorization(
         if (answer.Error is { } error)
         {
             var providerError = new ProviderError(error, answer.ErrorDescription, []);
-            FailAtProvider(pending, providerError, profile.ExplainError(providerError).Code);
+            FailAtProvider(pending, providerError, ProviderErrorStage.Redirect, profile);
             return;
         }
 
@@ -141,7 +144,7 @@ internal sealed partial class CompleteAuthorization(
                 await AcceptAsync(pending, connection, profile, settings, requestedScopes, issued.Response, cancellationToken);
                 break;
             case TokenEndpointAnswer.Refused refused:
-                FailAtProvider(pending, refused.Error, profile.ExplainError(refused.Error).Code);
+                FailAtProvider(pending, refused.Error, ProviderErrorStage.Redemption, profile);
                 break;
             case TokenEndpointAnswer.Unavailable unavailable:
                 Refuse(pending, AuthorizationFailureReason.ProviderUnavailable, unavailable.Cause);
@@ -250,8 +253,11 @@ internal sealed partial class CompleteAuthorization(
         switch (completion)
         {
             case AuthorizationCompletion.Completed:
+                await _attention.ConnectedAsync(connection, now.UtcDateTime, cancellationToken);
+                await _attention.CheckSecretAsync(connection, now.UtcDateTime, cancellationToken);
                 pending.Complete();
                 _grantedAccessToken = CachedAccessToken.From(response, now);
+                _grantedConnection = connection;
                 LogCompleted(_logger, pending.Id, connection.Id);
                 break;
             case AuthorizationCompletion.AccountMismatch:
@@ -295,9 +301,9 @@ internal sealed partial class CompleteAuthorization(
     private string? Unprotect(CredentialKind kind, ProtectedCredential value) =>
         _protector.Unprotect(kind, value) is CredentialUnprotection.Unprotected unprotected ? unprotected.Value : null;
 
-    private void FailAtProvider(PendingAuthorization pending, ProviderError providerError, string providerCode)
+    private void FailAtProvider(PendingAuthorization pending, ProviderError providerError, ProviderErrorStage stage, IAuthorizationProfile profile)
     {
-        pending.FailAtProvider(providerError, providerCode);
+        pending.FailAtProvider(providerError, profile.ExplainError(providerError, stage).Code, stage);
         LogFailedAtProvider(_logger, pending.Id, pending.ConnectionId, pending.ProviderCode!);
     }
 

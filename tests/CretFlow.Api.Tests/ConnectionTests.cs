@@ -482,6 +482,141 @@ public sealed class ConnectionTests
     }
 
     [Fact]
+    public void RecordRefresh_DirectlyAfterTheSecretOfAClientRejectedConnectionWasReplaced_ConnectsItAgain()
+    {
+        // Arrange
+        var connection = Connected();
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "AADSTS7000222");
+        connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), new DateOnly(2028, 1, 31));
+
+        // Act
+        var change = connection.RecordRefresh(SecondToken, [CalendarScope], Now.AddHours(1));
+
+        // Assert
+        Assert.IsType<ConnectionChange.Applied>(change);
+        Assert.Equal(ConnectionState.Connected, connection.State);
+        Assert.Null(connection.Reason);
+        Assert.Null(connection.ProviderCode);
+        Assert.Equal(SecondToken, connection.RefreshToken);
+        Assert.Equal(Now.AddHours(1), connection.LastRefreshAt);
+        Assert.False(connection.AwaitsRefreshAfterSecretReplaced);
+    }
+
+    [Fact]
+    public void RequireReauthorization_DirectlyAfterTheSecretOfAClientRejectedConnectionWasReplaced_KeepsItAsideWithTheNewCode()
+    {
+        // Arrange
+        var connection = Connected();
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "AADSTS7000222");
+        connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), expiresOn: null);
+
+        // Act
+        var change = connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "AADSTS7000215");
+
+        // Assert
+        Assert.IsType<ConnectionChange.Applied>(change);
+        Assert.Equal(ConnectionState.ReauthorizationRequired, connection.State);
+        Assert.Equal(ReauthorizationReason.ClientRejected, connection.Reason);
+        Assert.Equal("AADSTS7000215", connection.ProviderCode);
+        Assert.False(connection.AwaitsRefreshAfterSecretReplaced);
+    }
+
+    [Fact]
+    public void RecordRefresh_AfterTheRefreshThatFollowedTheReplacement_IsRefusedAgain()
+    {
+        // Arrange
+        var connection = Connected();
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "AADSTS7000222");
+        connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), expiresOn: null);
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "AADSTS7000215");
+        var before = Describe(connection);
+
+        // Act
+        var refresh = connection.RecordRefresh(SecondToken, [CalendarScope], Now.AddHours(1));
+        var requirement = connection.RequireReauthorization(ReauthorizationReason.GrantRejected, "invalid_grant");
+
+        // Assert
+        Assert.IsType<ConnectionChange.Refused>(refresh);
+        Assert.IsType<ConnectionChange.Refused>(requirement);
+        Assert.Equal(before, Describe(connection));
+    }
+
+    [Theory]
+    [InlineData(ReauthorizationReason.KeysMissing)]
+    [InlineData(ReauthorizationReason.GrantRejected)]
+    [InlineData(ReauthorizationReason.ScopeMissing)]
+    [InlineData(ReauthorizationReason.PolicyBlocked)]
+    public void RecordRefresh_AfterTheSecretWasReplacedForAnotherReason_IsRefusedAndChangesNothing(ReauthorizationReason reason)
+    {
+        // Arrange
+        var connection = Connected();
+        connection.RequireReauthorization(reason, "synthetic-provider-code");
+        Assert.IsType<SecretReplacement.Replaced>(connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), expiresOn: null));
+        var before = Describe(connection);
+
+        // Act
+        var refresh = connection.RecordRefresh(SecondToken, [CalendarScope], Now.AddHours(1));
+        var requirement = connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "invalid_client");
+
+        // Assert
+        Assert.IsType<ConnectionChange.Refused>(refresh);
+        Assert.IsType<ConnectionChange.Refused>(requirement);
+        Assert.False(connection.AwaitsRefreshAfterSecretReplaced);
+        Assert.Equal(before, Describe(connection));
+    }
+
+    [Fact]
+    public void RecordRefresh_SecretReplacedWhileConnectedThenRejected_IsRefused()
+    {
+        // Arrange
+        var connection = Connected();
+        connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), expiresOn: null);
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "invalid_client");
+        var before = Describe(connection);
+
+        // Act
+        var change = connection.RecordRefresh(SecondToken, [CalendarScope], Now.AddHours(1));
+
+        // Assert
+        Assert.IsType<ConnectionChange.Refused>(change);
+        Assert.Equal(before, Describe(connection));
+    }
+
+    [Fact]
+    public void RecordRefresh_ClientRejectedWithARefusedReplacement_IsRefused()
+    {
+        // Arrange
+        var connection = Google(CalendarAccess.Created);
+        Assert.IsType<AuthorizationCompletion.Completed>(connection.CompleteAuthorization(Grant(Account, FirstToken, CalendarScope), Now));
+        connection.RequireReauthorization(ReauthorizationReason.ClientRejected, "invalid_client");
+        Assert.IsType<SecretReplacement.Refused>(connection.ReplaceSecret(new ProtectedCredential("protected-client-secret-2"), new DateOnly(2028, 1, 31)));
+
+        // Act
+        var change = connection.RecordRefresh(SecondToken, [CalendarScope], Now.AddHours(1));
+
+        // Assert
+        Assert.IsType<ConnectionChange.Refused>(change);
+        Assert.Equal(ConnectionState.ReauthorizationRequired, connection.State);
+    }
+
+    [Theory]
+    [InlineData(2027, 5, 30, null)]
+    [InlineData(2027, 5, 31, "secretExpiresSoon")]
+    [InlineData(2027, 6, 30, "secretExpiresSoon")]
+    [InlineData(2027, 7, 1, "secretExpired")]
+    public void SecretWarningOn_ByTheUtcDate_WarnsFrom30DaysBeforeTheExpiryDate(int year, int month, int day, string? expected)
+    {
+        // Arrange
+        var connection = MicrosoftWeb();
+
+        // Act
+        var warning = connection.SecretWarningOn(new DateOnly(year, month, day));
+
+        // Assert
+        Assert.Equal(expected, ConnectionApiValues.Of(warning));
+    }
+
+    [Fact]
     public void ReplaceSecret_GoogleWithExpiryDate_IsRefused()
     {
         // Arrange

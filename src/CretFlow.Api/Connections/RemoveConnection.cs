@@ -2,19 +2,24 @@ using CretFlow.Api.Data;
 
 namespace CretFlow.Api.Connections;
 
-// A save that loses to another writer of the connection is tried once more on fresh data, since the owner asked for
+// Its open attention items are resolved in the same save. A save that loses to another writer of the connection is
+// tried once more on fresh data, since the owner asked for
 // the removal whatever changed; a second loss answers Conflict.
 internal sealed partial class RemoveConnection(
     IConnectionRepository connections,
     IConnectionUsage usage,
     IUnitOfWork unitOfWork,
     AccessTokenCache accessTokens,
+    ConnectionAttention attention,
+    TimeProvider timeProvider,
     ILogger<RemoveConnection> logger)
 {
     private readonly IConnectionRepository _connections = connections;
     private readonly IConnectionUsage _usage = usage;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly AccessTokenCache _accessTokens = accessTokens;
+    private readonly ConnectionAttention _attention = attention;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<RemoveConnection> _logger = logger;
 
     public async Task<RemoveConnectionOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken)
@@ -53,6 +58,7 @@ internal sealed partial class RemoveConnection(
         }
 
         _connections.Remove(connection);
+        await _attention.RemovedAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         _accessTokens.Forget(id);
         LogRemoved(_logger, id);

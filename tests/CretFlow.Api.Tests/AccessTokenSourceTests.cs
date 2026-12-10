@@ -196,7 +196,7 @@ public sealed class AccessTokenSourceTests : IDisposable
     [InlineData("admin_policy_enforced", ReauthorizationReason.PolicyBlocked)]
     [InlineData("invalid_client", ReauthorizationReason.ClientRejected)]
     [InlineData("synthetic_unknown_error", ReauthorizationReason.GrantRejected)]
-    public async Task GetAccessTokenAsync_PermanentFailure_ReturnsTheReasonOnceAndLeavesTheStateToS015(string error, ReauthorizationReason reason)
+    public async Task GetAccessTokenAsync_PermanentFailure_ReturnsTheReasonAndSetsTheConnectionAside(string error, ReauthorizationReason reason)
     {
         // Arrange
         using var application = Application();
@@ -208,9 +208,10 @@ public sealed class AccessTokenSourceTests : IDisposable
         var result = await application.Services.GetRequiredService<IAccessTokenSource>().GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
 
         // Assert
+        // Since S-015 the connection is set aside; the stored refresh token stays for the re-authorization to replace.
         Assert.Equal(reason, Assert.IsType<AccessTokenResult.ReauthorizationRequired>(result).Reason);
         Assert.Equal(1, _tokenEndpoint.RequestCount);
-        Assert.Equal("connected", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+        Assert.Equal("reauthorizationRequired", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
         Assert.Equal(SeededRefreshToken, StoredRefreshToken(application));
     }
 

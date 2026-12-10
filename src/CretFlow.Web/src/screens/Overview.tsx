@@ -1,4 +1,5 @@
 import { t, type MessageKey } from '../messages/messages';
+import { AttentionList } from './AttentionList';
 import { EmptyState } from './NothingYet';
 
 type Stat = { label: MessageKey; value: string; detail: MessageKey };
@@ -20,6 +21,7 @@ export function Overview() {
           <p>{t('overview.intro')}</p>
         </div>
       </div>
+      <AttentionList />
       <div className="stats">
         {stats.map((stat) => (
           <div className="card stat" key={stat.label}>

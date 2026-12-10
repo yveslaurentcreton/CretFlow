@@ -92,7 +92,7 @@ public sealed class Microsoft365AuthorizationProfile : IAuthorizationProfile
     public TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context) =>
         Microsoft365TokenResponse.Read(settings, context);
 
-    public ProviderErrorExplanation ExplainError(ProviderError providerError) => Microsoft365ErrorCatalogue.Explain(providerError);
+    public ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage) => Microsoft365ErrorCatalogue.Explain(providerError, stage);
 
     // What the owner needs to register the app, from the same rules as the requests, so the two cannot disagree.
     public Microsoft365SetupFacts GetSetupFacts(Uri publicUrl)

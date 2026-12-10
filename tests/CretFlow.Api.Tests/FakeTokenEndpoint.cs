@@ -60,6 +60,9 @@ internal sealed class FakeTokenEndpoint
 
     public void AnswerNext(HttpStatusCode statusCode, string? error = null) => _script.Enqueue(new ScriptedAnswer(statusCode, error, Body: null));
 
+    // No answer at all, as when the connection to the provider fails.
+    public void FailNextConnection() => _script.Enqueue(new ScriptedAnswer(HttpStatusCode.ServiceUnavailable, Error: null, Body: null, ConnectionFails: true));
+
     // An answer that no OAuth server gives, as a proxy or a filter on the way might: any body of any media type.
     public void AnswerNextWithBody(HttpStatusCode statusCode, string mediaType, string body) =>
         _script.Enqueue(new ScriptedAnswer(statusCode, Error: null, new StringContent(body, Encoding.UTF8, mediaType)));
@@ -118,6 +121,11 @@ internal sealed class FakeTokenEndpoint
 
         if (_script.TryDequeue(out var scripted))
         {
+            if (scripted.ConnectionFails)
+            {
+                throw new HttpRequestException("The synthetic connection to the token endpoint failed.");
+            }
+
             return scripted.Error is null ? new HttpResponseMessage(scripted.StatusCode) { Content = scripted.Body } : Error(scripted.StatusCode, scripted.Error);
         }
 
@@ -237,7 +245,7 @@ internal sealed class FakeTokenEndpoint
 
     private sealed record KnownRefreshToken(string ClientId, string? ClientSecret, IReadOnlyList<string> Scopes, string AccountKey);
 
-    private sealed record ScriptedAnswer(HttpStatusCode StatusCode, string? Error, HttpContent? Body);
+    private sealed record ScriptedAnswer(HttpStatusCode StatusCode, string? Error, HttpContent? Body, bool ConnectionFails = false);
 
     // The HTTP client factory disposes its handlers; each one is a new wrapper around the same endpoint.
     private sealed class Handler(FakeTokenEndpoint endpoint) : HttpMessageHandler

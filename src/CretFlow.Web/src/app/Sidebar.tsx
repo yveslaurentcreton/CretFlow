@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getOpenAttentionItems } from '../api/attention';
 import { getPublicUrl } from '../api/settings';
 import { t, type MessageKey } from '../messages/messages';
 import { Icon, Logo, type IconName } from './Icon';
@@ -17,10 +18,16 @@ const mainItems: NavItem[] = [
 const instanceItems: NavItem[] = [{ screen: 'settings', icon: 'settings', label: 'nav.settings' }];
 
 export function Sidebar({ current }: { current: Screen }) {
+  const attentionCount = useAttentionCount();
   const navLink = (item: NavItem) => (
     <Link key={item.screen} href={pathFor(item.screen)} aria-current={item.screen === sectionOf(current) ? 'page' : undefined}>
       <Icon name={item.icon} />
       <span>{t(item.label)}</span>
+      {item.screen === 'connections' && attentionCount > 0 ? (
+        <span className="nav-count" aria-label={t('nav.attentionCount', { count: attentionCount })}>
+          {attentionCount}
+        </span>
+      ) : null}
     </Link>
   );
 
@@ -38,6 +45,24 @@ export function Sidebar({ current }: { current: Screen }) {
       <SidebarFoot />
     </aside>
   );
+}
+
+// The open attention items, all of which are about connections for now; read once when the shell opens.
+function useAttentionCount(): number {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    getOpenAttentionItems().then(
+      (items) => current && setCount(items.length),
+      () => current && setCount(0),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  return count;
 }
 
 function SidebarFoot() {

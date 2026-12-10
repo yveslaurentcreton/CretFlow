@@ -84,6 +84,14 @@ public sealed class StoredCredentialsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
         Assert.True(Directory.Exists(originalKeys));
         Assert.Contains(application.Logs.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message.Contains("needs re-authorization", StringComparison.Ordinal));
+        var items = await OpenItemsAsync(application);
+        Assert.Equal(["Contoso", "Fabrikam"], items.Select(item => item.GetProperty("subject").GetProperty("label").GetString()).Order(StringComparer.Ordinal));
+        Assert.All(items, item =>
+        {
+            Assert.Equal("connection.reauthorizationRequired", item.GetProperty("kind").GetString());
+            Assert.Equal("keysMissing", item.GetProperty("details").GetProperty("reason").GetString());
+            Assert.Equal("reauthorize", item.GetProperty("action").GetProperty("kind").GetString());
+        });
     }
 
     [Fact]
@@ -109,6 +117,8 @@ public sealed class StoredCredentialsTests : IDisposable
         Assert.Equal(before, StoredValues());
         Assert.Equal(ContosoRefreshToken, ConnectionSeed.Unprotect(application, CredentialKind.RefreshToken, before["Contoso"].RefreshToken!));
         Assert.Equal(FabrikamSecret, ConnectionSeed.Unprotect(application, CredentialKind.ClientSecret, before["Fabrikam"].ClientSecret!));
+        Assert.Empty(await OpenItemsAsync(application));
+        Assert.Equal(2L, SqliteFile.Scalar(_directory.DatabasePath, "SELECT COUNT(*) FROM AttentionItems WHERE ResolvedAt IS NOT NULL"));
     }
 
     [Fact]
@@ -191,6 +201,13 @@ public sealed class StoredCredentialsTests : IDisposable
         Directory.Move(_directory.KeysDirectory, originalKeys);
         Directory.CreateDirectory(_directory.KeysDirectory);
         return originalKeys;
+    }
+
+    private static async Task<List<JsonElement>> OpenItemsAsync(CretFlowApplication application)
+    {
+        using var browser = new Browser(application);
+        Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
+        return await AttentionTests.ItemsAsync(browser);
     }
 
     private static async Task<Dictionary<string, (string? State, string? Reason)>> SignInAndListAsync(CretFlowApplication application)

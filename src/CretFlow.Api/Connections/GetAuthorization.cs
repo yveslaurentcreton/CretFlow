@@ -40,7 +40,7 @@ internal sealed class GetAuthorization(
         var connection = await _connections.FindAsync(pending.ConnectionId, cancellationToken);
         var profile = connection is null ? null : _profiles.Find(connection.Provider);
         var providerError = new ProviderError(pending.OAuthError!, pending.ProviderDescription, pending.ProviderErrorCodes);
-        var catalogue = profile?.ExplainError(providerError);
+        var catalogue = profile?.ExplainError(providerError, pending.ProviderErrorStage ?? ProviderErrorStage.Redemption);
         return new AuthorizationFailure(
             reason,
             pending.ProviderCode,

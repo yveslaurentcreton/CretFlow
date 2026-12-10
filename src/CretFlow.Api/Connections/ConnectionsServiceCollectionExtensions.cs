@@ -19,12 +19,15 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<ReplaceConnectionSecret>();
         services.AddScoped<RemoveConnection>();
         services.AddScoped<CheckStoredCredentials>();
+        services.AddScoped<CheckSecretExpiry>();
         services.AddScoped<StartAuthorization>();
         services.AddScoped<CompleteAuthorization>();
         services.AddScoped<GetAuthorization>();
         services.AddScoped<CompletePastedAuthorization>();
         services.AddScoped<RefreshAccessToken>();
         services.AddScoped<RemoveOldAuthorizations>();
+        services.AddScoped<ConnectionAttention>();
+        services.AddScoped<Attention.IAttentionSubjects, ConnectionAttentionSubjects>();
         services.AddScoped<GoogleCalendarCalls>();
         services.AddScoped<ListConnectionCalendars>();
         services.AddScoped<CreateConnectionCalendar>();
@@ -42,6 +45,7 @@ internal static class ConnectionsServiceCollectionExtensions
 
         // After the database start and the instance lease (AddData), before the application takes requests.
         services.AddHostedService<StoredCredentialsCheck>();
+        services.AddHostedService<SecretExpiryCheck>();
         services.AddHostedService<OldAuthorizationsCleanup>();
         return services;
     }

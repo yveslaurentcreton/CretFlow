@@ -1,0 +1,126 @@
+namespace CretFlow.Api.Attention;
+
+// Something only the owner can resolve, about one subject. One condition is one item: while it is open, raising the
+// same kind for the same subject again updates when it was last seen and what it says, and a partial unique index on
+// (kind, subject) among the open items backs that rule. An item is resolved once; resolved items are listed for 30
+// days and then deleted.
+internal sealed class AttentionItem
+{
+    public const int KindMaximumLength = 64;
+
+    public static readonly TimeSpan ResolvedRetention = TimeSpan.FromDays(30);
+
+    private AttentionItem()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public string Kind { get; private set; } = "";
+
+    public string SubjectKind { get; private set; } = "";
+
+    public Guid SubjectId { get; private set; }
+
+    public AttentionSubject Subject => new(SubjectKind, SubjectId);
+
+    public DateTime FirstSeenAt { get; private set; }
+
+    public DateTime LastSeenAt { get; private set; }
+
+    public DateTime? ResolvedAt { get; private set; }
+
+    public AttentionDetails Details { get; private set; } = AttentionDetails.None;
+
+    public bool IsOpen => ResolvedAt is null;
+
+    public static AttentionItem Open(string kind, AttentionSubject subject, AttentionDetails details, DateTime now) => new()
+    {
+        Id = Guid.NewGuid(),
+        Kind = kind,
+        SubjectKind = subject.Kind,
+        SubjectId = subject.Id,
+        FirstSeenAt = now,
+        LastSeenAt = now,
+        Details = details,
+    };
+
+    // The condition holds again; null details keep what the item says. Refused once the item is resolved.
+    public bool SeeAgain(AttentionDetails? details, DateTime now)
+    {
+        if (!IsOpen)
+        {
+            return false;
+        }
+
+        LastSeenAt = now > LastSeenAt ? now : LastSeenAt;
+        Details = details ?? Details;
+        return true;
+    }
+
+    public bool Resolve(DateTime now)
+    {
+        if (!IsOpen)
+        {
+            return false;
+        }
+
+        ResolvedAt = now;
+        return true;
+    }
+}
+
+// What an item is about: a connection today, a flow from M-003 on.
+internal readonly record struct AttentionSubject(string Kind, Guid Id)
+{
+    public const int KindMaximumLength = 32;
+
+    public static AttentionSubject Connection(Guid connectionId) => new(AttentionSubjectKinds.Connection, connectionId);
+}
+
+internal static class AttentionSubjectKinds
+{
+    public const string Connection = "connection";
+}
+
+internal static class AttentionKinds
+{
+    // A connection in ReauthorizationRequired; resolved when it is Connected again (REQ-010, REQ-053).
+    public const string ConnectionReauthorizationRequired = "connection.reauthorizationRequired";
+
+    // A Microsoft 365 Web registration's secret within 30 days of its expiry date, or past it (REQ-012).
+    public const string ConnectionSecretExpiresSoon = "connection.secretExpiresSoon";
+}
+
+// What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
+// and the numeric codes, so an explanation read later is the same), a missing scope, the Testing hint, the expiry date
+// of a secret, and the action that resolves it. Never content, a credential or a provider's free text.
+internal sealed record AttentionDetails
+{
+    public static readonly AttentionDetails None = new();
+
+    public string? Reason { get; init; }
+
+    public string? ProviderCode { get; init; }
+
+    public string? OAuthError { get; init; }
+
+    public IReadOnlyList<long>? ErrorCodes { get; init; }
+
+    public string? Stage { get; init; }
+
+    public string? Scope { get; init; }
+
+    public bool? TestingHint { get; init; }
+
+    public DateOnly? SecretExpiresOn { get; init; }
+
+    public string? Action { get; init; }
+}
+
+// The actions that resolve an item, as the API names them.
+internal static class AttentionActions
+{
+    public const string Reauthorize = "reauthorize";
+    public const string UpdateSecret = "updateSecret";
+}

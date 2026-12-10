@@ -5,16 +5,23 @@ namespace CretFlow.Api.Connections;
 
 // Redeems a connection's stored refresh token for a new access token. A new refresh token from the provider is
 // stored in the same save as the refresh time; without one the stored token stays. Nothing is sent for a connection
-// that needs re-authorization. A failure that is not transient comes back as a PermanentFailure with its reason; this
-// use case leaves the connection's state as it is (S-015 moves it). A save that loses to another writer of the
-// connection, such as a re-authorization, discards the token response: the outcome is TemporarilyUnavailable and
-// the next refresh uses what that writer stored.
+// that needs re-authorization; its attention item was last seen then. A failure for good (an OAuth error that needs the
+// owner, a missing scope, another account, values that do not decrypt) moves the connection to ReauthorizationRequired
+// and raises its attention item in the same save, and its access token in memory is revoked in the same step; any
+// other failure leaves the connection as it is (REQ-010). Every save runs under the
+// connection's version check: one that loses to another writer of the connection, such as a re-authorization, discards
+// what this refresh learned, so the outcome is TemporarilyUnavailable and the next refresh uses what that writer
+// stored. The one refresh directly after the secret of a connection rejected for its client was replaced is the only
+// one sent for a connection that needs re-authorization: success connects it again and resolves its item, a failure for
+// good keeps it set aside with what the provider answered now.
 internal sealed partial class RefreshAccessToken(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
     AuthorizationProfiles profiles,
     ICredentialProtector protector,
     ITokenEndpointClient tokenEndpoint,
+    AccessTokenCache accessTokens,
+    ConnectionAttention attention,
     TimeProvider timeProvider,
     ILogger<RefreshAccessToken> logger)
 {
@@ -23,6 +30,8 @@ internal sealed partial class RefreshAccessToken(
     private readonly AuthorizationProfiles _profiles = profiles;
     private readonly ICredentialProtector _protector = protector;
     private readonly ITokenEndpointClient _tokenEndpoint = tokenEndpoint;
+    private readonly AccessTokenCache _accessTokens = accessTokens;
+    private readonly ConnectionAttention _attention = attention;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<RefreshAccessToken> _logger = logger;
 
@@ -36,9 +45,26 @@ internal sealed partial class RefreshAccessToken(
 
         if (connection is { State: ConnectionState.ReauthorizationRequired, Reason: { } reason })
         {
+            await SeeAgainAsync(connection, cancellationToken);
             return new TokenRefreshOutcome.ReauthorizationRequired(reason);
         }
 
+        return await RefreshAsync(connection, storedRefreshToken, cancellationToken);
+    }
+
+    // The connection is the one whose secret this unit of work just replaced and saved.
+    public async Task<TokenRefreshOutcome> RefreshAfterSecretReplacedAsync(Connection connection, CancellationToken cancellationToken)
+    {
+        if (!connection.AwaitsRefreshAfterSecretReplaced || connection.RefreshToken is not { } storedRefreshToken)
+        {
+            return new TokenRefreshOutcome.TemporarilyUnavailable("the connection does not wait for a refresh after its secret was replaced");
+        }
+
+        return await RefreshAsync(connection, storedRefreshToken, cancellationToken);
+    }
+
+    private async Task<TokenRefreshOutcome> RefreshAsync(Connection connection, ProtectedCredential storedRefreshToken, CancellationToken cancellationToken)
+    {
         if (_profiles.Find(connection.Provider) is not { } profile)
         {
             return new TokenRefreshOutcome.TemporarilyUnavailable("no authorization profile for the provider");
@@ -48,7 +74,7 @@ internal sealed partial class RefreshAccessToken(
         var secret = connection.ClientSecret is { } storedSecret ? Unprotect(CredentialKind.ClientSecret, storedSecret) : null;
         if (refreshToken is null || (connection.ClientSecret is not null && secret is null))
         {
-            return Permanent(connection, ReauthorizationReason.KeysMissing, providerCode: null, detail: null);
+            return await FailForGoodAsync(connection, new RefreshFailure(ReauthorizationReason.KeysMissing), cancellationToken);
         }
 
         var settings = connection.Settings;
@@ -64,7 +90,7 @@ internal sealed partial class RefreshAccessToken(
         return answer switch
         {
             TokenEndpointAnswer.Issued issued => await AcceptAsync(connection, profile, requestedScopes, issued.Response, cancellationToken),
-            TokenEndpointAnswer.Refused refused => Permanent(connection, RefreshFailures.ReasonFor(refused.Error.Error), profile.ExplainError(refused.Error).Code, detail: null),
+            TokenEndpointAnswer.Refused refused => await FailForGoodAsync(connection, RefreshFailure.Refused(refused.Error, profile), cancellationToken),
             TokenEndpointAnswer.Unavailable unavailable => new TokenRefreshOutcome.TemporarilyUnavailable(unavailable.Cause),
             TokenEndpointAnswer.EndpointNotAllowed => new TokenRefreshOutcome.TemporarilyUnavailable("the token endpoint is not one of CretFlow's provider hosts"),
             _ => throw new System.Diagnostics.UnreachableException(),
@@ -102,32 +128,39 @@ internal sealed partial class RefreshAccessToken(
         var reading = profile.ReadTokenResponse(connection.Settings, new TokenResponseContext(TokenResponseKind.Refresh, requestedScopes, response));
         if (reading is not TokenResponseReading.Accepted accepted)
         {
-            return reading switch
+            var failure = reading switch
             {
-                TokenResponseReading.PermissionMissing missing => Permanent(connection, ReauthorizationReason.ScopeMissing, providerCode: null, missing.Permission),
-                TokenResponseReading.AccountRejected rejected => Permanent(connection, ReauthorizationReason.GrantRejected, providerCode: null, rejected.Detail),
-                TokenResponseReading.RefreshTokenMissing => Permanent(connection, ReauthorizationReason.GrantRejected, providerCode: null, "The provider's answer has no refresh token."),
+                TokenResponseReading.PermissionMissing missing => new RefreshFailure(ReauthorizationReason.ScopeMissing) { Scope = missing.Permission },
+                TokenResponseReading.AccountRejected rejected => new RefreshFailure(ReauthorizationReason.GrantRejected) { Detail = rejected.Detail },
+                TokenResponseReading.RefreshTokenMissing => new RefreshFailure(ReauthorizationReason.GrantRejected) { Detail = "The provider's answer has no refresh token." },
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
+            return await FailForGoodAsync(connection, failure, cancellationToken);
         }
 
         if (accepted.Account is { } account && account.Key != connection.AccountKey)
         {
-            return Permanent(connection, ReauthorizationReason.GrantRejected, providerCode: null, "The provider answered for another account.");
+            return await FailForGoodAsync(connection, new RefreshFailure(ReauthorizationReason.GrantRejected) { Detail = "The provider answered for another account." }, cancellationToken);
         }
 
         var missingScopes = connection.RequiredScopes.Where(scope => accepted.GrantedScopes?.Contains(scope) == false).Order(StringComparer.Ordinal).ToList();
         if (missingScopes.Count > 0)
         {
-            return Permanent(connection, ReauthorizationReason.ScopeMissing, providerCode: null, string.Join(' ', missingScopes));
+            return await FailForGoodAsync(connection, new RefreshFailure(ReauthorizationReason.ScopeMissing) { Scope = string.Join(' ', missingScopes) }, cancellationToken);
         }
 
         var now = _timeProvider.GetUtcNow();
+        var wasSetAside = connection.State is ConnectionState.ReauthorizationRequired;
         var newRefreshToken = response.RefreshToken is { Length: > 0 } rotated ? _protector.Protect(CredentialKind.RefreshToken, rotated) : (ProtectedCredential?)null;
         var grantExpiresAt = accepted.GrantLifetime is { } lifetime ? (now + lifetime).UtcDateTime : (DateTime?)null;
         if (connection.RecordRefresh(newRefreshToken, accepted.GrantedScopes, now.UtcDateTime, grantExpiresAt) is ConnectionChange.Refused)
         {
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
+        }
+
+        if (wasSetAside)
+        {
+            await _attention.ConnectedAsync(connection, now.UtcDateTime, cancellationToken);
         }
 
         try
@@ -136,31 +169,108 @@ internal sealed partial class RefreshAccessToken(
         }
         catch (ConcurrentUpdateException)
         {
+            _unitOfWork.DiscardChanges();
             LogLostToAnotherWriter(_logger, connection.Id);
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
         }
 
         LogRefreshed(_logger, connection.Id, newRefreshToken is not null);
-        return new TokenRefreshOutcome.Refreshed(CachedAccessToken.From(response, now));
+        if (wasSetAside)
+        {
+            LogConnectedAfterSecretReplaced(_logger, connection.Id);
+        }
+
+        return new TokenRefreshOutcome.Refreshed(CachedAccessToken.From(response, now), connection.Version);
     }
 
     private string? Unprotect(CredentialKind kind, ProtectedCredential value) =>
         _protector.Unprotect(kind, value) is CredentialUnprotection.Unprotected unprotected ? unprotected.Value : null;
 
-    private TokenRefreshOutcome.PermanentFailure Permanent(Connection connection, ReauthorizationReason reason, string? providerCode, string? detail)
+    // Sets the connection aside in one save under its version check, and revokes its access token in memory in the
+    // same step: before the save, so no caller is handed it while the save runs, and after it, so a token of an
+    // earlier version of the connection is not remembered again.
+    private async Task<TokenRefreshOutcome> FailForGoodAsync(Connection connection, RefreshFailure failure, CancellationToken cancellationToken)
     {
-        LogPermanentFailure(_logger, connection.Id, reason, providerCode);
-        return new TokenRefreshOutcome.PermanentFailure(reason, providerCode, detail);
+        if (connection.RequireReauthorization(failure.Reason, failure.ProviderCode) is ConnectionChange.Refused)
+        {
+            return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
+        }
+
+        await _attention.NeedsReauthorizationAsync(connection, failure, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+        _accessTokens.Forget(connection.Id);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            LogLostToAnotherWriter(_logger, connection.Id);
+            return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
+        }
+
+        _accessTokens.Revoke(connection.Id, connection.Version);
+        LogReauthorizationRequired(_logger, connection.Id, failure.Reason, failure.ProviderCode);
+        return new TokenRefreshOutcome.PermanentFailure(failure.Reason, failure.ProviderCode, failure.Scope ?? failure.Detail);
     }
+
+    // Only when the item was last seen: the answer stays "re-authorization required" whether or not that is recorded.
+    private async Task SeeAgainAsync(Connection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _attention.StillNeedsReauthorizationAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException or ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            LogNotSeenAgain(_logger, connection.Id, exception.GetType().FullName);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "When the attention item of connection {ConnectionId} was last seen could not be recorded ({ExceptionType})")]
+    private static partial void LogNotSeenAgain(ILogger logger, Guid connectionId, string? exceptionType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The access token of connection {ConnectionId} was refreshed; a new refresh token was stored: {Rotated}")]
     private static partial void LogRefreshed(ILogger logger, Guid connectionId, bool rotated);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The refresh of connection {ConnectionId} was discarded: the connection changed while the token endpoint answered")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId} is connected again: the refresh after its secret was replaced succeeded")]
+    private static partial void LogConnectedAfterSecretReplaced(ILogger logger, Guid connectionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The refresh of connection {ConnectionId} was discarded: the connection changed while the token endpoint answered or before its outcome was saved")]
     private static partial void LogLostToAnotherWriter(ILogger logger, Guid connectionId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The refresh of connection {ConnectionId} failed for good: {Reason} {ProviderCode}")]
-    private static partial void LogPermanentFailure(ILogger logger, Guid connectionId, ReauthorizationReason reason, string? providerCode);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Connection {ConnectionId} needs re-authorization: its refresh failed for good ({Reason} {ProviderCode}); no token is requested for it until the owner re-authorizes")]
+    private static partial void LogReauthorizationRequired(ILogger logger, Guid connectionId, ReauthorizationReason reason, string? providerCode);
+}
+
+// Why a refresh failed for good: the reason the connection shows, the provider's code and OAuth error as they were sent
+// (never its description), a missing scope, or what did not match.
+internal sealed record RefreshFailure(ReauthorizationReason Reason)
+{
+    public string? ProviderCode { get; init; }
+
+    public string? OAuthError { get; init; }
+
+    public IReadOnlyList<long> ErrorCodes { get; init; } = [];
+
+    public string? Scope { get; init; }
+
+    public string? Detail { get; init; }
+
+    public static RefreshFailure Refused(ProviderError error, IAuthorizationProfile profile) => new(RefreshFailures.ReasonFor(error.Error))
+    {
+        ProviderCode = Bounded(profile.ExplainError(error, ProviderErrorStage.Refresh).Code),
+        OAuthError = Bounded(error.Error),
+        ErrorCodes = error.ErrorCodes ?? [],
+    };
+
+    // A code is shown as it was sent, up to the length the connection stores.
+    private static string Bounded(string value) =>
+        value.Length <= ConnectionColumns.ProviderCodeMaximumLength ? value : value[..ConnectionColumns.ProviderCodeMaximumLength];
 }
 
 // The OAuth errors of a refresh that need the owner, by the reason the connection shows (REQ-010, S-015). An error
@@ -181,7 +291,8 @@ internal abstract record TokenRefreshOutcome
     {
     }
 
-    public sealed record Refreshed(CachedAccessToken Token) : TokenRefreshOutcome;
+    // ConnectionVersion is the connection's version after the save that recorded the refresh.
+    public sealed record Refreshed(CachedAccessToken Token, long ConnectionVersion) : TokenRefreshOutcome;
 
     // No such connection, or one that was never authorized.
     public sealed record NotConnected : TokenRefreshOutcome;

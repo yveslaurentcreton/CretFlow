@@ -80,7 +80,7 @@ public sealed class PendingAuthorizationTests
         pending.Use(Now.AddMinutes(1));
 
         // Act
-        pending.FailAtProvider(new ProviderError("access_denied", "The owner declined the consent.", [65004]), "AADSTS65004");
+        pending.FailAtProvider(new ProviderError("access_denied", "The owner declined the consent.", [65004]), "AADSTS65004", ProviderErrorStage.Redirect);
         var again = Record.Exception(pending.Complete);
 
         // Assert

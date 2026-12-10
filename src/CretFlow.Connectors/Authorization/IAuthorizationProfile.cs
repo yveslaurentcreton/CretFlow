@@ -29,5 +29,6 @@ public interface IAuthorizationProfile
 
     TokenResponseReading ReadTokenResponse(ProviderSettings settings, TokenResponseContext context);
 
-    ProviderErrorExplanation ExplainError(ProviderError providerError);
+    // Explains the error as it reads at the stage where the provider refused; the code shown does not depend on it.
+    ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage);
 }

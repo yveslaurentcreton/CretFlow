@@ -10,7 +10,15 @@ internal sealed class Connection
 {
     public const int LabelMaximumLength = 100;
 
+    // REQ-012: the warning starts this many days before the secret's expiry date.
+    public const int SecretWarningDays = 30;
+
     private readonly List<ConnectionCalendar> _calendars = [];
+
+    // Set when the secret of a connection rejected for its client is replaced, and only on this instance: the one
+    // refresh that follows the replacement may leave ReauthorizationRequired (S-015). Never stored, so it ends with the
+    // request that replaced the secret.
+    private bool _refreshAfterSecretReplaced;
 
     private Connection()
     {
@@ -81,6 +89,14 @@ internal sealed class Connection
 
     public bool IsSufficient => MissingScopes(GrantedScopes, RequiredScopes).Count == 0;
 
+    // Only a Microsoft 365 Web registration's secret has an expiry date that the owner may enter.
+    public bool HasSecretExpiry => Provider == ProviderKeys.Microsoft365 && Shape == RegistrationShape.Web && ClientSecret is not null;
+
+    // The secret of this connection rejected for its client was just replaced, and no refresh was recorded since.
+    public bool AwaitsRefreshAfterSecretReplaced => _refreshAfterSecretReplaced && IsClientRejected;
+
+    private bool IsClientRejected => State is ConnectionState.ReauthorizationRequired && Reason is ReauthorizationReason.ClientRejected;
+
     // Throws for details that break the secret rules: the caller checks them first and answers the owner.
     public static Connection Create(Guid id, string provider, string label, ConnectionAppDetails appDetails, IEnumerable<string> requiredScopes)
     {
@@ -123,6 +139,20 @@ internal sealed class Connection
     }
 
     public static string NormalizeLabel(string label) => label.Trim().ToUpperInvariant();
+
+    // REQ-012, in UTC dates: from 30 days before the expiry date up to and including it the secret expires soon, and
+    // after it the secret has expired. Without a date nothing is known, so nothing is warned of.
+    public SecretWarning? SecretWarningOn(DateOnly today)
+    {
+        if (!HasSecretExpiry || SecretExpiresOn is not { } expiresOn)
+        {
+            return null;
+        }
+
+        return today > expiresOn ? SecretWarning.SecretExpired
+            : today >= expiresOn.AddDays(-SecretWarningDays) ? SecretWarning.SecretExpiresSoon
+            : null;
+    }
 
     public void Rename(string label)
     {
@@ -176,9 +206,16 @@ internal sealed class Connection
 
     // A null refresh token keeps the stored one, which is how a provider without rotation answers; null granted
     // scopes keep the stored ones, and so does a null grant expiry (Google's time-based access, when it is returned).
+    // Only from Connected, with one exception: the refresh directly after the secret of a connection rejected for its
+    // client was replaced connects it again.
     public ConnectionChange RecordRefresh(ProtectedCredential? newRefreshToken, IEnumerable<string>? grantedScopes, DateTime now, DateTime? grantExpiresAt = null)
     {
-        if (State is not ConnectionState.Connected)
+        if (AwaitsRefreshAfterSecretReplaced)
+        {
+            _refreshAfterSecretReplaced = false;
+            MoveTo(ConnectionState.Connected);
+        }
+        else if (State is not ConnectionState.Connected)
         {
             return new ConnectionChange.Refused();
         }
@@ -202,9 +239,15 @@ internal sealed class Connection
         return new ConnectionChange.Applied();
     }
 
+    // Only from Connected, with the same exception as a refresh: the refresh directly after the secret was replaced
+    // failed for good, so the connection stays set aside with what the provider answered now.
     public ConnectionChange RequireReauthorization(ReauthorizationReason reason, string? providerCode)
     {
-        if (State is not ConnectionState.Connected)
+        if (AwaitsRefreshAfterSecretReplaced)
+        {
+            _refreshAfterSecretReplaced = false;
+        }
+        else if (State is not ConnectionState.Connected)
         {
             return new ConnectionChange.Refused();
         }
@@ -235,6 +278,7 @@ internal sealed class Connection
 
         ClientSecret = secret;
         SecretExpiresOn = expiresOn;
+        _refreshAfterSecretReplaced = IsClientRejected;
         return new SecretReplacement.Replaced();
     }
 
@@ -292,6 +336,12 @@ internal sealed class Connection
 
     private static List<string> MissingScopes(IReadOnlySet<string> grantedScopes, IReadOnlySet<string> requiredScopes) =>
         requiredScopes.Where(scope => !grantedScopes.Contains(scope)).Order(StringComparer.Ordinal).ToList();
+}
+
+internal enum SecretWarning
+{
+    SecretExpiresSoon,
+    SecretExpired,
 }
 
 internal enum ConnectionState

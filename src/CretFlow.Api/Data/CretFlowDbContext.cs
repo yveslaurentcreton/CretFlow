@@ -1,4 +1,5 @@
 using CretFlow.Api.Access;
+using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,8 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
     public DbSet<Connection> Connections => Set<Connection>();
 
     public DbSet<PendingAuthorization> PendingAuthorizations => Set<PendingAuthorization>();
+
+    public DbSet<AttentionItem> AttentionItems => Set<AttentionItem>();
 
     async Task<int> IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {
