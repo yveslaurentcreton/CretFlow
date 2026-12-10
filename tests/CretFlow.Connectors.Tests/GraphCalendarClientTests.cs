@@ -177,6 +177,45 @@ public sealed class GraphCalendarClientTests
         Assert.Equal(new GraphDeltaAnswer.Forbidden(null), forbidden);
     }
 
+    // The first request of a round has no sync state to reject: a refusal there is Refused, so that a caller does not
+    // answer it by starting the same round again.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"ErrorInvalidParameter"}}""", "ErrorInvalidParameter")]
+    [InlineData(HttpStatusCode.NotFound, """{"error":{"code":"ErrorItemNotFound"}}""", "ErrorItemNotFound")]
+    [InlineData(HttpStatusCode.Gone, "", null)]
+    public async Task StartRound_4xx_IsRefusedNotSyncStateRejected(HttpStatusCode statusCode, string body, string? code)
+    {
+        // Arrange
+        var client = Client(Json(statusCode, body));
+
+        // Act
+        var answer = await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new GraphDeltaAnswer.Refused((int)statusCode, code), answer);
+    }
+
+    // A 408 is a timeout that lasted through the handler's retries, never a rejected state or a refusal.
+    [Fact]
+    public async Task EveryCall_408_IsUnavailable()
+    {
+        // Arrange
+        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.RequestTimeout, ""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        var link = new Uri("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
+
+        // Act
+        var round = await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken);
+        var follow = await client.FollowAsync(AccessToken, ConnectionId, link, TestContext.Current.CancellationToken);
+        var read = await client.GetEventAsync(AccessToken, ConnectionId, "event-0001", TestContext.Current.CancellationToken);
+        var instances = await client.ListInstancesAsync(AccessToken, ConnectionId, "series-0001", WindowStart, WindowEnd, nextLink: null, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new GraphDeltaAnswer.Unavailable("HTTP 408"), round);
+        Assert.Equal(new GraphDeltaAnswer.Unavailable("HTTP 408"), follow);
+        Assert.Equal(new GraphEventAnswer.Unavailable("HTTP 408"), read);
+        Assert.Equal(new GraphInstancesAnswer.Unavailable("HTTP 408"), instances);
+    }
+
     [Theory]
     [InlineData(null, 30)]
     [InlineData(30, 30)]

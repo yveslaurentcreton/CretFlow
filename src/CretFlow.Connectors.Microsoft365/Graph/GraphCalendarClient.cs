@@ -49,7 +49,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
     {
         var address = new Uri($"v1.0/me/calendarView/delta?{Window(windowStartUtc, windowEndUtc)}", UriKind.Relative);
         var reply = await SendAsync(accessToken, connectionId, address, isDelta: true, cancellationToken);
-        return DeltaAnswer(reply);
+        return DeltaAnswer(reply, isFirstRequest: true);
     }
 
     public async Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, Uri nextOrDeltaLink, CancellationToken cancellationToken)
@@ -60,7 +60,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         }
 
         var reply = await SendAsync(accessToken, connectionId, nextOrDeltaLink, isDelta: true, cancellationToken);
-        return DeltaAnswer(reply);
+        return DeltaAnswer(reply, isFirstRequest: false);
     }
 
     public async Task<GraphEventAnswer> GetEventAsync(string accessToken, Guid connectionId, string eventId, CancellationToken cancellationToken)
@@ -113,10 +113,12 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         };
     }
 
-    // A 404 on a delta link means its state is gone, like any other 4xx there but 401, 403 and 429.
-    private static GraphDeltaAnswer DeltaAnswer(Reply reply) => reply.Outcome switch
+    // A 404 on a delta link means its state is gone, like any other 4xx there but 401, 403, 408 and 429. On the first
+    // request of a round no state exists yet: the same answers are a refusal.
+    private static GraphDeltaAnswer DeltaAnswer(Reply reply, bool isFirstRequest) => reply.Outcome switch
     {
         Outcome.Ok => GraphEventReader.DeltaPage(reply.Body) is { } page ? new GraphDeltaAnswer.Page(page.Events, page.RemovedIds, page.NextLink, page.DeltaLink) : new GraphDeltaAnswer.Unavailable(UnreadableAnswer),
+        Outcome.NotFound or Outcome.Refused when isFirstRequest => new GraphDeltaAnswer.Refused(reply.Status, reply.ErrorCode),
         Outcome.NotFound or Outcome.Refused => new GraphDeltaAnswer.SyncStateRejected(reply.Status, reply.ErrorCode),
         Outcome.Unauthorized => new GraphDeltaAnswer.Unauthorized(),
         Outcome.Forbidden => new GraphDeltaAnswer.Forbidden(reply.ErrorCode),
@@ -185,6 +187,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
             401 => Reply.Failed(Outcome.Unauthorized, status),
             403 => Reply.Failed(Outcome.Forbidden, status, code),
             404 => Reply.Failed(Outcome.NotFound, status, code),
+            408 => Reply.Failed(Outcome.Unavailable, status, cause: $"HTTP {status}"),
             >= 400 and < 500 => Reply.Failed(Outcome.Refused, status, code),
             _ => Reply.Failed(Outcome.Unavailable, status, cause: $"HTTP {status}"),
         };

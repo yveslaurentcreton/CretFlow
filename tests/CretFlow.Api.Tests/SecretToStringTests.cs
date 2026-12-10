@@ -22,6 +22,7 @@ public sealed partial class SecretToStringTests
         "CretFlow.Api.Connections.ListConnectionsResponse+Connection.State",
         "CretFlow.Connectors.Authorization.ProviderErrorExplanation.Code",
         "CretFlow.Connectors.Microsoft365.Graph.GraphDeltaAnswer+SyncStateRejected.Code",
+        "CretFlow.Connectors.Microsoft365.Graph.GraphDeltaAnswer+Refused.Code",
         "CretFlow.Connectors.Microsoft365.Graph.GraphDeltaAnswer+Forbidden.Code",
         "CretFlow.Connectors.Microsoft365.Graph.GraphEventAnswer+Refused.Code",
         "CretFlow.Connectors.Microsoft365.Graph.GraphEventAnswer+Forbidden.Code",
