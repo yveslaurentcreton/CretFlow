@@ -1,0 +1,270 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace CretFlow.Connectors.Flows;
+
+// The settings of a node type (or of a flow) declared once, from which its JSON Schema, its defaults and its
+// validation follow, so the three cannot disagree.
+public sealed class NodeSettingsDeclaration
+{
+    public const string SchemaDialect = "https://json-schema.org/draft/2020-12/schema";
+
+    private readonly IReadOnlyList<NodeSetting> _settings;
+
+    public NodeSettingsDeclaration(string? description, IReadOnlyList<NodeSetting> settings)
+    {
+        _settings = settings;
+        Schema = Write(writer => WriteObjectSchema(writer, description, settings, isRoot: true));
+        Defaults = Write(writer => WriteDefaults(writer, settings));
+    }
+
+    public JsonElement Schema { get; }
+
+    // Settings without a default, such as a calendar chosen when a flow is created, are left out.
+    public JsonElement Defaults { get; }
+
+    public IReadOnlyList<NodeSettingsProblem> Validate(JsonElement settings)
+    {
+        var problems = new List<NodeSettingsProblem>();
+        ValidateObject(settings, "", _settings, problems);
+        return problems;
+    }
+
+    private static JsonElement Write(Action<Utf8JsonWriter> write)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            write(writer);
+        }
+
+        using var document = JsonDocument.Parse(buffer.ToArray());
+        return document.RootElement.Clone();
+    }
+
+    private static void WriteObjectSchema(Utf8JsonWriter writer, string? description, IReadOnlyList<NodeSetting> settings, bool isRoot)
+    {
+        writer.WriteStartObject();
+        if (isRoot)
+        {
+            writer.WriteString("$schema", SchemaDialect);
+        }
+
+        writer.WriteString("type", "object");
+        if (description is not null)
+        {
+            writer.WriteString("description", description);
+        }
+
+        writer.WriteStartObject("properties");
+        foreach (var setting in settings)
+        {
+            writer.WritePropertyName(setting.Name);
+            WriteSettingSchema(writer, setting);
+        }
+
+        writer.WriteEndObject();
+        writer.WriteStartArray("required");
+        foreach (var setting in settings)
+        {
+            writer.WriteStringValue(setting.Name);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteBoolean("additionalProperties", false);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSettingSchema(Utf8JsonWriter writer, NodeSetting setting)
+    {
+        if (setting is GroupSetting group)
+        {
+            WriteObjectSchema(writer, group.Title, group.Settings, isRoot: false);
+            return;
+        }
+
+        writer.WriteStartObject();
+        writer.WriteString("title", setting.Title);
+        switch (setting)
+        {
+            case IntegerSetting integer:
+                writer.WriteString("type", "integer");
+                writer.WriteNumber("minimum", integer.Minimum);
+                writer.WriteNumber("maximum", integer.Maximum);
+                writer.WriteNumber("default", integer.Default);
+                break;
+            case ChoiceSetting choice:
+                writer.WriteString("type", "string");
+                writer.WriteStartArray("enum");
+                foreach (var value in choice.Values)
+                {
+                    writer.WriteStringValue(value);
+                }
+
+                writer.WriteEndArray();
+                writer.WriteString("default", choice.Default);
+                break;
+            case TextSetting text:
+                writer.WriteString("type", "string");
+                writer.WriteNumber("minLength", 1);
+                writer.WriteNumber("maxLength", text.MaximumLength);
+                if (text.SingleLine)
+                {
+                    writer.WriteString("pattern", "^[^\\u0000-\\u001f\\u007f-\\u009f]*$");
+                }
+
+                if (text.Default is not null)
+                {
+                    writer.WriteString("default", text.Default);
+                }
+
+                break;
+            case BooleanSetting boolean:
+                writer.WriteString("type", "boolean");
+                writer.WriteBoolean("default", boolean.Default);
+                break;
+            default:
+                throw new System.Diagnostics.UnreachableException();
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteDefaults(Utf8JsonWriter writer, IReadOnlyList<NodeSetting> settings)
+    {
+        writer.WriteStartObject();
+        foreach (var setting in settings)
+        {
+            switch (setting)
+            {
+                case IntegerSetting integer:
+                    writer.WriteNumber(integer.Name, integer.Default);
+                    break;
+                case ChoiceSetting choice:
+                    writer.WriteString(choice.Name, choice.Default);
+                    break;
+                case TextSetting { Default: { } value } text:
+                    writer.WriteString(text.Name, value);
+                    break;
+                case TextSetting:
+                    break;
+                case BooleanSetting boolean:
+                    writer.WriteBoolean(boolean.Name, boolean.Default);
+                    break;
+                case GroupSetting group:
+                    writer.WritePropertyName(group.Name);
+                    WriteDefaults(writer, group.Settings);
+                    break;
+                default:
+                    throw new System.Diagnostics.UnreachableException();
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void ValidateObject(JsonElement value, string path, IReadOnlyList<NodeSetting> settings, List<NodeSettingsProblem> problems)
+    {
+        if (value.ValueKind is not JsonValueKind.Object)
+        {
+            problems.Add(new(path, NodeSettingsProblemCodes.NotAnObject, $"{Describe(path, "The settings")} must be an object."));
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            var field = Join(path, property.Name);
+            if (!seen.Add(property.Name))
+            {
+                problems.Add(new(field, NodeSettingsProblemCodes.Duplicate, $"{field} is given more than once."));
+            }
+            else if (!settings.Any(setting => setting.Name == property.Name))
+            {
+                problems.Add(new(field, NodeSettingsProblemCodes.Unknown, $"{field} is not a setting of this node."));
+            }
+        }
+
+        foreach (var setting in settings)
+        {
+            var field = Join(path, setting.Name);
+            if (!value.TryGetProperty(setting.Name, out var settingValue))
+            {
+                problems.Add(new(field, NodeSettingsProblemCodes.Required, $"{field} is required."));
+                continue;
+            }
+
+            if (setting is GroupSetting group)
+            {
+                ValidateObject(settingValue, field, group.Settings, problems);
+            }
+            else if (CheckValue(setting, field, settingValue) is { } problem)
+            {
+                problems.Add(problem);
+            }
+        }
+    }
+
+    private static NodeSettingsProblem? CheckValue(NodeSetting setting, string field, JsonElement value) => setting switch
+    {
+        IntegerSetting integer => CheckInteger(integer, field, value),
+        ChoiceSetting choice => value.ValueKind is JsonValueKind.String && choice.Values.Contains(value.GetString())
+            ? null
+            : new(field, NodeSettingsProblemCodes.NotAllowed, $"{field} is one of {string.Join(", ", choice.Values)}."),
+        TextSetting text => CheckText(text, field, value),
+        BooleanSetting => value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? null
+            : new(field, NodeSettingsProblemCodes.WrongType, $"{field} is true or false."),
+        _ => throw new System.Diagnostics.UnreachableException(),
+    };
+
+    private static NodeSettingsProblem? CheckInteger(IntegerSetting setting, string field, JsonElement value)
+    {
+        var range = string.Create(CultureInfo.InvariantCulture, $"{setting.Minimum} to {setting.Maximum}");
+        if (value.ValueKind is not JsonValueKind.Number || !value.TryGetDouble(out var number) || number != Math.Floor(number))
+        {
+            return new(field, NodeSettingsProblemCodes.WrongType, $"{field} is a whole number from {range}.");
+        }
+
+        return number < setting.Minimum || number > setting.Maximum
+            ? new(field, NodeSettingsProblemCodes.OutOfRange, $"{field} is from {range}.")
+            : null;
+    }
+
+    private static NodeSettingsProblem? CheckText(TextSetting setting, string field, JsonElement value)
+    {
+        if (value.ValueKind is not JsonValueKind.String)
+        {
+            return new(field, NodeSettingsProblemCodes.WrongType, $"{field} is a text.");
+        }
+
+        var text = value.GetString()!;
+        if (text.Trim().Length == 0 || text.Length > setting.MaximumLength)
+        {
+            return new(field, NodeSettingsProblemCodes.OutOfRange, string.Create(CultureInfo.InvariantCulture, $"{field} has 1 to {setting.MaximumLength} characters."));
+        }
+
+        return setting.SingleLine && text.Any(char.IsControl)
+            ? new(field, NodeSettingsProblemCodes.LineBreak, $"{field} is one line, without line breaks or control characters.")
+            : null;
+    }
+
+    private static string Join(string path, string name) => path.Length == 0 ? name : $"{path}.{name}";
+
+    private static string Describe(string path, string root) => path.Length == 0 ? root : path;
+}
+
+// Name is the property in the settings object; Title is the label of the schema.
+public abstract record NodeSetting(string Name, string Title);
+
+public sealed record IntegerSetting(string Name, string Title, int Default, int Minimum, int Maximum) : NodeSetting(Name, Title);
+
+public sealed record ChoiceSetting(string Name, string Title, string Default, IReadOnlyList<string> Values) : NodeSetting(Name, Title);
+
+// At least one character that is not white space; a single-line text has no control characters. Default null means
+// the setting has no default and must be given.
+public sealed record TextSetting(string Name, string Title, string? Default, int MaximumLength, bool SingleLine) : NodeSetting(Name, Title);
+
+public sealed record BooleanSetting(string Name, string Title, bool Default) : NodeSetting(Name, Title);
+
+public sealed record GroupSetting(string Name, string Title, IReadOnlyList<NodeSetting> Settings) : NodeSetting(Name, Title);

@@ -14,9 +14,13 @@ namespace CretFlow.Api.Tests;
 // value, and its ToString must show none of them.
 public sealed partial class SecretToStringTests
 {
-    // Names the rule finds that hold no secret: a connection's state as the API shows it, and a provider's error code.
+    // Names the rule finds that hold no secret: a connection's or a flow's state as the API shows it, a provider's error
+    // code, and the code of a problem in a flow's definition.
     private static readonly HashSet<string> NotSecret =
     [
+        "CretFlow.Api.Flows.GetFlowResponse.State",
+        "CretFlow.Api.Flows.FlowDefinitionProblem.Code",
+        "CretFlow.Connectors.Flows.NodeSettingsProblem.Code",
         "CretFlow.Api.Connections.CreateConnectionResponse.State",
         "CretFlow.Api.Connections.GetConnectionResponse.State",
         "CretFlow.Api.Connections.ListConnectionsResponse+Connection.State",

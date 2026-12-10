@@ -402,6 +402,40 @@ endpoints under `/api/connections`.
   no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
 
+## Flows
+
+`src/CretFlow.Connectors/Flows` holds the node contracts (`INodeType`, and
+`ITriggerNode`, `IProcessorNode`, `IActionNode` that extend it), the
+provider-neutral `CalendarEvent`, `MirrorEvent`, `LinkEntry` and
+`INodeRunContext`. `src/CretFlow.Api/Flows` holds the `Flow` aggregate with
+its earlier versions (`FlowVersion`), the `FlowDefaults` row, the node
+catalogue and the endpoints.
+
+- A node type is one class per key, registered as a scoped `INodeType` in
+  its connector's (or the Flows part's) service registration. Its settings are
+  declared once in a `NodeSettingsDeclaration`, which gives the JSON Schema,
+  the defaults and the validation. The run behaviour is added to the same
+  class by implementing `ITriggerNode`, `IProcessorNode` or `IActionNode`;
+  the registration stays as it is, and the run executor finds the behaviour
+  through `NodeTypeCatalogue.Find(key)`.
+- `FlowDefinitionValidator` checks a definition as a whole and returns one
+  problem per issue; a valid one whose Microsoft 365 connection lacks the
+  calendar scope the shape's detail level needs is
+  `ReauthorizationRequired`. Saving answers `400` with `problems` (field,
+  code, message, node id), `409` with `reason` `versionChanged`,
+  `reauthorizationRequired` (with `connectionId` and `scopes`), `flowChanged`
+  or `illegalTransition`.
+- `Flow`'s states change only through its methods; a transition the state
+  diagram does not allow throws `FlowTransitionException`, which the flows
+  group answers with `409`. `Flow.Version` is a concurrency token that the
+  database context advances on every save of a changed flow, as for
+  connections. A definition that differs only in node positions keeps its
+  version.
+- Endpoints under `/api/flows` are mapped on the group that
+  `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
+  `FlowsInstanceNotActiveTests` fails for an endpoint without it.
+  `GET /api/node-types` reads nothing stored and is outside the gate.
+
 ## Resources
 
 A `.resx` file carries only the `resmimetype` and `version` headers and its
