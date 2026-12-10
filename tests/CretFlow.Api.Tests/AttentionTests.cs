@@ -57,11 +57,12 @@ public sealed class AttentionTests : IDisposable
     }
 
     // REQ-010, second scenario: no token request for an hour, one log line for the transition and none per request.
+    // Only the requests may log in that hour: no hosted service runs on its own schedule beside them.
     [Fact]
     public async Task AfterTheConnectionWasSetAside_120RequestsOverAnHour_ReachTheTokenEndpointZeroTimes()
     {
         // Arrange
-        using var application = Application();
+        using var application = Application().WithoutPeriodicServices();
         var connectionId = await SeedAsync(application);
         _tokenEndpoint.AnswerNext(HttpStatusCode.BadRequest, "invalid_grant");
         Assert.IsType<AccessTokenResult.ReauthorizationRequired>(await Source(application).GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));

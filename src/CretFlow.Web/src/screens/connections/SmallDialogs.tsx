@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { removeConnection, renameConnection, replaceSecret, type ApiAnswer, type Connection, type Problem } from '../../api/connections';
 import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
+import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t } from '../../messages/messages';
 import { FailedNotice, FieldError, InactiveNotice } from './parts';
 
@@ -90,6 +91,7 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
   const [expiresOn, setExpiresOn] = useState('');
   const [errors, setErrors] = useState<{ secret?: string; secretExpiresOn?: string; form?: string }>({});
   const { busy, blocked, send } = useRequest(onOutcome);
+  const focusAfterRender = useFocusAfterRender();
   const id = useId();
   // Only a Microsoft 365 Web registration has an expiry date; a Google OAuth client's secret does not expire.
   const google = connection.provider === 'google';
@@ -105,7 +107,7 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
         const problem = answer.problem;
         const known = { secret: problem.errors.secret?.[0], secretExpiresOn: problem.errors.secretExpiresOn?.[0] };
         setErrors({ ...known, form: known.secret === undefined && known.secretExpiresOn === undefined ? (problem.title ?? t('connections.wizard.refused')) : undefined });
-        window.requestAnimationFrame(() => document.getElementById(known.secretExpiresOn !== undefined && known.secret === undefined ? `${id}-expires` : `${id}-secret`)?.focus());
+        focusAfterRender(() => document.getElementById(known.secretExpiresOn !== undefined && known.secret === undefined ? `${id}-expires` : `${id}-secret`));
         return true;
       },
     );
@@ -184,6 +186,7 @@ export function RenameDialog({ connection, opener, onClose, onOutcome }: SmallDi
   const [label, setLabel] = useState(connection.label);
   const [error, setError] = useState<string>();
   const { busy, blocked, send } = useRequest(onOutcome);
+  const focusAfterRender = useFocusAfterRender();
   const id = useId();
 
   const save = () => {
@@ -207,7 +210,7 @@ export function RenameDialog({ connection, opener, onClose, onOutcome }: SmallDi
         }
 
         setError(refused ?? t('connections.wizard.refused'));
-        window.requestAnimationFrame(() => document.getElementById(`${id}-label`)?.focus());
+        focusAfterRender(() => document.getElementById(`${id}-label`));
         return true;
       },
     );
