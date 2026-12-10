@@ -515,6 +515,39 @@ public sealed class GoogleCalendarEventsClientTests
             answers.Select(answer => Assert.IsType<GoogleEventAnswer.RateLimited>(answer).RetryAfter));
     }
 
+    // A redirect is never followed into a success, nor does it throw: the request did not reach the event.
+    [Theory]
+    [InlineData(HttpStatusCode.MovedPermanently)]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.NotModified)]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task EveryCall_Redirect_IsUnavailable(HttpStatusCode statusCode)
+    {
+        // Arrange
+        var client = new GoogleCalendarEventsClient(
+            new HttpClient(new Stub(_requests, _ =>
+            {
+                var redirect = Json(statusCode, EventJson(EventId, ETag));
+                redirect.Headers.Location = new Uri("https://calendar.example/elsewhere");
+                return redirect;
+            }))
+            {
+                BaseAddress = GoogleCalendarApi.BaseAddress,
+            },
+            TimeProvider.System);
+
+        // Act
+        var answers = new List<GoogleEventAnswer>();
+        foreach (var call in Enum.GetValues<ClientCall>())
+        {
+            answers.Add(await SendAsync(client, call));
+        }
+
+        // Assert
+        Assert.All(answers, answer => Assert.Equal(new GoogleEventAnswer.Unavailable($"HTTP {(int)statusCode}"), answer));
+    }
+
     [Fact]
     public async Task EveryCall_ConnectionFailureOrTimeout_IsUnavailableWithoutTheExceptionsMessage()
     {
