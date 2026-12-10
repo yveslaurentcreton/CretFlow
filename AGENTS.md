@@ -238,6 +238,14 @@ with its `ConnectionCalendar`s), the `PendingAuthorization` aggregate of the
 OAuth client, their repositories and mappings, the token vault and the
 endpoints under `/api/connections`.
 
+- Endpoints under `/api/connections` are mapped on the group that
+  `MapConnectionsGroup()` makes, never on a `MapGroup` of their own: requests
+  on connections need the instance lease (REQ-044). The group's endpoint
+  filter `InstanceLeaseGate` runs after the session and anti-forgery checks,
+  tries once to take or renew the lease when this instance does not hold it,
+  and otherwise answers 503 with `reason` `instanceNotActive`. The OAuth
+  redirect checks the lease itself, after the session. The route table test
+  in `InstanceNotActiveTests` fails for an endpoint without the gate.
 - The token vault is `ICredentialProtector`: refresh tokens, client secrets
   and PKCE verifiers are stored only as `ProtectedCredential`, encrypted with
   ASP.NET Core Data Protection under one purpose per kind
@@ -292,7 +300,9 @@ endpoints under `/api/connections`.
   (`POST /api/connections/{id}/authorization`) stores a pending authorization
   with the SHA-256 of a random `state` and of the browser binding cookie
   `CretFlow.Authorization`, and the PKCE verifier protected; app details given
-  for a re-authorization take effect only on success. `CompleteAuthorization`
+  for a re-authorization take effect only on success. Their secret is an
+  intention (`ReconfiguredSecret`: new, none or keep); keep means the secret
+  and expiry date stored when the authorization completes, never a copy. `CompleteAuthorization`
   is the completion for the redirect endpoint (`/oauth/callback` and
   `/cretflow/oauth/callback`, anonymous, which look nothing up without the
   owner's session) and for a pasted address. It marks the authorization used
@@ -319,7 +329,8 @@ endpoints under `/api/connections`.
   `GET .../authorization/{authorizationId}`. Nothing of the address is
   logged or repeated in an answer.
 - `IAccessTokenSource` is `ConnectionAccessTokenSource`: access tokens in
-  memory only (`AccessTokenCache`), refreshed by `RefreshAccessToken` when
+  memory only (`AccessTokenCache`, which keeps the token of the newest
+  connection version), refreshed by `RefreshAccessToken` when
   less than 5 minutes remain, one refresh per connection at a time. A
   rotated refresh token is stored in the save that records the refresh. Only
   an OAuth error response (a JSON body with `error`) can fail for good, as
