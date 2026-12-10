@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 
 namespace CretFlow.Connectors.Google.Events;
 
@@ -32,7 +33,11 @@ public interface IGoogleCalendarEventsClient
     Task<GoogleEventAnswer> ListTaggedAsync(string accessToken, string calendarId, string privateProperty, DateTime timeMinUtc, DateTime timeMaxUtc, string? pageToken, CancellationToken cancellationToken);
 }
 
-public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvider timeProvider) : IGoogleCalendarEventsClient
+// The host writes no request lines for this client: a primary calendar's id is the owner's address, and it is in the
+// path. The client writes its own line for every answer that is not a success, with CretFlow's own event id, Google's
+// status and reason and the answer: never the calendar id, the query, a token or what the event holds.
+public sealed partial class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvider timeProvider, ILogger<GoogleCalendarEventsClient> logger)
+    : IGoogleCalendarEventsClient
 {
     // Set on every request of this client. The host's resilience handler retries such a request after a 5xx or a
     // timeout whatever its method, since each write is idempotent by design (own id, If-Match, a delete that answers
@@ -47,18 +52,19 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
 
     private readonly HttpClient _httpClient = httpClient;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<GoogleCalendarEventsClient> _logger = logger;
 
     public async Task<GoogleEventAnswer> InsertAsync(string accessToken, string calendarId, GoogleEventBody body, CancellationToken cancellationToken)
     {
         using var content = Json(body, includeId: true);
         var answer = await SendAsync(Operation.Insert, $"{EventsPath(calendarId)}?sendUpdates=none", accessToken, content, etag: null, cancellationToken);
-        return answer.Failure ?? Written(answer.Body);
+        return Logged(Operation.Insert, body.Id, answer, answer.Failure ?? Written(answer.Body));
     }
 
     public async Task<GoogleEventAnswer> GetAsync(string accessToken, string calendarId, string eventId, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(Operation.Read, EventPath(calendarId, eventId), accessToken, content: null, etag: null, cancellationToken);
-        return answer.Failure ?? (Event(answer.Body) is { } found ? new GoogleEventAnswer.Found(found) : Unreadable());
+        var answer = await SendAsync(Operation.Get, EventPath(calendarId, eventId), accessToken, content: null, etag: null, cancellationToken);
+        return Logged(Operation.Get, eventId, answer, answer.Failure ?? (Event(answer.Body) is { } found ? new GoogleEventAnswer.Found(found) : Unreadable()));
     }
 
     public async Task<GoogleEventAnswer> UpdateAsync(string accessToken, string calendarId, string eventId, GoogleEventBody body, string etag, CancellationToken cancellationToken)
@@ -66,13 +72,13 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
         ArgumentException.ThrowIfNullOrWhiteSpace(etag);
         using var content = Json(body, includeId: false);
         var answer = await SendAsync(Operation.Update, $"{EventPath(calendarId, eventId)}?sendUpdates=none", accessToken, content, etag, cancellationToken);
-        return answer.Failure ?? Written(answer.Body);
+        return Logged(Operation.Update, eventId, answer, answer.Failure ?? Written(answer.Body));
     }
 
     public async Task<GoogleEventAnswer> DeleteAsync(string accessToken, string calendarId, string eventId, CancellationToken cancellationToken)
     {
         var answer = await SendAsync(Operation.Delete, $"{EventPath(calendarId, eventId)}?sendUpdates=none", accessToken, content: null, etag: null, cancellationToken);
-        return answer.Failure ?? new GoogleEventAnswer.Deleted();
+        return Logged(Operation.Delete, eventId, answer, answer.Failure ?? new GoogleEventAnswer.Deleted());
     }
 
     public async Task<GoogleEventAnswer> ListTaggedAsync(
@@ -100,8 +106,8 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
             path.Append("&pageToken=").Append(Uri.EscapeDataString(pageToken));
         }
 
-        var answer = await SendAsync(Operation.Read, path.ToString(), accessToken, content: null, etag: null, cancellationToken);
-        return answer.Failure ?? Page(answer.Body);
+        var answer = await SendAsync(Operation.List, path.ToString(), accessToken, content: null, etag: null, cancellationToken);
+        return Logged(Operation.List, eventId: null, answer, answer.Failure ?? Page(answer.Body));
     }
 
     private async Task<Answer> SendAsync(Operation operation, string path, string accessToken, HttpContent? content, string? etag, CancellationToken cancellationToken)
@@ -109,7 +115,7 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
         var method = operation switch
         {
             Operation.Insert => HttpMethod.Post,
-            Operation.Read => HttpMethod.Get,
+            Operation.Get or Operation.List => HttpMethod.Get,
             Operation.Update => HttpMethod.Put,
             Operation.Delete => HttpMethod.Delete,
             _ => throw new System.Diagnostics.UnreachableException(),
@@ -126,22 +132,46 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode)
             {
                 // A delete answers 204 without a body; whatever came with a success, the event is deleted.
                 return operation == Operation.Delete
-                    ? new Answer(default, Failure: null)
-                    : ParseObject(body) is { } parsed ? new Answer(parsed, Failure: null) : new Answer(default, Unreadable());
+                    ? new Answer(default, status, Reason: null, Failure: null)
+                    : ParseObject(body) is { } parsed ? new Answer(parsed, status, Reason: null, Failure: null) : new Answer(default, status, Reason: null, Unreadable());
             }
 
-            return new Answer(default, Failure((int)response.StatusCode, ErrorReasons(body), RetryAfter(response.Headers.RetryAfter), operation));
+            var reasons = ErrorReasons(body);
+            return new Answer(default, status, reasons.Count > 0 ? reasons[0] : null, Failure(status, reasons, RetryAfter(response.Headers.RetryAfter), operation));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Only the type: an exception's message is not guaranteed to leave the request out.
-            return new Answer(default, new GoogleEventAnswer.Unavailable($"no answer ({exception.GetType().Name})"));
+            return new Answer(default, Status: null, Reason: null, new GoogleEventAnswer.Unavailable($"no answer ({exception.GetType().Name})"));
         }
     }
+
+    private GoogleEventAnswer Logged(Operation operation, string? eventId, Answer answer, GoogleEventAnswer result)
+    {
+        if (result is not (GoogleEventAnswer.Written or GoogleEventAnswer.Found or GoogleEventAnswer.Deleted or GoogleEventPage))
+        {
+            var name = operation switch
+            {
+                Operation.Insert => "insert",
+                Operation.Get => "get",
+                Operation.List => "list",
+                Operation.Update => "update",
+                _ => "delete",
+            };
+            var outcome = result is GoogleEventAnswer.Unavailable unavailable ? $"Unavailable ({unavailable.Cause})" : result.GetType().Name;
+            LogNotCarriedOut(_logger, name, eventId ?? "-", answer.Status, answer.Reason ?? "-", outcome);
+        }
+
+        return result;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Google Calendar events {Operation} of event {EventId} was not carried out: status {Status}, reason {Reason}, answer {Answer}")]
+    private static partial void LogNotCarriedOut(ILogger logger, string operation, string eventId, int? status, string reason, string answer);
 
     private static GoogleEventAnswer Failure(int status, List<string> reasons, TimeSpan? retryAfter, Operation operation) => status switch
     {
@@ -391,10 +421,11 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
     private enum Operation
     {
         Insert,
-        Read,
+        Get,
+        List,
         Update,
         Delete,
     }
 
-    private readonly record struct Answer(JsonElement Body, GoogleEventAnswer? Failure);
+    private readonly record struct Answer(JsonElement Body, int? Status, string? Reason, GoogleEventAnswer? Failure);
 }

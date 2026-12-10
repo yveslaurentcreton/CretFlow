@@ -33,10 +33,12 @@ internal static class ProviderHttpClients
                 .AddStandardResilienceHandler(ConfigureTokenRequests);
         }
 
-        // The Google connector's Calendar API client, under the name the connector gives it.
+        // The Google connector's Calendar API client, under the name the connector gives it. It writes no request lines:
+        // a primary calendar's id is the owner's address, and it is in the path. The events client logs its own failures.
         services.AddHttpClient<IGoogleCalendarListClient, GoogleCalendarListClient>(
                 GoogleCalendarApi.HttpClientName,
                 client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
+            .RemoveAllLoggers()
             .AddStandardResilienceHandler(ConfigureApiRequests);
         services.AddHttpClient<IGoogleCalendarEventsClient, GoogleCalendarEventsClient>(GoogleCalendarApi.HttpClientName);
         return services;

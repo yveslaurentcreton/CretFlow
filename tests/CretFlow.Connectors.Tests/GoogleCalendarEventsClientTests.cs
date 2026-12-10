@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Google.Events;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CretFlow.Connectors.Tests;
 
@@ -375,7 +376,7 @@ public sealed class GoogleCalendarEventsClientTests
             {
                 BaseAddress = GoogleCalendarApi.BaseAddress,
             },
-            TimeProvider.System);
+            TimeProvider.System, NullLogger<GoogleCalendarEventsClient>.Instance);
 
         // Act
         await client.InsertAsync(AccessToken, CalendarId, Body(), TestContext.Current.CancellationToken);
@@ -535,7 +536,7 @@ public sealed class GoogleCalendarEventsClientTests
             {
                 BaseAddress = GoogleCalendarApi.BaseAddress,
             },
-            TimeProvider.System);
+            TimeProvider.System, NullLogger<GoogleCalendarEventsClient>.Instance);
 
         // Act
         var answers = new List<GoogleEventAnswer>();
@@ -553,7 +554,7 @@ public sealed class GoogleCalendarEventsClientTests
     {
         // Arrange
         var failures = new Queue<Exception>([new HttpRequestException(Marker), new TaskCanceledException(Marker), new InvalidOperationException(Marker), new TimeoutException(Marker), new HttpRequestException(Marker)]);
-        var client = new GoogleCalendarEventsClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, TimeProvider.System);
+        var client = new GoogleCalendarEventsClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, TimeProvider.System, NullLogger<GoogleCalendarEventsClient>.Instance);
 
         // Act
         var answers = new List<GoogleEventAnswer>();
@@ -580,7 +581,7 @@ public sealed class GoogleCalendarEventsClientTests
             {
                 BaseAddress = GoogleCalendarApi.BaseAddress,
             },
-            TimeProvider.System);
+            TimeProvider.System, NullLogger<GoogleCalendarEventsClient>.Instance);
 
         // Act
         var cancelled = await Record.ExceptionAsync(() => client.GetAsync(AccessToken, CalendarId, EventId, cancellation.Token));
@@ -625,7 +626,7 @@ public sealed class GoogleCalendarEventsClientTests
     private GoogleCalendarEventsClient Client(params HttpResponseMessage[] responses)
     {
         var queue = new Queue<HttpResponseMessage>(responses);
-        return new GoogleCalendarEventsClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, TimeProvider.System);
+        return new GoogleCalendarEventsClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, TimeProvider.System, NullLogger<GoogleCalendarEventsClient>.Instance);
     }
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string body) =>

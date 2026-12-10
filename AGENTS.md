@@ -410,7 +410,14 @@ endpoints under `/api/connections`.
   carry `GoogleCalendarEventsClient.Repeatable`: they are retried after a 5xx
   or a timeout whatever their method, since each write is idempotent by
   design, and never after a 4xx, so throttling and `403 quotaExceeded` reach
-  the caller. Event ids come from `MirrorEventId.For` (frozen: its test holds
+  the caller. The named client writes no request lines (`RemoveAllLoggers`),
+  because a primary calendar's id is the owner's address and is in the path;
+  the events client writes one Warning line of its own for every answer that
+  is not a success, with the operation, CretFlow's event id, Google's status
+  and reason and the answer, never the calendar id, the query, a token or
+  event content (`GoogleCalendarLoggingTests`). A cancelled event in a list
+  may carry only its id and status (`GoogleEvent.ETag` is then null). Event
+  ids come from `MirrorEventId.For` (frozen: its test holds
   fixed ids that must never change), tags from `MirrorTags`, and every write
   waits on `GoogleWritePacer` first (5 a second per connection and calendar).
   `FakeGoogleCalendar` holds events with Google's behaviour and answers `400`

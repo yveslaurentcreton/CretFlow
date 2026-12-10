@@ -1,5 +1,6 @@
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Google.Events;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
@@ -25,7 +26,7 @@ public sealed class GoogleWritePacerTests : IDisposable
         _google.Clock = _clock;
         _google.Add(CalendarId, "Clients", "owner");
         _http = new HttpClient(_google.CreateHandler()) { BaseAddress = GoogleCalendarApi.BaseAddress };
-        _client = new GoogleCalendarEventsClient(_http, _clock);
+        _client = new GoogleCalendarEventsClient(_http, _clock, NullLogger<GoogleCalendarEventsClient>.Instance);
         _pacer = new GoogleWritePacer(_clock);
     }
 

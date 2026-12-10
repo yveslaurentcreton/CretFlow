@@ -5,6 +5,7 @@ using System.Text.Json;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Google.Events;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
@@ -32,7 +33,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         _google.Add(CalendarId, "Clients", "owner");
         _google.Add(OtherCalendarId, "Other", "owner");
         _http = new HttpClient(_google.CreateHandler()) { BaseAddress = GoogleCalendarApi.BaseAddress, Timeout = TimeSpan.FromSeconds(1) };
-        _client = new GoogleCalendarEventsClient(_http, _clock);
+        _client = new GoogleCalendarEventsClient(_http, _clock, NullLogger<GoogleCalendarEventsClient>.Instance);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
