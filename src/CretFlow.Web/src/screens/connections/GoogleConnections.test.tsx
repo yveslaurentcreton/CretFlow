@@ -338,8 +338,9 @@ describe('Google app details', () => {
     expect(banner.textContent).toContain('In production');
     expect(banner.compareDocumentPosition(firstField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(createdChecked).toBe(true);
-    expect(createdScopes).toEqual(created);
-    expect(ownedScopes).toEqual(owned);
+    expect(createdScopes).toEqual([scope('calendar.app.created')]);
+    expect(ownedScopes).toEqual([scope('calendar.events.owned'), scope('calendar.calendarlist.readonly')]);
+    expect(dialog().querySelector('.scopes-label')?.textContent).toContain('also openid and email');
     expect(dialog().textContent).toContain('Web application');
     expect(dialog().querySelector('.copy-field code')?.textContent).toBe('https://cretflow.example.com/oauth/callback');
     const access = radio(dialog(), 'Use a calendar I already own').closest('fieldset');

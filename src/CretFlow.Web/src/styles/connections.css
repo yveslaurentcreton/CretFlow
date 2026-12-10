@@ -146,3 +146,8 @@ fieldset.radio-group + .calendar-new { margin-top: var(--cf-space-4); }
 .calendar-failure p + p { margin-top: var(--cf-space-1); }
 .calendar-failure .looked { margin-top: var(--cf-space-2); font-size: var(--cf-text-sm); color: var(--cf-text); }
 .external-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+
+/* The scopes every Google access needs, named beside the heading of the list. */
+.scopes-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--cf-space-2); }
+.scopes-label .hint { font-weight: 400; margin: 0; }
+.register details.no-host fieldset { margin-top: var(--cf-space-2); }
