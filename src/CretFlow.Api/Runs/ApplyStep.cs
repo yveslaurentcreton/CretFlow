@@ -9,7 +9,9 @@ namespace CretFlow.Api.Runs;
 // retry set together with its run item. An upsert whose hash equals its active link's makes no action call and records
 // nothing. A stop ends the run at once. Before every write, to the target or to the database, the instance lease must
 // still be held; once the application is stopping, no new item starts, but a write already sent is awaited and saved.
-internal sealed class ApplyStep(
+// An exception the action throws for an item, or a processor threw in ShapeStep, fails that item like a Failed answer:
+// run item and retry set, coded with the step and the exception's type; the run's own cancellation interrupts it.
+internal sealed partial class ApplyStep(
     ILinkRepository links,
     IRetryItemRepository retryItems,
     IRunRepository runs,
@@ -17,8 +19,12 @@ internal sealed class ApplyStep(
     InstanceLeaseHolder lease,
     IRunHooks hooks,
     RunProgress progress,
-    TimeProvider timeProvider) : IRunStep
+    TimeProvider timeProvider,
+    ILogger<ApplyStep> logger) : IRunStep
 {
+    public const string Step = "apply";
+
+    private readonly ILogger<ApplyStep> _logger = logger;
     private readonly ILinkRepository _links = links;
     private readonly IRetryItemRepository _retryItems = retryItems;
     private readonly IRunRepository _runs = runs;
@@ -60,6 +66,8 @@ internal sealed class ApplyStep(
         var active = link is { State: LinkState.Active } ? link : null;
         switch (item.Source)
         {
+            case SourceUpsert upsert when item.FailedAt is { } failedAt:
+                return await RecordFailureAsync(run, item, failedAt, RetryOperation.Upsert, item.ErrorCode!, active, upsert.Event.StartUtc, cancellationToken);
             case SourceUnreadable unreadable:
                 return await RecordFailureAsync(run, item, chain.Trigger.Id, RetryOperation.Read, unreadable.ErrorCode, active, active?.StartUtc, cancellationToken);
             case SourceRemoval when active is null:
@@ -108,6 +116,19 @@ internal sealed class ApplyStep(
                 new ApplyRequest(chain.Action.ConnectionId, chain.Action.Settings, run.FlowId, item.Source.SourceKey, mirror, active?.ToEntry()),
                 run.Context,
                 CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (run.Stopping.IsCancellationRequested)
+        {
+            // The run's cancellation, not the item's failure.
+            run.Interrupt();
+            return false;
+        }
+        catch (Exception exception)
+        {
+            // An action that throws instead of answering fails this item, not the run. Its write may have reached the
+            // target; the retry repeats it, which the action's apply table absorbs.
+            LogItemThrew(_logger, run.FlowId, chain.Action.Id, exception.GetType().Name);
+            outcome = new ApplyOutcome.Failed(RunValues.Thrown(Step, exception));
         }
         finally
         {
@@ -367,4 +388,8 @@ internal sealed class ApplyStep(
             : time.Date!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private DateTime Now => _timeProvider.GetUtcNow().UtcDateTime;
+
+    // The type only: an exception's message may hold the item's content.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Action {NodeId} of flow {FlowId} threw {ExceptionType} for an item; the item goes to the retry set")]
+    private static partial void LogItemThrew(ILogger logger, Guid flowId, string nodeId, string exceptionType);
 }

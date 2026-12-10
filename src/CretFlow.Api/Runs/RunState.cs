@@ -129,9 +129,9 @@ internal sealed record FlowChain(ChainNode Trigger, IReadOnlyList<ChainNode> Pro
 }
 
 // One item of the batch after its source key's duplicates were collapsed and it was shaped: the mirror for an upsert
-// that passed every processor, FilteredOut with the processor that filtered it, or nothing for a removal or an
-// unreadable item, which no processor sees.
-internal sealed record PlannedItem(SourceItem Source, ShapeResult? Shape, string? FilteredBy);
+// that passed every processor, FilteredOut with the processor that filtered it, the processor that threw for it with
+// the code of that failure, or nothing for a removal or an unreadable item, which no processor sees.
+internal sealed record PlannedItem(SourceItem Source, ShapeResult? Shape, string? FilteredBy, string? FailedAt = null, string? ErrorCode = null);
 
 internal static class RunValues
 {
@@ -142,4 +142,8 @@ internal static class RunValues
     public static string SourceKeyHash(string sourceKey) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sourceKey)));
 
     public static string Code(string code) => code.Length <= RunItem.ErrorCodeMaximumLength ? code : code[..RunItem.ErrorCodeMaximumLength];
+
+    // The code of an item a node threw for: the step and the exception's type, never its message, which may hold the
+    // item's content.
+    public static string Thrown(string step, Exception exception) => Code($"{step}.{exception.GetType().Name}");
 }

@@ -164,10 +164,12 @@ internal sealed class ScriptedTrigger(SyntheticSource source) : ITriggerNode
 
 // Maps an event to its mirror one to one: the subject is the title and the recorded title, the location the location
 // and the recorded location, the body the description (which the run must never store), and the response the mark. A
-// cancelled event is filtered out.
+// cancelled event is filtered out. An event with the subject ThrowingSubject makes it throw.
 internal sealed class PassThroughProcessor : IProcessorNode
 {
     public const string TypeKey = "synthetic.passThrough";
+
+    public const string ThrowingSubject = "Contoso review the shape cannot map";
 
     public string Key => TypeKey;
 
@@ -184,6 +186,12 @@ internal sealed class PassThroughProcessor : IProcessorNode
     public ShapeResult Shape(SourceItem item, JsonElement settings)
     {
         var source = ((SourceUpsert)item).Event;
+        if (source.Subject == ThrowingSubject)
+        {
+            // As a real processor may for an input it cannot map; the message holds content, as a real one may.
+            throw new ArgumentOutOfRangeException(nameof(item), $"Cannot shape {source.Subject}.");
+        }
+
         if (source.IsCancelled)
         {
             return new FilteredOut(FilterReason.Cancelled);

@@ -466,7 +466,16 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   `SaveChangesAsync`; a failed item in the retry set with its run item; the
   cursor, the run summary and the next due time at the end, only when every
   item is in one of those two states. An upsert whose content hash equals its
-  active link's makes no action call and records nothing.
+  active link's makes no action call and records nothing. An item that needs
+  no write (that upsert, a removal without an active link, an item filtered
+  out without one) still deletes its key's retry item.
+- An exception a processor or the action throws for one item fails that item,
+  not the run: a failed run item and a retry item with the code
+  `{step}.{exception type}` (`shape.ArgumentOutOfRangeException`,
+  `apply.HttpRequestException`), and the run goes on. The exception's message
+  is stored and logged nowhere, since it may hold content. An
+  `OperationCanceledException` for the run's own token ends the run as
+  interrupted instead.
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
   except `ThrottleBudgetSpent`; the cursor stays. The flow is read again,
   fresh, at the end, so a disable during the run is kept and not paused.
