@@ -223,8 +223,8 @@ Replace the secret before it expires, without signing in again:
 When the old secret has already expired, Microsoft refuses CretFlow's token
 requests, and the connection shows **Re-authorization required** with the
 reason **App registration refused**. **Update secret** is still the way out:
-after you save a new secret, CretFlow tries the connection once at once, and
-it is connected again when Microsoft accepts it.
+after you save a new secret, CretFlow tries the connection once, right away,
+and it is connected again when Microsoft accepts it.
 
 ## Connect in CretFlow
 
@@ -338,8 +338,9 @@ itself. Common causes:
 
 - you or an administrator revoked your sessions;
 - an administrator reset your password;
-- the connection was not used for 90 days. Microsoft's refresh tokens last 90
-  days, and every use renews them;
+- the connection was not used for 90 days, for example because no flow used
+  it or CretFlow was stopped. Microsoft's refresh tokens last 90 days, and
+  every use renews them;
 - a sign-in frequency policy of the tenant asks you to sign in again after a
   while;
 - the tenant now requires multifactor authentication for this sign-in.
