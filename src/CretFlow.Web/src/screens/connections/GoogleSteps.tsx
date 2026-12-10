@@ -239,7 +239,7 @@ function GooglePanel({ formId, values, errors, setup, onChange, onRetry, busy }:
             <p className="hint redirect-refused">
               <Icon name="alert" size="xs" />
               <span>
-                <b>{t('connections.google.redirect.refused')}</b> {refused.notAllowedReason ?? ''}{' '}
+                {refused.notAllowedReason ?? ''}{' '}
                 <GuideLink page="google-setup.md" section={googleGuide.redirectUri}>
                   {t('connections.google.noHost.guide')}
                 </GuideLink>

@@ -14,10 +14,10 @@
 /* The table never grows past its card: fixed columns, and content gives way (a label takes at most two lines, an
    account or a secondary line ends in an ellipsis, each with its full text as the title). */
 .connections-table { table-layout: fixed; }
-.connections-table .col-connection { width: 33%; }
-.connections-table .col-account { width: 23%; }
+.connections-table .col-connection { width: 31.5%; }
+.connections-table .col-account { width: 22.5%; }
 .connections-table .col-state { width: 18%; }
-.connections-table .col-actions { width: 188px; }
+.connections-table .col-actions { width: 212px; }
 .conn-cell .primary-cell { flex: 1; }
 .conn-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .conn-sub, .account-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

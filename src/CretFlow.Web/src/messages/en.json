@@ -276,7 +276,6 @@
   "connections.google.redirect.public": "To CretFlow at its public URL",
   "connections.google.redirect.public.hint": "{host} · you return here automatically",
   "connections.google.redirect.localhost": "Localhost",
-  "connections.google.redirect.refused": "The public URL cannot be used.",
   "connections.google.redirect.localhost.automatic": "CretFlow runs at localhost: you return here automatically",
   "connections.google.redirect.localhost.paste": "The browser lands on an address that does not load; you paste it into CretFlow",
   "connections.google.noHost": "No such host name for CretFlow?",
