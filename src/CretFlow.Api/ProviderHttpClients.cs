@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using CretFlow.Api.Connections;
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Google.Events;
 using CretFlow.Connectors.Microsoft365.Graph;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
@@ -36,12 +37,15 @@ internal static class ProviderHttpClients
                 .AddStandardResilienceHandler(ConfigureTokenRequests);
         }
 
-        // The Google connector's Calendar API client, under the name the connector gives it.
+        // The Google connector's Calendar API client, under the name the connector gives it. It writes no request lines:
+        // a primary calendar's id is the owner's address, and it is in the path. The events client logs its own failures.
         services.AddHttpClient<IGoogleCalendarListClient, GoogleCalendarListClient>(
                 GoogleCalendarApi.HttpClientName,
                 client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
             .ConfigurePrimaryHttpMessageHandler((handler, _) => FollowNoRedirects(handler))
+            .RemoveAllLoggers()
             .AddStandardResilienceHandler(ConfigureApiRequests);
+        services.AddHttpClient<IGoogleCalendarEventsClient, GoogleCalendarEventsClient>(GoogleCalendarApi.HttpClientName);
 
         // The Microsoft 365 connector's Graph client: one request per mailbox through GraphMailboxGate. Without the
         // factory's request logs, which quote event ids and delta links.
@@ -77,12 +81,31 @@ internal static class ProviderHttpClients
     }
 
     // A read may be repeated after a transient failure; a POST is sent once, since a repeated calendars.insert would
-    // create a second calendar.
+    // create a second calendar. A request of the events client is repeated after a 5xx or a timeout whatever its method,
+    // and neither repeated nor counted by the circuit breaker after a 4xx, so throttling reaches the node as an answer.
     private static void ConfigureApiRequests(HttpStandardResilienceOptions options)
     {
         options.Retry.ShouldRetryAfterHeader = true;
         options.Retry.DisableForUnsafeHttpMethods();
+        var retryCalendarRequest = options.Retry.ShouldHandle;
+        options.Retry.ShouldHandle = arguments => IsRepeatableEventsRequest(arguments.Context)
+            ? ValueTask.FromResult(IsServerFailureOrTimeout(arguments.Outcome))
+            : retryCalendarRequest(arguments);
+        var countCalendarRequest = options.CircuitBreaker.ShouldHandle;
+        options.CircuitBreaker.ShouldHandle = arguments => IsRepeatableEventsRequest(arguments.Context)
+            ? ValueTask.FromResult(IsServerFailureOrTimeout(arguments.Outcome))
+            : countCalendarRequest(arguments);
     }
+
+    private static bool IsRepeatableEventsRequest(ResilienceContext context) =>
+        context.GetRequestMessage()?.Options.TryGetValue(GoogleCalendarEventsClient.Repeatable, out var repeatable) == true && repeatable;
+
+    private static bool IsServerFailureOrTimeout(Outcome<HttpResponseMessage> outcome) => outcome switch
+    {
+        { Result: { } response } => (int)response.StatusCode >= 500,
+        { Exception: { } exception } => exception is HttpRequestException or Polly.Timeout.TimeoutRejectedException,
+        _ => false,
+    };
 
     // Reads are repeated after a 5xx or a timeout, but never after Graph's throttling (429, or 503 with Retry-After):
     // the client returns it as Throttled, and the trigger's wait counts against its run's budget. Throttling does not
