@@ -1,3 +1,85 @@
 # The calendar mirror
 
-The calendar mirror is not available yet.
+The calendar mirror is not available yet: a flow cannot be enabled. This page
+describes what a mirror will show of each appointment, as the current
+development version maps it. Its other parts (the window, the daily
+re-baseline, manual changes in Google, pauses and deletion) follow.
+
+## What a mirror shows
+
+Each appointment in the Microsoft 365 calendar becomes one event in the Google
+calendar. What the event shows depends on the flow's settings.
+
+### Which appointments are mirrored
+
+- A cancelled meeting is not mirrored, and an existing mirror is removed.
+- A meeting you declined is not mirrored, unless the flow's "Mirror declined
+  meetings" setting is on.
+- A private or confidential appointment is mirrored masked (see below), or not
+  at all when the flow's "Private appointments" setting is "skip".
+
+### Title and marks
+
+The title is the appointment's subject. An appointment without a subject is
+titled "(no title)". A mark at the start of the title shows your answer:
+
+| Your answer | Title |
+| --- | --- |
+| Not answered, when the organizer asked for an answer | `[?] Contoso review` |
+| Tentative | `[~] Contoso review` |
+| Declined (only when declined meetings are mirrored) | `[x] Contoso review` |
+| Accepted, or you are the organizer | `Contoso review` |
+
+Each mark can be changed in the flow's settings, for example to `(?)`.
+
+### Detail levels
+
+| Level | Title | Location | Description |
+| --- | --- | --- | --- |
+| Busy only | "Busy", with its mark | none | the "Open in Outlook" link only |
+| Title, time and location (default) | the subject, with its mark | the location | the join link, the organizer, the number of attendees and the "Open in Outlook" link |
+| Full | the subject, with its mark | the location | as above, followed by the appointment's text |
+
+- When an online meeting has no location, its join link is the location.
+- The number of attendees reads "4 attendees"; it is left out when the
+  organizer has hidden the attendee list. Names and addresses of attendees are
+  never copied.
+- At "Full", a body written in HTML is turned into plain text: paragraphs and
+  line breaks are kept, list items start with "- ", and a link shows its text
+  followed by its address in brackets.
+- A description longer than 8,000 characters is shortened and ends with the
+  line "(shortened by CretFlow)".
+- The "Open in Outlook" link (`https://outlook.office365.com/calendar/item/...`)
+  opens the appointment in Outlook on the web. It is also the event's source
+  link in Google Calendar.
+
+### Private and confidential appointments
+
+A private or confidential appointment is masked: its title is "Private
+appointment" (with any mark), it has no location and no description, and the
+event is private in Google Calendar. Its time and free or busy state are
+mirrored. Personal appointments are mirrored like any other. At "Busy only"
+the title is "Busy" here too.
+
+### Times
+
+- Times are copied as exact moments, so a mirror stays at the right time
+  across daylight saving changes.
+- An all-day event stays all-day, on the same days: from Monday to Wednesday
+  in Outlook is from Monday to Wednesday in Google.
+
+### Free or busy, reminders and invitations
+
+- An appointment shown as free or as working elsewhere does not make you busy
+  in Google; any other appointment does.
+- A mirror carries no attendees, so Google never sends an invitation or an
+  update to anyone.
+- By default, a mirror has no reminder.
+
+## What CretFlow keeps
+
+A mirror is written only when what it shows, or your answer to the
+appointment, changes. A change that the mirror does not show, such as a
+category or another attendee's answer, writes nothing. The activity history may keep an appointment's subject and location,
+never its description, attendees, organizer or join link; at "Busy only" it
+keeps neither subject nor location.

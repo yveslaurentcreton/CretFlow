@@ -3,9 +3,9 @@ using CretFlow.Connectors.Flows;
 
 namespace CretFlow.Api.Flows.Shape;
 
-// The processor of the calendar mirror: filters a source event and maps it to its mirror (REQ-029 to REQ-035). Its
-// run behaviour (IProcessorNode) is added to this class by S-023.
-internal sealed class CalendarShapeNodeType : INodeType
+// The processor of the calendar mirror: filters a source event and maps it to its mirror (REQ-029 to REQ-035). Pure:
+// no I/O, no clock, no database; the rules are in MirrorShaping.
+internal sealed class CalendarShapeNodeType : IProcessorNode
 {
     public const string TypeKey = "calendar.shape";
 
@@ -35,6 +35,16 @@ internal sealed class CalendarShapeNodeType : INodeType
     public JsonElement DefaultSettings => Declaration.Defaults;
 
     public IReadOnlyList<NodeSettingsProblem> Validate(JsonElement settings) => Declaration.Validate(settings);
+
+    // Shapes an upsert with settings that passed validation. A removal or an unreadable item has no event to shape: the
+    // executor passes it to the action as it is, so it is refused here, naming only the item's type.
+    public ShapeResult Shape(SourceItem item, JsonElement settings)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item is SourceUpsert upsert
+            ? MirrorShaping.Shape(upsert.Event, CalendarShapeSettings.Read(settings))
+            : throw new ArgumentException($"Only an upsert is shaped, not a {item.GetType().Name}.", nameof(item));
+    }
 }
 
 // The settings of a node that passed validation. The marks are the texts without the space the title adds after them.
