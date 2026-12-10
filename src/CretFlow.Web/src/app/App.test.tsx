@@ -67,6 +67,26 @@ function currentNavLink(page: HTMLElement): string | undefined {
   return page.querySelector('.nav a[aria-current="page"]')?.textContent ?? undefined;
 }
 
+const attentionItem = {
+  id: '00000000-0000-0000-0000-000000000021',
+  kind: 'connection.reauthorizationRequired',
+  subject: { kind: 'connection', id: '00000000-0000-0000-0000-000000000011', label: 'Contoso' },
+  firstSeenAt: '2026-12-10T09:00:00Z',
+  lastSeenAt: '2026-12-10T10:30:00Z',
+  resolvedAt: null,
+  details: {
+    reason: 'grantRejected',
+    providerCode: 'AADSTS700082',
+    providerError: 'invalid_grant',
+    stage: 'refresh',
+    scope: null,
+    testingHint: false,
+    secretExpiresOn: null,
+  },
+  explanation: { text: 'The authorization expired or was revoked.', action: 'Re-authorize the connection.', guideSection: 'reauthorize' },
+  action: { kind: 'reauthorize', connectionId: '00000000-0000-0000-0000-000000000011' },
+};
+
 afterEach(() => {
   document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   act(() => root?.unmount());
@@ -115,6 +135,48 @@ describe('App', () => {
     expect(page.querySelector('h1')?.textContent).toBe('Overview');
     expect(page.querySelectorAll('.stat')).toHaveLength(4);
     expect(page.querySelector('.empty h2')?.textContent).toBe('No flows yet');
+  });
+
+  it('render_OpenAttentionItems_ListsThemOnTheOverviewWithCodeAndTimesAndCountsThemOnConnections', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'GET /api/attention?state=open': { status: 200, body: { items: [attentionItem] } },
+    });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const items = page.querySelectorAll('.attention-item');
+    expect(items).toHaveLength(1);
+    const item = items[0];
+    expect(item.querySelector('.attention-subject')?.textContent).toBe('Contoso');
+    expect(item.querySelector('.attention-subject')?.getAttribute('href')).toBe('/connections/00000000-0000-0000-0000-000000000011');
+    expect(item.querySelector('.attention-kind')?.textContent).toBe('Re-authorization required');
+    expect(item.querySelector('.attention-what')?.textContent).toContain('The provider refused the authorization.');
+    expect(item.querySelector('.attention-explanation')?.textContent).toBe('The authorization expired or was revoked.');
+    expect(item.querySelector('code')?.textContent).toBe('AADSTS700082');
+    expect([...item.querySelectorAll('time')].map((time) => time.getAttribute('datetime'))).toEqual(['2026-12-10T09:00:00Z', '2026-12-10T10:30:00Z']);
+    expect(page.querySelector('.attention .section-head .muted')?.textContent).toBe('1 open');
+    expect(page.querySelector('.nav a[href="/connections"] .nav-count')?.textContent).toBe('1');
+    expect(page.querySelectorAll('.stat')).toHaveLength(4);
+  });
+
+  it('render_NoOpenAttentionItems_ShowsNoListAndNoCount', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'GET /api/attention?state=open': { status: 200, body: { items: [] } },
+    });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    expect(page.querySelector('.attention')).toBeNull();
+    expect(page.querySelector('.nav-count')).toBeNull();
+    expect(page.querySelector('h1')?.textContent).toBe('Overview');
   });
 
   it('clickNavLink_Connections_ChangesScreenWithoutReloading', async () => {

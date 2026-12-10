@@ -253,8 +253,8 @@ endpoints under `/api/connections`.
   `ConcurrentUpdateException`. Each writer answers that itself: a refresh is
   temporarily unavailable, a completion records `connectionChanged`, a rename,
   a removal, choosing the target calendar, storing a created calendar and the
-  stored-credentials check try once more on fresh data, and replacing the
-  secret answers 409. Request records that carry a secret,
+  stored-credentials check try once more on fresh data, replacing the
+  secret answers 409, and the secret expiry check waits for its next hour. Request records that carry a secret,
   code or token override `ToString`; `SecretToStringTests` finds them.
 - At every start, before the application takes requests,
   `CheckStoredCredentials` sets a connected connection whose values do not
@@ -263,7 +263,25 @@ endpoints under `/api/connections`.
   overwrites a stored value.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
-  entry for them.
+  entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
+  before a Microsoft 365 Web secret's expiry date, `secretExpired` after it,
+  by UTC date) and `secretExpiry: unknown` for such a secret without a date.
+- A connection's conditions are attention items (`src/CretFlow.Api/Attention`,
+  `GET /api/attention?state=open|resolved`): `ConnectionAttention` raises or
+  resolves `connection.reauthorizationRequired` and
+  `connection.secretExpiresSoon` in the unit of work of the change it
+  records, so an item changes in the same save as the connection's state.
+  One open item per kind and subject, backed by the partial unique index
+  `IX_AttentionItems_Open`. Details hold only reasons, provider codes and
+  OAuth error values, a scope, the Testing hint and a date: never a provider's
+  free text, a token, a secret or anything of an account's credentials.
+  `SecretExpiryCheck` (hourly) and `ResolvedAttentionCleanup` (daily, items
+  resolved more than 30 days ago) run only while the instance lease is held.
+- Replacing the secret of a connection set aside with `clientRejected` sends
+  one refresh at once (`RefreshAccessToken.RefreshAfterSecretReplacedAsync`):
+  the only way out of `ReauthorizationRequired` besides a re-authorization,
+  allowed by the entity only directly after `ReplaceSecret` and only for that
+  reason.
 - Providers plug in through `IAuthorizationProfile` in `CretFlow.Connectors`
   (pure logic, one per provider key); without a profile for a provider,
   creating a connection for it is refused. Tests register
@@ -305,8 +323,17 @@ endpoints under `/api/connections`.
   less than 5 minutes remain, one refresh per connection at a time. A
   rotated refresh token is stored in the save that records the refresh. Only
   an OAuth error response (a JSON body with `error`) can fail for good, as
-  `TokenRefreshOutcome.PermanentFailure`, which leaves the state as it is;
-  any other failure, a 408 or a proxy's 403 or 404 included, is transient.
+  `TokenRefreshOutcome.PermanentFailure`: the connection moves to
+  `ReauthorizationRequired` (`RefreshFailures` maps the error to the reason)
+  under its version check, with its attention item in the same save, and its
+  access token in memory is dropped before the save and revoked for older
+  versions after it (`AccessTokenCache.Revoke`). Any other failure, a 408 or
+  a proxy's 403 or 404 included, is transient and leaves the state as it is.
+  A connection that needs re-authorization sends no token request at all.
+- `IAuthorizationProfile.ExplainError` takes the `ProviderErrorStage`
+  (`Redirect`, `Redemption`, `Refresh`) at which the provider refused, since
+  one error value, such as `invalid_grant`, means another thing at each
+  stage; a pending authorization stores the stage of its failure.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
