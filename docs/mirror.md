@@ -78,8 +78,8 @@ the title is "Busy" here too.
 
 ## What CretFlow keeps
 
-A mirror is written only when what it shows changes. A change that the mirror
-does not show, such as a category or another attendee's answer, writes
-nothing. The activity history may keep an appointment's subject and location,
+A mirror is written only when what it shows, or your answer to the
+appointment, changes. A change that the mirror does not show, such as a
+category or another attendee's answer, writes nothing. The activity history may keep an appointment's subject and location,
 never its description, attendees, organizer or join link; at "Busy only" it
 keeps neither subject nor location.
