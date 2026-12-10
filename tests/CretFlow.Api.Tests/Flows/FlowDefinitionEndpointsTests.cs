@@ -58,6 +58,7 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
         { "noConnection", "definition.nodes[0].connectionId", FlowDefinitionProblemCodes.ConnectionRequired },
         { "unknownConnection", "definition.nodes[2].connectionId", FlowDefinitionProblemCodes.UnknownConnection },
         { "wrongProvider", "definition.nodes[2].connectionId", FlowDefinitionProblemCodes.WrongProvider },
+        { "duplicateNodeId", "definition.nodes[1].id", FlowDefinitionProblemCodes.DuplicateNodeId },
     };
 
     // REQ-016, first scenario: one problem per issue, and the stored version is unchanged.
@@ -480,6 +481,10 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
                 break;
             case "wrongProvider":
                 nodes[2]!["connectionId"] = sourceId;
+                break;
+            case "duplicateNodeId":
+                nodes[1]!["id"] = "source";
+                definition["edges"] = new JsonArray { new JsonObject { ["from"] = "source", ["to"] = "target" } };
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(issue));
