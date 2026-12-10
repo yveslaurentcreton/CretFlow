@@ -126,6 +126,25 @@ public sealed class GoogleCalendarEventsClientTests
         Assert.DoesNotContain(Marker, answer.ToString(), StringComparison.Ordinal);
     }
 
+    // A time without an offset is read as UTC, whatever the machine's time zone.
+    [Fact]
+    public async Task Get_TimesWithoutAnOffset_AreReadAsUtc()
+    {
+        // Arrange
+        var client = Client(Json(HttpStatusCode.OK, $$$"""
+            {"id":"{{{EventId}}}","etag":"\"0000000000000007\"","updated":"2026-12-10T08:15:00.000","start":{"dateTime":"2026-12-14T09:00:00"},"end":{"dateTime":"2026-12-14T10:30:00"}}
+            """));
+
+        // Act
+        var answer = await client.GetAsync(AccessToken, CalendarId, EventId, TestContext.Current.CancellationToken);
+
+        // Assert
+        var found = Assert.IsType<GoogleEventAnswer.Found>(answer).Event;
+        Assert.Equal(new DateTime(2026, 12, 10, 8, 15, 0, DateTimeKind.Utc), found.UpdatedUtc);
+        Assert.Equal(GoogleEventTime.At(new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc)), found.Start);
+        Assert.Equal(GoogleEventTime.At(new DateTime(2026, 12, 14, 10, 30, 0, DateTimeKind.Utc)), found.End);
+    }
+
     [Fact]
     public async Task Update_BodyAndEtag_PutsTheWholeEventWithIfMatchAndSendUpdatesNone()
     {

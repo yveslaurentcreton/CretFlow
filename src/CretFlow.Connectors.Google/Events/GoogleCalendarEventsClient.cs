@@ -294,11 +294,12 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
             return null;
         }
 
-        var updated = String(item, "updated") is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) ? value.UtcDateTime : (DateTime?)null;
+        var updated = String(item, "updated") is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value) ? value.UtcDateTime : (DateTime?)null;
         return new GoogleEvent(id, etag, status, updated, start, end, PrivateProperties(item));
     }
 
-    // Absent is null; present and unreadable makes the event unreadable.
+    // Absent is null; present and unreadable makes the event unreadable. A dateTime (and updated) without an offset is
+    // read as UTC, never in the machine's time zone.
     private static bool TryTime(JsonElement item, string name, out GoogleEventTime? time)
     {
         time = null;
@@ -321,7 +322,7 @@ public sealed class GoogleCalendarEventsClient(HttpClient httpClient, TimeProvid
 
         if (String(value, "dateTime") is { } dateTime)
         {
-            var isTime = DateTimeOffset.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var moment);
+            var isTime = DateTimeOffset.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var moment);
             time = isTime ? GoogleEventTime.At(moment.UtcDateTime) : null;
             return isTime;
         }
