@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import googleGuidePage from '../../../../../docs/google-setup.md?raw';
 import guide from '../../../../../docs/microsoft365-setup.md?raw';
-import { guideSectionNames, microsoft365GuideSections, whatToAskSection } from './values';
+import { googleGuide, googleGuideSections, guideSectionNames, microsoft365GuideSections, whatToAskSection } from './values';
 
 // Every section of the Microsoft 365 setup guide that the screen links to is a heading of the guide (S-017). The
 // sections the server sends come from Microsoft365GuideSections, which the connector tests check against the same page.
+// The same for the Google setup guide (S-018), whose server side is GoogleGuideSections.
 const sources = import.meta.glob<string>('./*.tsx', { query: '?raw', import: 'default', eager: true });
 
 // The anchors GitHub gives the headings outside fenced code, as scripts/check-links.mjs computes them.
@@ -64,5 +66,43 @@ describe('the Microsoft 365 setup guide', () => {
   it('is read with the anchors GitHub gives its headings', () => {
     expect(anchors).toContain('what-to-ask-the-clients-it');
     expect(anchors).toContain('re-authorization');
+  });
+});
+
+// Sections of the Google guide named in a GuideLink of the screen: a literal, as in <GuideLink page="google-setup.md"
+// section="project">, or a member of googleGuide, as in section={googleGuide.redirectUri}.
+function googleLinkSections(): string[] {
+  const named: Record<string, string> = googleGuide;
+  return Object.values(sources).flatMap((source) =>
+    [...source.matchAll(/<GuideLink\b([^>]*)>/g)]
+      .filter((match) => /\bpage="google-setup\.md"/.test(match[1]))
+      .flatMap((match) => {
+        const literal = /\bsection="([^"]+)"/.exec(match[1])?.[1];
+        const member = /\bsection=\{googleGuide\.(\w+)\}/.exec(match[1])?.[1];
+        return literal ?? (member === undefined ? [] : [named[member] ?? `googleGuide.${member}`]);
+      }),
+  );
+}
+
+describe('the Google setup guide', () => {
+  const anchors = headingAnchors(googleGuidePage);
+
+  it('has a heading for every section the screen names or links to', () => {
+    const sections = new Set<string>([...googleGuideSections, ...googleLinkSections()]);
+
+    expect(googleLinkSections()).toContain('project');
+    expect(googleLinkSections()).toContain('redirect-uri');
+    expect([...sections].filter((section) => !anchors.has(section))).toEqual([]);
+  });
+
+  it('lists every section the screen links to', () => {
+    const listed = new Set<string>(googleGuideSections);
+
+    expect(Object.values(googleGuide).filter((section) => !listed.has(section))).toEqual([]);
+    expect(googleLinkSections().filter((section) => !listed.has(section))).toEqual([]);
+  });
+
+  it('has a name on the screen for every section of the guide', () => {
+    expect(googleGuideSections.filter((section) => guideSectionNames[section] === undefined)).toEqual([]);
   });
 });

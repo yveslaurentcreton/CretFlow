@@ -74,3 +74,8 @@ export const googleGuide = {
   project: 'project',
   redirectUri: 'redirect-uri',
 } as const;
+
+// The sections of the Google setup guide (docs/google-setup.md) that the screen names or links to: those of googleGuide
+// and those the server sends with an error. The guide has a heading for each (guide.test.ts); the server's side of the
+// same list is GoogleGuideSections.
+export const googleGuideSections = ['project', 'consent-screen', 'client', 'redirect-uri', 'calendar-access', 'troubleshooting'] as const;
