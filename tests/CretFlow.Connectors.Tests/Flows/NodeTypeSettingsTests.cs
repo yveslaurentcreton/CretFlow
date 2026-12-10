@@ -177,6 +177,100 @@ public sealed class NodeTypeSettingsTests
         Assert.Equal("[?]", declaration.Defaults.GetProperty("marks").GetProperty("unanswered").GetString());
     }
 
+    // What validation lets through, the settings readers read: one rule decides both. A number is a whole number only
+    // when it is written as one, as JsonElement.GetInt32 reads it; anything else is the wrong type or out of range.
+    [Theory]
+    [InlineData("7.0")]
+    [InlineData("1e1")]
+    [InlineData("7.00000000000000001")]
+    [InlineData("2147483648")]
+    [InlineData("-2147483649")]
+    [InlineData("1e400")]
+    [InlineData("-1e400")]
+    [InlineData("\"7\"")]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("[7]")]
+    [InlineData("{}")]
+    public void Validate_IntegerSettingNotWrittenAsAWholeNumberInRange_IsAProblemOfItsField(string json)
+    {
+        foreach (var (type, settings, setting, _) in IntegerSettingCases(json))
+        {
+            // Act
+            var problem = Assert.Single(type.Validate(settings));
+
+            // Assert
+            Assert.Equal(setting, problem.Field);
+            Assert.Contains(problem.Code, (string[])[NodeSettingsProblemCodes.WrongType, NodeSettingsProblemCodes.OutOfRange]);
+        }
+    }
+
+    [Theory]
+    [InlineData("7")]
+    [InlineData("30")]
+    [InlineData("90")]
+    public void Validate_IntegerSettingWrittenAsAWholeNumberInRange_IsReadAsThatNumber(string json)
+    {
+        foreach (var (type, settings, _, read) in IntegerSettingCases(json))
+        {
+            // Act
+            var problems = type.Validate(settings);
+
+            // Assert
+            Assert.Empty(problems);
+            Assert.Equal(int.Parse(json, System.Globalization.CultureInfo.InvariantCulture), read(settings));
+        }
+    }
+
+    // A lone surrogate, escaped in the JSON text, cannot become a .NET string: validation names the field instead of
+    // throwing.
+    [Theory]
+    [InlineData("calendarName", "\"Clients \\ud800\"")]
+    [InlineData("reminders", "\"\\udc00\"")]
+    public void Validate_TextWithALoneSurrogate_IsAProblemOfItsField(string setting, string json)
+    {
+        // Arrange
+        var settings = Parse($$"""{ "calendarId": "synthetic-calendar-1", "calendarName": "Clients", "reminders": "none", "markerEnabled": true, "markerDelayMinutes": 30, "{{setting}}": {{json}} }""");
+
+        // Act
+        var problems = Action.Validate(settings);
+
+        // Assert
+        Assert.Contains(problems, problem => problem.Field == setting && problem.Code != NodeSettingsProblemCodes.Duplicate);
+    }
+
+    [Fact]
+    public void Validate_SettingNameWithALoneSurrogate_IsAnUnknownSetting()
+    {
+        // Arrange
+        var settings = Parse("""{ "calendarId": "synthetic-calendar-1", "calendarName": "Clients", "reminders": "none", "markerEnabled": true, "markerDelayMinutes": 30, "colour\ud800": 1 }""");
+
+        // Act
+        var problem = Assert.Single(Action.Validate(settings));
+
+        // Assert
+        Assert.Equal(NodeSettingsProblemCodes.Unknown, problem.Code);
+    }
+
+    private static IEnumerable<(INodeType Type, JsonElement Settings, string Setting, Func<JsonElement, int> Read)> IntegerSettingCases(string json)
+    {
+        foreach (var (setting, read) in new (string, Func<Microsoft365CalendarChangesSettings, int>)[]
+        {
+            ("daysBack", settings => settings.DaysBack),
+            ("daysAhead", settings => settings.DaysAhead),
+            ("intervalMinutes", settings => settings.IntervalMinutes),
+        })
+        {
+            var settings = JsonNode.Parse(Trigger.DefaultSettings.GetRawText())!.AsObject();
+            settings[setting] = JsonNode.Parse(json);
+            yield return (Trigger, Parse(settings.ToJsonString()), setting, value => read(Microsoft365CalendarChangesSettings.Read(value)));
+        }
+
+        var action = JsonNode.Parse(ActionSettings().GetRawText())!.AsObject();
+        action["markerDelayMinutes"] = JsonNode.Parse(json);
+        yield return (Action, Parse(action.ToJsonString()), "markerDelayMinutes", value => GoogleCalendarMirrorSettings.Read(value).MarkerDelayMinutes);
+    }
+
     private static JsonElement TriggerSettings(string setting, int value)
     {
         var settings = JsonNode.Parse(Trigger.DefaultSettings.GetRawText())!.AsObject();

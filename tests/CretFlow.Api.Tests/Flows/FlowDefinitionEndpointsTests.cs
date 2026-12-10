@@ -171,6 +171,54 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
             problems.Select(problem => (problem.Field, problem.Code)).Order());
     }
 
+    // The settings readers of the run take what validation passed; a number they cannot read as an int is refused here
+    // rather than stored.
+    [Theory]
+    [InlineData("source", "daysAhead", "120.0", "definition.nodes[0].settings.daysAhead")]
+    [InlineData("target", "markerDelayMinutes", "3e1", "definition.nodes[2].settings.markerDelayMinutes")]
+    [InlineData(null, "minimum", "20.0", "definition.settings.guard.minimum")]
+    public async Task SaveDefinition_WholeNumberWrittenWithAFractionOrAnExponent_IsRefusedAsTheWrongType(string? nodeId, string setting, string json, string field)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        var settings = nodeId is null ? definition["settings"]!["guard"]!.AsObject() : FlowSeed.NodeSettings(definition, nodeId);
+        settings[setting] = JsonNode.Parse(json);
+
+        // Act
+        using var response = await SaveAsync(browser, flowId, definition, expectedVersion: 1);
+
+        // Assert
+        var problem = Assert.Single(await ProblemsAsync(response));
+        Assert.Equal((field, "wrongType"), (problem.Field, problem.Code));
+        await AssertUnchangedAsync(browser, flowId);
+    }
+
+    // A lone surrogate escaped in the JSON text is no text: a problem of its field, not an error of the server.
+    [Fact]
+    public async Task SaveDefinition_MarkWithALoneSurrogate_IsRefusedNamingTheField()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        FlowSeed.NodeSettings(definition, "shape")["marks"]!["unanswered"] = "lone-surrogate";
+        var body = new JsonObject { ["definition"] = definition, ["expectedVersion"] = 1 }.ToJsonString().Replace("lone-surrogate", "[?\\ud800]", StringComparison.Ordinal);
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/api/flows/{flowId}/definition", UriKind.Relative))
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        };
+
+        // Act
+        using var response = await browser.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        var problem = Assert.Single(await ProblemsAsync(response));
+        Assert.Equal(("definition.nodes[1].settings.marks.unanswered", "wrongType"), (problem.Field, problem.Code));
+        await AssertUnchangedAsync(browser, flowId);
+    }
+
     // REQ-016, third scenario: the version rises by one and the earlier one is kept.
     [Fact]
     public async Task SaveDefinition_ValidChange_RaisesTheVersionByOneAndKeepsTheEarlierOne()

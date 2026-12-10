@@ -9,6 +9,9 @@ public sealed class NodeSettingsDeclaration
 {
     public const string SchemaDialect = "https://json-schema.org/draft/2020-12/schema";
 
+    // The field of a setting whose name is not valid Unicode.
+    private const string UnreadableName = "(unreadable name)";
+
     private readonly IReadOnlyList<NodeSetting> _settings;
 
     public NodeSettingsDeclaration(string? description, IReadOnlyList<NodeSetting> settings)
@@ -174,12 +177,14 @@ public sealed class NodeSettingsDeclaration
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in value.EnumerateObject())
         {
-            var field = Join(path, property.Name);
-            if (!seen.Add(property.Name))
+            // A name with a lone surrogate cannot become a string, and is no setting's name.
+            var name = TryGetName(property) ?? UnreadableName;
+            var field = Join(path, name);
+            if (!seen.Add(name))
             {
                 problems.Add(new(field, NodeSettingsProblemCodes.Duplicate, $"{field} is given more than once."));
             }
-            else if (!settings.Any(setting => setting.Name == property.Name))
+            else if (!settings.Any(setting => setting.Name == name))
             {
                 problems.Add(new(field, NodeSettingsProblemCodes.Unknown, $"{field} is not a setting of this node."));
             }
@@ -208,7 +213,7 @@ public sealed class NodeSettingsDeclaration
     private static NodeSettingsProblem? CheckValue(NodeSetting setting, string field, JsonElement value) => setting switch
     {
         IntegerSetting integer => CheckInteger(integer, field, value),
-        ChoiceSetting choice => value.ValueKind is JsonValueKind.String && choice.Values.Contains(value.GetString())
+        ChoiceSetting choice => TryGetText(value) is { } chosen && choice.Values.Contains(chosen)
             ? null
             : new(field, NodeSettingsProblemCodes.NotAllowed, $"{field} is one of {string.Join(", ", choice.Values)}."),
         TextSetting text => CheckText(text, field, value),
@@ -221,7 +226,9 @@ public sealed class NodeSettingsDeclaration
     private static NodeSettingsProblem? CheckInteger(IntegerSetting setting, string field, JsonElement value)
     {
         var range = string.Create(CultureInfo.InvariantCulture, $"{setting.Minimum} to {setting.Maximum}");
-        if (value.ValueKind is not JsonValueKind.Number || !value.TryGetDouble(out var number) || number != Math.Floor(number))
+        // The readers take the value with JsonElement.GetInt32, so the same rule decides here: a whole number written
+        // without a fraction or an exponent, inside the range of int. 7.0 and 1e1 are the wrong type.
+        if (value.ValueKind is not JsonValueKind.Number || !value.TryGetInt32(out var number))
         {
             return new(field, NodeSettingsProblemCodes.WrongType, $"{field} is a whole number from {range}.");
         }
@@ -233,12 +240,11 @@ public sealed class NodeSettingsDeclaration
 
     private static NodeSettingsProblem? CheckText(TextSetting setting, string field, JsonElement value)
     {
-        if (value.ValueKind is not JsonValueKind.String)
+        if (TryGetText(value) is not { } text)
         {
             return new(field, NodeSettingsProblemCodes.WrongType, $"{field} is a text.");
         }
 
-        var text = value.GetString()!;
         if (text.Trim().Length == 0 || text.Length > setting.MaximumLength)
         {
             return new(field, NodeSettingsProblemCodes.OutOfRange, string.Create(CultureInfo.InvariantCulture, $"{field} has 1 to {setting.MaximumLength} characters."));
@@ -247,6 +253,37 @@ public sealed class NodeSettingsDeclaration
         return setting.SingleLine && text.Any(char.IsControl)
             ? new(field, NodeSettingsProblemCodes.LineBreak, $"{field} is one line, without line breaks or control characters.")
             : null;
+    }
+
+    // A JSON string can escape a lone surrogate, which no .NET string can hold: such a text is not a text, and the
+    // readers' GetString would throw on it.
+    private static string? TryGetText(JsonElement value)
+    {
+        if (value.ValueKind is not JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string? TryGetName(JsonProperty property)
+    {
+        try
+        {
+            return property.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string Join(string path, string name) => path.Length == 0 ? name : $"{path}.{name}";
