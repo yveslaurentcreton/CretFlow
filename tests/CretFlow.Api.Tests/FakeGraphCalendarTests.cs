@@ -534,6 +534,55 @@ public sealed class FakeGraphCalendarTests
         Assert.Empty(_graph.RejectedRequests);
     }
 
+    // The delta takes the window, $deltatoken and $skiptoken and nothing else (research, section 1).
+    [Theory]
+    [InlineData("&$top=5")]
+    [InlineData("&$filter=isCancelled%20eq%20false")]
+    [InlineData("&$orderby=start/dateTime")]
+    [InlineData("&$expand=attachments")]
+    [InlineData("&$search=Contoso")]
+    [InlineData("&$skip=10")]
+    [InlineData("&timeZone=UTC")]
+    public async Task Delta_QueryOptionBeyondTheWindowAndTokens_IsAnswered400(string extraQuery)
+    {
+        // Arrange
+        using var httpClient = new HttpClient(_graph.CreateHandler());
+        using var request = PreferredRequest($"{FakeGraphCalendar.BaseUrl}me/calendarView/delta?startDateTime=2026-12-03T00:00:00Z&endDateTime=2027-04-02T00:00:00Z{extraQuery}");
+
+        // Act
+        using var response = await httpClient.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // Graph guarantees no order: whether the master comes before or after its occurrences, a round read to its end
+    // gives the same series.
+    [Theory]
+    [InlineData(SeriesShape.MasterAndStubs)]
+    [InlineData(SeriesShape.MasterOnly)]
+    public async Task Round_SeriesMasterFirstOrLast_ReadsTheSameSeries(SeriesShape shape)
+    {
+        // Arrange
+        _graph.SeriesShape = shape;
+        var series = _graph.AddSeries("Fabrikam weekly", SeriesStart, TimeSpan.FromHours(1), count: 30);
+        _graph.Add("Contoso review", Monday, TimeSpan.FromHours(1));
+
+        // Act
+        var last = await RoundAsync();
+        _graph.SeriesMasterFirst = true;
+        var first = await RoundAsync();
+        _graph.SeriesChangeListsOccurrences = true;
+        _graph.Rename(series, "Fabrikam weekly, renamed");
+        var changes = await FollowAsync(first.DeltaLink);
+
+        // Assert
+        Assert.Equal(GraphEventType.SeriesMaster, first.Events[0].Type);
+        Assert.Equal(GraphEventType.SeriesMaster, last.Events[^1].Type);
+        Assert.Equal(Describe(last.Events), Describe(first.Events));
+        Assert.Equal(GraphEventType.SeriesMaster, changes.Events[0].Type);
+    }
+
     [Fact]
     public async Task AnyRequest_TokenTheFakeDoesNotAccept_IsAnswered401()
     {
@@ -586,6 +635,9 @@ public sealed class FakeGraphCalendarTests
         Assert.Null(graphEvent.BodyContent);
         Assert.Equal("Contoso review", graphEvent.Subject);
     }
+
+    private static List<(string Id, GraphEventType Type, string? SeriesMasterId, DateTime StartUtc, bool HasDetails)> Describe(IEnumerable<GraphEvent> events) =>
+        [.. events.Select(graphEvent => (graphEvent.Id, graphEvent.Type, graphEvent.SeriesMasterId, graphEvent.StartUtc, graphEvent.HasDetails)).OrderBy(entry => entry.Id, StringComparer.Ordinal)];
 
     private static GraphLink Link(string value) => GraphLink.TryCreate(value, out var link) ? link : throw new ArgumentException("Not a link.", nameof(value));
 

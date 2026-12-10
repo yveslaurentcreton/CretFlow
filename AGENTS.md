@@ -419,8 +419,10 @@ endpoints under `/api/connections`.
   `AddMicrosoft365Connector()`, lets one request per connection be in flight.
   The client writes no request logs, which would quote event ids and delta
   links. API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
-  mailbox of single events and series, the three `SeriesShape`s, scripted
-  faults, and the `Prefer` and `$select` checks.
+  mailbox of single events and series, the three `SeriesShape`s, a series
+  master listed after or (`SeriesMasterFirst`) before its occurrences, scripted
+  faults, the `Prefer` and `$select` checks, and a 400 for any delta query
+  option but the window, `$deltatoken` and `$skiptoken`, as Graph answers.
 
 ## Resources
 

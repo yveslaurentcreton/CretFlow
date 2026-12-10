@@ -209,7 +209,7 @@ internal sealed class FakeGraphMailbox
 
     // The item lists below are called by the fake under the model's lock.
 
-    internal List<Dictionary<string, object?>> Snapshot(FakeWindow window, SeriesShape shape)
+    internal List<Dictionary<string, object?>> Snapshot(FakeWindow window, SeriesShape shape, bool masterFirst)
     {
         var items = new List<(DateTime Start, Dictionary<string, object?> Item)>();
         var masters = new List<Dictionary<string, object?>>();
@@ -227,12 +227,13 @@ internal sealed class FakeGraphMailbox
             }
         }
 
-        return [.. items.OrderBy(entry => entry.Start).ThenBy(entry => (string)entry.Item["id"]!, StringComparer.Ordinal).Select(entry => entry.Item), .. masters];
+        List<Dictionary<string, object?>> ordered = [.. items.OrderBy(entry => entry.Start).ThenBy(entry => (string)entry.Item["id"]!, StringComparer.Ordinal).Select(entry => entry.Item)];
+        return masterFirst ? [.. masters, .. ordered] : [.. ordered, .. masters];
     }
 
     // What changed after the given sequence number, as the next delta read lists it. A changed event outside the window
     // is listed under @removed, as Graph does.
-    internal List<Dictionary<string, object?>> ChangesSince(long since, FakeWindow window, SeriesShape shape, bool seriesChangeListsOccurrences, bool seriesDeletionRemovesMasterOnly)
+    internal List<Dictionary<string, object?>> ChangesSince(long since, FakeWindow window, SeriesShape shape, bool seriesChangeListsOccurrences, bool seriesDeletionRemovesMasterOnly, bool masterFirst)
     {
         var items = new List<(DateTime Start, Dictionary<string, object?> Item)>();
         var masters = new List<Dictionary<string, object?>>();
@@ -246,7 +247,8 @@ internal sealed class FakeGraphMailbox
             SeriesChanges(series, since, window, shape, seriesChangeListsOccurrences, seriesDeletionRemovesMasterOnly, items, masters);
         }
 
-        return [.. items.OrderBy(entry => entry.Start).Select(entry => entry.Item), .. masters];
+        List<Dictionary<string, object?>> ordered = [.. items.OrderBy(entry => entry.Start).Select(entry => entry.Item)];
+        return masterFirst ? [.. masters, .. ordered] : [.. ordered, .. masters];
     }
 
     // Every occurrence and exception of a series that overlaps the window, in full; null when the id is no series in

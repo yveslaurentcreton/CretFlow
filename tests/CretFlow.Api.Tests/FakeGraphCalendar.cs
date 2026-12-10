@@ -23,6 +23,8 @@ internal sealed class FakeGraphCalendar
     private const string ImmutableIds = "IdType=\"ImmutableId\"";
     private const string UtcTimes = "outlook.timezone=\"UTC\"";
 
+    private static readonly HashSet<string> DeltaQueryOptions = new(StringComparer.Ordinal) { "startDateTime", "endDateTime", "$deltatoken", "$skiptoken" };
+
     private readonly Lock _lock = new();
     private readonly Dictionary<string, FakeGraphMailbox> _mailboxes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DeltaState> _deltaStates = new(StringComparer.Ordinal);
@@ -51,6 +53,10 @@ internal sealed class FakeGraphCalendar
     // After a deleted series, the delta lists @removed for every occurrence in the window and the master, or with this
     // switch for the master alone (MasterOnly: always the master alone).
     public bool SeriesDeletionRemovesMasterOnly { get; set; }
+
+    // Graph guarantees no order on a delta page: true lists each series master before the other items of a round or of
+    // the changes, false (the default) after them.
+    public bool SeriesMasterFirst { get; set; }
 
     // False as under a grant of Calendars.ReadBasic: no event carries a body.
     public bool SendsBody { get; set; } = true;
@@ -215,6 +221,13 @@ internal sealed class FakeGraphCalendar
 
     private HttpResponseMessage Delta(FakeGraphMailbox mailbox, Dictionary<string, StringValues> query, int pageSize, List<GraphFault> modifiers)
     {
+        // Only the window and the two tokens: Graph refuses $top, $filter, $orderby, $expand, $search and any other
+        // option on the delta.
+        if (query.Keys.Any(key => !DeltaQueryOptions.Contains(key)))
+        {
+            return Error(HttpStatusCode.BadRequest, "BadRequest");
+        }
+
         ResultSet result;
         var page = 0;
         if (query.TryGetValue("$skiptoken", out var skipToken))
@@ -233,12 +246,12 @@ internal sealed class FakeGraphCalendar
                 return Error(HttpStatusCode.BadRequest, "syncStateNotFound");
             }
 
-            var items = mailbox.ChangesSince(state.Sequence, state.Window, SeriesShape, SeriesChangeListsOccurrences, SeriesDeletionRemovesMasterOnly);
+            var items = mailbox.ChangesSince(state.Sequence, state.Window, SeriesShape, SeriesChangeListsOccurrences, SeriesDeletionRemovesMasterOnly, SeriesMasterFirst);
             result = NewResult(mailbox, items, pageSize, NewDeltaState(mailbox, state.Window));
         }
         else if (Window(query) is { } window)
         {
-            result = NewResult(mailbox, mailbox.Snapshot(window, SeriesShape), pageSize, NewDeltaState(mailbox, window));
+            result = NewResult(mailbox, mailbox.Snapshot(window, SeriesShape, SeriesMasterFirst), pageSize, NewDeltaState(mailbox, window));
         }
         else
         {
