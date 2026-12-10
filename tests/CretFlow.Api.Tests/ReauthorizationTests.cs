@@ -306,6 +306,41 @@ public sealed class ReauthorizationTests : IDisposable
         Assert.Equal(token, cache.Find(connectionId));
     }
 
+    // S-043: the cache keeps the token of the newest connection version it was given.
+    [Fact]
+    public void AccessTokenCache_TokenOfALowerVersionThanTheCachedOne_IsDroppedAndAnEqualOrHigherOneReplacesIt()
+    {
+        // Arrange
+        var cache = new AccessTokenCache();
+        var connectionId = Guid.NewGuid();
+        var expiresAt = DateTimeOffset.UtcNow.AddHours(1);
+        var newest = new CachedAccessToken("synthetic-access-token-1", expiresAt);
+        var older = new CachedAccessToken("synthetic-access-token-2", expiresAt);
+        var equal = new CachedAccessToken("synthetic-access-token-3", expiresAt);
+        var higher = new CachedAccessToken("synthetic-access-token-4", expiresAt);
+        var afterRevoke = new CachedAccessToken("synthetic-access-token-5", expiresAt);
+        cache.Remember(connectionId, newest, connectionVersion: 5);
+
+        // Act
+        cache.Remember(connectionId, older, connectionVersion: 4);
+        var afterOlder = cache.Find(connectionId);
+        cache.Remember(connectionId, equal, connectionVersion: 5);
+        var afterEqual = cache.Find(connectionId);
+        cache.Remember(connectionId, higher, connectionVersion: 6);
+        var afterHigher = cache.Find(connectionId);
+        cache.Revoke(connectionId, connectionVersion: 8);
+        cache.Remember(connectionId, afterRevoke, connectionVersion: 7);
+        var belowRevocation = cache.Find(connectionId);
+        cache.Remember(connectionId, afterRevoke, connectionVersion: 8);
+
+        // Assert
+        Assert.Equal(newest.AccessToken, afterOlder?.AccessToken);
+        Assert.Equal(equal.AccessToken, afterEqual?.AccessToken);
+        Assert.Equal(higher.AccessToken, afterHigher?.AccessToken);
+        Assert.Null(belowRevocation);
+        Assert.Equal(afterRevoke.AccessToken, cache.Find(connectionId)?.AccessToken);
+    }
+
     private static IAccessTokenSource Source(CretFlowApplication application) => application.Services.GetRequiredService<IAccessTokenSource>();
 
     private async Task<Guid> SeedAsync(CretFlowApplication application)

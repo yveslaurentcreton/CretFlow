@@ -1,11 +1,12 @@
 namespace CretFlow.Api.Connections;
 
 // Access tokens are held in memory only, per connection, and never stored. Each token is remembered with the version of
-// the connection that its save produced. When a connection is set aside for re-authorization its token is revoked: it
-// goes at once, and a token of an earlier version that a writer still holds is not remembered afterwards.
+// the connection that its save produced, and a token of a lower version than the one held is dropped, so the cache keeps
+// the newest. When a connection is set aside for re-authorization its token is revoked: it goes at once, and a token of
+// an earlier version that a writer still holds is not remembered afterwards.
 internal sealed class AccessTokenCache
 {
-    private readonly Dictionary<Guid, CachedAccessToken> _tokens = [];
+    private readonly Dictionary<Guid, (CachedAccessToken Token, long ConnectionVersion)> _tokens = [];
     private readonly Dictionary<Guid, long> _revokedBelow = [];
     private readonly Lock _lock = new();
 
@@ -13,7 +14,7 @@ internal sealed class AccessTokenCache
     {
         lock (_lock)
         {
-            return _tokens.GetValueOrDefault(connectionId);
+            return _tokens.TryGetValue(connectionId, out var cached) ? cached.Token : null;
         }
     }
 
@@ -26,7 +27,12 @@ internal sealed class AccessTokenCache
                 return;
             }
 
-            _tokens[connectionId] = token;
+            if (_tokens.TryGetValue(connectionId, out var cached) && connectionVersion < cached.ConnectionVersion)
+            {
+                return;
+            }
+
+            _tokens[connectionId] = (token, connectionVersion);
         }
     }
 
