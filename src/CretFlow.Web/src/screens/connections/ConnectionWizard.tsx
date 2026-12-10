@@ -722,7 +722,9 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
           <ol className="stepper">
             {stepKeys.map((key, index) => {
               const number = (index + 1) as Step;
-              const done = number < step || (number === 4 && calendar.chosen !== null);
+              // The last step gets its check mark once it is reached and settled, also when the connection already has a
+              // target (a re-authorization).
+              const done = number < step || (number === 4 && step === 4 && calendar.chosen !== null);
               return (
                 <li key={key} className={done ? 'done' : number === step ? 'current' : undefined} aria-current={number === step ? 'step' : undefined}>
                   <span className="n">{done ? <Icon name="check" size="xs" /> : number}</span>

@@ -1012,6 +1012,23 @@ describe('Google row', () => {
     expect(dialog().textContent).toContain('Sign in again to Google');
   });
 
+  it('reauthorize_GoogleRowWithATarget_MarksTheCalendarStepDoneOnlyOnceItIsReached', async () => {
+    // Arrange
+    const withTarget = google({ state: 'reauthorizationRequired', reason: 'grantRejected', targetCalendarId: 'calendar-clients-1', targetCalendarName: 'Clients' });
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [withTarget] } },
+      'GET /api/connections/setup/google': { status: 200, body: googleSetup() },
+    });
+    const page = await renderAt('/connections');
+
+    // Act
+    await click(button(rowOf(page, 'Personal Google'), 'Re-authorize'));
+
+    // Assert: App details is the current step; the calendar step waits for the sign-in.
+    const steps = [...dialog().querySelectorAll('.stepper li')].map((step) => step.className);
+    expect(steps).toEqual(['done', 'current', '', '']);
+  });
+
   it('updateSecret_GoogleRow_HasNoDateFieldAndSendsTheSecretOnce', async () => {
     // Arrange
     server({
