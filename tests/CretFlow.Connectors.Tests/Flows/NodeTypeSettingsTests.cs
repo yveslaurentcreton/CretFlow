@@ -172,6 +172,71 @@ public sealed class NodeTypeSettingsTests
         Assert.Equal(isOneLine, problems.Count == 0);
     }
 
+    // Length in Unicode code points, as JSON Schema's maxLength counts, and a blank text refused by both: the schema's
+    // pattern and validation read every case the same way.
+    [Theory]
+    [InlineData("[?]", true)]
+    [InlineData("a b", true)]
+    [InlineData("(x)", true)]
+    [InlineData("\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600", true)]
+    [InlineData("\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600\U0001F600", false)]
+    [InlineData("12345678", true)]
+    [InlineData("123456789", false)]
+    [InlineData("", false)]
+    [InlineData(" ", false)]
+    [InlineData("   ", false)]
+    [InlineData("\u00a0", false)]
+    [InlineData("\u3000", false)]
+    [InlineData("\ufeff", false)]
+    [InlineData("\u2003\u2009", false)]
+    [InlineData("\t", false)]
+    [InlineData("a\u0085", false)]
+    public void SettingsSchema_TextLengthAndBlankText_AgreeWithValidation(string text, bool isAllowed)
+    {
+        // Arrange
+        var declaration = new NodeSettingsDeclaration(null, [new TextSetting("mark", "Mark", "[?]", 8, SingleLine: true)]);
+        var schema = declaration.Schema.GetProperty("properties").GetProperty("mark");
+        var settings = new JsonObject { ["mark"] = text };
+
+        // Act
+        var schemaAllows = SchemaAllows(schema, text);
+        var problems = declaration.Validate(Parse(settings.ToJsonString()));
+
+        // Assert
+        Assert.Equal(isAllowed, schemaAllows);
+        Assert.Equal(isAllowed, problems.Count == 0);
+    }
+
+    [Theory]
+    [InlineData("Line one\nline two", true)]
+    [InlineData(" \n\t ", false)]
+    [InlineData("", false)]
+    public void SettingsSchema_BlankTextOfAMultiLineSetting_AgreesWithValidation(string text, bool isAllowed)
+    {
+        // Arrange
+        var declaration = new NodeSettingsDeclaration(null, [new TextSetting("note", "Note", Default: null, 100, SingleLine: false)]);
+        var schema = declaration.Schema.GetProperty("properties").GetProperty("note");
+        var settings = new JsonObject { ["note"] = text };
+
+        // Act
+        var schemaAllows = SchemaAllows(schema, text);
+        var problems = declaration.Validate(Parse(settings.ToJsonString()));
+
+        // Assert
+        Assert.Equal(isAllowed, schemaAllows);
+        Assert.Equal(isAllowed, problems.Count == 0);
+    }
+
+    // The string keywords of a text setting's schema, as JSON Schema reads them: lengths in code points, the pattern
+    // unanchored.
+    private static bool SchemaAllows(JsonElement schema, string text)
+    {
+        var length = text.EnumerateRunes().Count();
+        return length >= schema.GetProperty("minLength").GetInt32()
+            && length <= schema.GetProperty("maxLength").GetInt32()
+            && System.Text.RegularExpressions.Regex.IsMatch(text, schema.GetProperty("pattern").GetString()!, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+    }
+
     [Fact]
     public void SettingsSchema_Action_GivesTheChoicesAndTheMarkerRange()
     {

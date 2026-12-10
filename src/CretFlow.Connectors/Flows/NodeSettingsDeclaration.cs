@@ -9,6 +9,15 @@ public sealed class NodeSettingsDeclaration
 {
     public const string SchemaDialect = "https://json-schema.org/draft/2020-12/schema";
 
+    // The texts' rule, in the schema and in CheckText alike. White space is ECMAScript's \s (WhiteSpace and
+    // LineTerminator), written out so that the schema's regular expressions and the server read the same set; the
+    // controls are the C0 and C1 controls and the line and paragraph separators. A text has at least one character
+    // that is not white space; a single-line text has no control.
+    private const string WhiteSpaceClass = "\\t-\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff";
+    private const string ControlClass = "\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029";
+    private const string NotBlankPattern = "[^" + WhiteSpaceClass + "]";
+    private const string SingleLinePattern = "^[^" + ControlClass + "]*[^" + ControlClass + WhiteSpaceClass + "][^" + ControlClass + "]*$";
+
     // The field of a setting whose name is not valid Unicode.
     private const string UnreadableName = "(unreadable name)";
 
@@ -111,10 +120,7 @@ public sealed class NodeSettingsDeclaration
                 writer.WriteString("type", "string");
                 writer.WriteNumber("minLength", 1);
                 writer.WriteNumber("maxLength", text.MaximumLength);
-                if (text.SingleLine)
-                {
-                    writer.WriteString("pattern", "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$");
-                }
+                writer.WriteString("pattern", text.SingleLine ? SingleLinePattern : NotBlankPattern);
 
                 if (text.Default is not null)
                 {
@@ -245,7 +251,8 @@ public sealed class NodeSettingsDeclaration
             return new(field, NodeSettingsProblemCodes.WrongType, $"{field} is a text.");
         }
 
-        if (text.Trim().Length == 0 || text.Length > setting.MaximumLength)
+        // Lengths in Unicode code points, as the schema's maxLength counts them.
+        if (text.All(IsWhiteSpace) || text.EnumerateRunes().Count() > setting.MaximumLength)
         {
             return new(field, NodeSettingsProblemCodes.OutOfRange, string.Create(CultureInfo.InvariantCulture, $"{field} has 1 to {setting.MaximumLength} characters."));
         }
@@ -255,9 +262,13 @@ public sealed class NodeSettingsDeclaration
             : null;
     }
 
-    // The control characters, which include the line feed, the carriage return and the next line, and the line and
-    // paragraph separators: what the schema's pattern for a single-line text leaves out.
+    // ControlClass: the control characters, which include the line feed, the carriage return and the next line, and
+    // the line and paragraph separators.
     private static bool IsLineBreakOrControl(char character) => char.IsControl(character) || character is '\u2028' or '\u2029';
+
+    // WhiteSpaceClass.
+    private static bool IsWhiteSpace(char character) =>
+        character is (>= '\t' and <= '\r') or ' ' or '\u00a0' or '\u1680' or (>= '\u2000' and <= '\u200a') or '\u2028' or '\u2029' or '\u202f' or '\u205f' or '\u3000' or '\ufeff';
 
     // A JSON string can escape a lone surrogate, which no .NET string can hold: such a text is not a text, and the
     // readers' GetString would throw on it.
@@ -302,8 +313,8 @@ public sealed record IntegerSetting(string Name, string Title, int Default, int 
 
 public sealed record ChoiceSetting(string Name, string Title, string Default, IReadOnlyList<string> Values) : NodeSetting(Name, Title);
 
-// At least one character that is not white space; a single-line text has no control characters and no line or
-// paragraph separator. Default null means the setting has no default and must be given.
+// 1 to MaximumLength Unicode code points, at least one of them not white space; a single-line text has no control
+// characters and no line or paragraph separator. Default null means the setting has no default and must be given.
 public sealed record TextSetting(string Name, string Title, string? Default, int MaximumLength, bool SingleLine) : NodeSetting(Name, Title);
 
 public sealed record BooleanSetting(string Name, string Title, bool Default) : NodeSetting(Name, Title);
