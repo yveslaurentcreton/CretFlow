@@ -419,8 +419,11 @@ endpoints under `/api/connections`.
   never a 429 or a 503 with `Retry-After`: those come back as `Throttled`, and
   the caller waits. `GraphMailboxGate`, registered by
   `AddMicrosoft365Connector()`, lets one request per connection be in flight.
-  The client writes no request logs, which would quote event ids and delta
-  links. API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
+  The factory's request logs are removed from this client; instead it writes
+  one Warning for every answer that is not a success (REQ-055): the operation,
+  the answer, the path without its query, the status and Graph's `request-id`,
+  and for throttling the wait. Never the query, a link, a token or event
+  content; ids in the path are allowed (REQ-060). API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
   mailbox of single events and series, the three `SeriesShape`s, a series
   master listed after or (`SeriesMasterFirst`) before its occurrences, scripted
   faults, the `Prefer` and `$select` checks, and a 400 for any delta query

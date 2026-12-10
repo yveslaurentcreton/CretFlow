@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using CretFlow.Connectors.Microsoft365.Graph;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CretFlow.Connectors.Tests;
 
@@ -200,7 +201,7 @@ public sealed class GraphCalendarClientTests
     public async Task EveryCall_408_IsUnavailable()
     {
         // Arrange
-        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.RequestTimeout, ""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.RequestTimeout, ""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
         var link = Link("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
 
         // Act
@@ -234,7 +235,7 @@ public sealed class GraphCalendarClientTests
 
             return response;
         }))
-        { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
         var expected = TimeSpan.FromSeconds(expectedSeconds);
 
         // Act
@@ -275,7 +276,7 @@ public sealed class GraphCalendarClientTests
     public async Task GetEventAndListInstances_HttpAnswer_BecomesItsAnswerClass(HttpStatusCode statusCode, Type expectedEvent, Type expectedInstances)
     {
         // Arrange
-        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, """{"error":{"code":"ErrorInvalidRequest"}}"""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, """{"error":{"code":"ErrorInvalidRequest"}}"""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
 
         // Act
         var read = await client.GetEventAsync(AccessToken, ConnectionId, "event-0001", TestContext.Current.CancellationToken);
@@ -342,7 +343,7 @@ public sealed class GraphCalendarClientTests
     public async Task EveryCall_UnreadableSuccessAnswer_IsUnavailableNeverThrowsAndCarriesNothingGraphSent(string body)
     {
         // Arrange
-        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.OK, body))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.OK, body))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
 
         // Act
         var delta = await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken);
@@ -383,7 +384,7 @@ public sealed class GraphCalendarClientTests
     {
         // Arrange
         var failures = new Queue<Exception>([new HttpRequestException(Marker), new TaskCanceledException(Marker), new InvalidOperationException(Marker)]);
-        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
 
         // Act
         var delta = await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken);
@@ -406,7 +407,7 @@ public sealed class GraphCalendarClientTests
             cancellation.Cancel();
             throw new TaskCanceledException();
         }))
-        { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
 
         // Act
         var cancelled = await Record.ExceptionAsync(() => client.GetEventAsync(AccessToken, ConnectionId, "event-0001", cancellation.Token));
@@ -478,7 +479,7 @@ public sealed class GraphCalendarClientTests
     private GraphCalendarClient Client(params HttpResponseMessage[] responses)
     {
         var queue = new Queue<HttpResponseMessage>(responses);
-        return new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        return new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
     }
 
     // An event with the times every read carries, and the members given.

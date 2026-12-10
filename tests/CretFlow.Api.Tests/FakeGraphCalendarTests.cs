@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using CretFlow.Connectors.Microsoft365.Graph;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
@@ -488,7 +489,7 @@ public sealed class FakeGraphCalendarTests
     {
         // Arrange
         var single = _graph.Add("Contoso review", Monday, TimeSpan.FromHours(1));
-        var client = new GraphCalendarClient(new HttpClient(_graph.CreateHandler()) { BaseAddress = GraphCalendarApi.BaseAddress, Timeout = TimeSpan.FromMilliseconds(200) }, new GraphMailboxGate());
+        var client = new GraphCalendarClient(new HttpClient(_graph.CreateHandler()) { BaseAddress = GraphCalendarApi.BaseAddress, Timeout = TimeSpan.FromMilliseconds(200) }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
         _graph.FailNext(GraphFault.Timeout);
 
         // Act
@@ -642,7 +643,7 @@ public sealed class FakeGraphCalendarTests
     private static GraphLink Link(string value) => GraphLink.TryCreate(value, out var link) ? link : throw new ArgumentException("Not a link.", nameof(value));
 
     private GraphCalendarClient Client() =>
-        new(new HttpClient(_graph.CreateHandler()) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
+        new(new HttpClient(_graph.CreateHandler()) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance);
 
     private static HttpRequestMessage PreferredRequest(string address, bool combined = false)
     {

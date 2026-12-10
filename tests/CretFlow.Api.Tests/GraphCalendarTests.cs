@@ -259,5 +259,45 @@ public sealed class GraphCalendarTests : IDisposable
         Assert.All(application.Logs.Entries, entry => Assert.All(values, value => Assert.DoesNotContain(value, entry.Message, StringComparison.Ordinal)));
     }
 
+    // REQ-055: a failing Graph request leaves one Warning with the operation, the path without its query, the status and
+    // Graph's request id (and for throttling the wait); never the delta token, a link or what the event holds.
+    [Fact]
+    public async Task Logs_FailingRequests_CarryOperationPathStatusAndRequestIdButNoDeltaToken()
+    {
+        // Arrange
+        var single = _graph.Add("Contoso review", Monday, TimeSpan.FromHours(1));
+        using var application = Application();
+        var client = application.Services.GetRequiredService<IGraphCalendarClient>();
+        var round = Assert.IsType<GraphDeltaAnswer.Page>(await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken));
+        _graph.FailNext(GraphFault.SyncStateNotFound, GraphCall.Delta);
+        _graph.FailNext(GraphFault.Throttled(TimeSpan.FromSeconds(30)), GraphCall.Event);
+
+        // Act
+        var rejected = await client.FollowAsync(AccessToken, ConnectionId, round.DeltaLink!, TestContext.Current.CancellationToken);
+        var throttled = await client.GetEventAsync(AccessToken, ConnectionId, single, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<GraphDeltaAnswer.SyncStateRejected>(rejected);
+        Assert.IsType<GraphEventAnswer.Throttled>(throttled);
+        var requests = _graph.Requests;
+        var lines = application.Logs.Entries.Where(entry => entry.Category == typeof(GraphCalendarClient).FullName).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, line => Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, line.Level));
+        Assert.Contains("Follow", lines[0].Message, StringComparison.Ordinal);
+        Assert.Contains("SyncStateRejected", lines[0].Message, StringComparison.Ordinal);
+        Assert.Contains("/v1.0/me/calendarView/delta", lines[0].Message, StringComparison.Ordinal);
+        Assert.Contains("400", lines[0].Message, StringComparison.Ordinal);
+        Assert.Contains(requests[1].RequestId, lines[0].Message, StringComparison.Ordinal);
+        Assert.Contains("GetEvent", lines[1].Message, StringComparison.Ordinal);
+        Assert.Contains($"/v1.0/me/events/{single}", lines[1].Message, StringComparison.Ordinal);
+        Assert.Contains("429", lines[1].Message, StringComparison.Ordinal);
+        Assert.Contains("30", lines[1].Message, StringComparison.Ordinal);
+        Assert.Contains(requests[2].RequestId, lines[1].Message, StringComparison.Ordinal);
+        var deltaToken = round.DeltaLink!.Value[(round.DeltaLink.Value.IndexOf('=', StringComparison.Ordinal) + 1)..];
+        string[] values = [deltaToken, "$deltatoken", "Contoso review", AccessToken, "?"];
+        Assert.All(lines, line => Assert.All(values, value => Assert.DoesNotContain(value, line.Message, StringComparison.Ordinal)));
+        Assert.All(application.Logs.Entries, entry => Assert.DoesNotContain(deltaToken, entry.Message, StringComparison.Ordinal));
+    }
+
     private CretFlowApplication Application() => new CretFlowApplication(_directory).WithGraphCalendar(_graph);
 }

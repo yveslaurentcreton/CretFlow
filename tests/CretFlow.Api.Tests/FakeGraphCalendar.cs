@@ -35,6 +35,7 @@ internal sealed class FakeGraphCalendar
     private readonly List<(GraphFault Fault, GraphCall On)> _faults = [];
     private readonly ConcurrentQueue<FakeGraphRequest> _requests = new();
     private int _counter;
+    private long _requestNumber;
 
     public FakeGraphCalendar()
     {
@@ -158,6 +159,7 @@ internal sealed class FakeGraphCalendar
         var preferences = Preferences(request);
         var call = CallOf(address);
         var arrived = Clock.GetUtcNow();
+        var requestId = $"00000000-0000-0000-0000-{Interlocked.Increment(ref _requestNumber):000000000000}";
         Enter(mailbox);
         var status = 0;
         string? rejection = null;
@@ -165,7 +167,7 @@ internal sealed class FakeGraphCalendar
         {
             if (WhileInFlight is { } whileInFlight)
             {
-                await whileInFlight(new FakeGraphRequest(arrived, mailbox, call, request.Method, address, preferences, 0, null), cancellationToken);
+                await whileInFlight(new FakeGraphRequest(arrived, mailbox, call, request.Method, address, preferences, 0, null, requestId), cancellationToken);
             }
 
             rejection = Rejection(request.Method, address, preferences);
@@ -173,12 +175,13 @@ internal sealed class FakeGraphCalendar
                 ? Error(HttpStatusCode.BadRequest, "ErrorInvalidRequest")
                 : await AnswerCheckedAsync(token, mailbox, call, address, preferences, cancellationToken);
             status = (int)response.StatusCode;
+            response.Headers.TryAddWithoutValidation("request-id", requestId);
             return response;
         }
         finally
         {
             Leave(mailbox);
-            _requests.Enqueue(new FakeGraphRequest(arrived, mailbox, call, request.Method, address, preferences, status, rejection));
+            _requests.Enqueue(new FakeGraphRequest(arrived, mailbox, call, request.Method, address, preferences, status, rejection, requestId));
         }
     }
 
@@ -582,7 +585,8 @@ internal sealed record GraphFault(GraphFaultKind Kind, TimeSpan? RetryAfter = nu
 }
 
 // One request as the fake received it: when (on the fake's Clock), for which mailbox, what kind, the Prefer values, the
-// status it answered (0 for no answer) and, for a request that broke a rule, which one.
+// status it answered (0 for no answer), for a request that broke a rule, which one, and the request-id header it
+// answered with, as Graph sends one with every answer.
 internal sealed record FakeGraphRequest(
     DateTimeOffset At,
     string Mailbox,
@@ -591,4 +595,5 @@ internal sealed record FakeGraphRequest(
     Uri Address,
     IReadOnlyList<string> Prefer,
     int Status,
-    string? Rejection);
+    string? Rejection,
+    string RequestId);

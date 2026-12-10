@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace CretFlow.Connectors.Microsoft365.Graph;
 
@@ -33,7 +34,10 @@ public interface IGraphCalendarClient
         CancellationToken cancellationToken);
 }
 
-public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate mailboxGate) : IGraphCalendarClient
+// Every answer that is not a success leaves one Warning (REQ-055): the operation, the answer, the path without its
+// query, the status and Graph's request id, and for throttling the wait. Never the query, a link, a token or what an
+// event holds; the ids in a path are ids (REQ-060).
+public sealed partial class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate mailboxGate, ILogger<GraphCalendarClient> logger) : IGraphCalendarClient
 {
     private const string LinkRefused = "linkRefused";
     private const int MaximumCodeLength = 100;
@@ -44,23 +48,24 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
 
     private readonly HttpClient _httpClient = httpClient;
     private readonly GraphMailboxGate _mailboxGate = mailboxGate;
+    private readonly ILogger<GraphCalendarClient> _logger = logger;
 
     public async Task<GraphDeltaAnswer> StartRoundAsync(string accessToken, Guid connectionId, DateTime windowStartUtc, DateTime windowEndUtc, CancellationToken cancellationToken)
     {
         var address = new Uri($"v1.0/me/calendarView/delta?{Window(windowStartUtc, windowEndUtc)}", UriKind.Relative);
         var reply = await SendAsync(accessToken, connectionId, address, isDelta: true, cancellationToken);
-        return DeltaAnswer(reply, isFirstRequest: true);
+        return Logged("StartRound", reply, DeltaAnswer(reply, isFirstRequest: true));
     }
 
     public async Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, GraphLink nextOrDeltaLink, CancellationToken cancellationToken)
     {
         if (!GraphCalendarApi.IsGraphLink(nextOrDeltaLink))
         {
-            return new GraphDeltaAnswer.SyncStateRejected(0, LinkRefused);
+            return Logged("Follow", NotSent, new GraphDeltaAnswer.SyncStateRejected(0, LinkRefused));
         }
 
         var reply = await SendAsync(accessToken, connectionId, nextOrDeltaLink.Address, isDelta: true, cancellationToken);
-        return DeltaAnswer(reply, isFirstRequest: false);
+        return Logged("Follow", reply, DeltaAnswer(reply, isFirstRequest: false));
     }
 
     public async Task<GraphEventAnswer> GetEventAsync(string accessToken, Guid connectionId, string eventId, CancellationToken cancellationToken)
@@ -68,7 +73,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         ArgumentException.ThrowIfNullOrEmpty(eventId);
         var address = new Uri($"v1.0/me/events/{Uri.EscapeDataString(eventId)}", UriKind.Relative);
         var reply = await SendAsync(accessToken, connectionId, address, isDelta: false, cancellationToken);
-        return reply.Outcome switch
+        return Logged<GraphEventAnswer>("GetEvent", reply, reply.Outcome switch
         {
             Outcome.Ok => GraphEventReader.Event(reply.Body) is { } graphEvent ? new GraphEventAnswer.Found(graphEvent) : new GraphEventAnswer.Unavailable(UnreadableAnswer),
             Outcome.NotFound => new GraphEventAnswer.NotFound(),
@@ -78,7 +83,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
             Outcome.Throttled => new GraphEventAnswer.Throttled(reply.RetryAfter),
             Outcome.Unavailable => new GraphEventAnswer.Unavailable(reply.Cause!),
             _ => throw new System.Diagnostics.UnreachableException(),
-        };
+        });
     }
 
     public async Task<GraphInstancesAnswer> ListInstancesAsync(
@@ -93,14 +98,14 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         ArgumentException.ThrowIfNullOrEmpty(seriesMasterId);
         if (nextLink is not null && !GraphCalendarApi.IsGraphLink(nextLink))
         {
-            return new GraphInstancesAnswer.Refused(0, LinkRefused);
+            return Logged("ListInstances", NotSent, new GraphInstancesAnswer.Refused(0, LinkRefused));
         }
 
         var address = nextLink?.Address ?? new Uri(
             $"v1.0/me/events/{Uri.EscapeDataString(seriesMasterId)}/instances?{Window(windowStartUtc, windowEndUtc)}&$top={GraphCalendarApi.PageSize}",
             UriKind.Relative);
         var reply = await SendAsync(accessToken, connectionId, address, isDelta: false, cancellationToken);
-        return reply.Outcome switch
+        return Logged<GraphInstancesAnswer>("ListInstances", reply, reply.Outcome switch
         {
             Outcome.Ok => GraphEventReader.InstancesPage(reply.Body) is { } page ? new GraphInstancesAnswer.Page(page.Events, page.NextLink) : new GraphInstancesAnswer.Unavailable(UnreadableAnswer),
             Outcome.NotFound => new GraphInstancesAnswer.NotFound(),
@@ -110,7 +115,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
             Outcome.Throttled => new GraphInstancesAnswer.Throttled(reply.RetryAfter),
             Outcome.Unavailable => new GraphInstancesAnswer.Unavailable(reply.Cause!),
             _ => throw new System.Diagnostics.UnreachableException(),
-        };
+        });
     }
 
     // A 404 on a delta link means its state is gone, like any other 4xx there but 401, 403, 408 and 429. On the first
@@ -159,14 +164,65 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            return Classify(response, body);
+            return Classify(response, body) with { Path = PathOf(request), RequestId = RequestIdOf(response) };
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Only the type: an exception's message is not guaranteed to leave the request out.
-            return Reply.Failed(Outcome.Unavailable, 0, cause: $"no answer ({exception.GetType().Name})");
+            return Reply.Failed(Outcome.Unavailable, 0, cause: $"no answer ({exception.GetType().Name})") with { Path = PathOf(request) };
         }
     }
+
+    // The path only, without the query, which holds the delta or skip token; a path holds ids at most.
+    private static string? PathOf(HttpRequestMessage request) => request.RequestUri switch
+    {
+        { IsAbsoluteUri: true } address => address.AbsolutePath,
+        { } address => address.OriginalString.Split('?')[0],
+        null => null,
+    };
+
+    // Graph's request-id, which Microsoft's support asks for; kept only when it is the GUID Graph sends.
+    private static string? RequestIdOf(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("request-id", out var values) && Guid.TryParse(values.FirstOrDefault(), out var requestId)
+            ? requestId.ToString("D")
+            : null;
+
+    private TAnswer Logged<TAnswer>(string operation, Reply reply, TAnswer answer)
+        where TAnswer : class
+    {
+        if (answer is GraphDeltaAnswer.Page or GraphEventAnswer.Found or GraphInstancesAnswer.Page)
+        {
+            return answer;
+        }
+
+        var name = answer.GetType().Name;
+        var detail = reply.ErrorCode ?? reply.Cause ?? (reply.Outcome == Outcome.Ok ? UnreadableAnswer : "none");
+        var path = reply.Path ?? "none";
+        var requestId = reply.RequestId ?? "none";
+        TimeSpan? retryAfter = answer switch
+        {
+            GraphDeltaAnswer.Throttled throttled => throttled.RetryAfter,
+            GraphEventAnswer.Throttled throttled => throttled.RetryAfter,
+            GraphInstancesAnswer.Throttled throttled => throttled.RetryAfter,
+            _ => null,
+        };
+        if (retryAfter is { } wait)
+        {
+            LogThrottled(_logger, operation, name, reply.Status, path, requestId, wait.TotalSeconds);
+        }
+        else
+        {
+            LogFailed(_logger, operation, name, detail, reply.Status, path, requestId);
+        }
+
+        return answer;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Graph {Operation} answered {Answer} ({Detail}): status {Status}, path {Path}, request id {RequestId}")]
+    private static partial void LogFailed(ILogger logger, string operation, string answer, string detail, int status, string path, string requestId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Graph {Operation} answered {Answer}: status {Status}, path {Path}, request id {RequestId}, wait {RetryAfterSeconds} s")]
+    private static partial void LogThrottled(ILogger logger, string operation, string answer, int status, string path, string requestId, double retryAfterSeconds);
 
     private static Reply Classify(HttpResponseMessage response, string body)
     {
@@ -231,8 +287,15 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         Unavailable,
     }
 
+    private static readonly Reply NotSent = Reply.Failed(Outcome.Refused, 0, LinkRefused);
+
     private readonly record struct Reply(Outcome Outcome, JsonElement Body, int Status, string? ErrorCode, TimeSpan RetryAfter, string? Cause)
     {
+        // The path of the request without its query, and Graph's request id; null when no request or no answer.
+        public string? Path { get; init; }
+
+        public string? RequestId { get; init; }
+
         public static Reply Failed(Outcome outcome, int status, string? code = null, TimeSpan retryAfter = default, string? cause = null) =>
             new(outcome, default, status, code, retryAfter, cause);
     }
