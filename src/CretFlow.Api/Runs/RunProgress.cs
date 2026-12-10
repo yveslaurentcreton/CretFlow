@@ -1,0 +1,71 @@
+using System.Collections.Concurrent;
+
+namespace CretFlow.Api.Runs;
+
+// Per flow, whether a run is active and how far it got (REQ-046): the items read, and the items done (applied, skipped
+// or put in the retry set) of the total the run will apply. In memory only: after a restart no run is active. The flows
+// list (S-027) and the flows screen read it.
+internal sealed class RunProgress
+{
+    private readonly ConcurrentDictionary<Guid, Counter> _active = new();
+
+    // False when a run of the flow is active already: one run per flow at a time.
+    public bool TryStart(Guid flowId) => _active.TryAdd(flowId, new Counter());
+
+    public void Finish(Guid flowId) => _active.TryRemove(flowId, out _);
+
+    public bool IsActive(Guid flowId) => _active.ContainsKey(flowId);
+
+    public RunProgressSnapshot? Find(Guid flowId) =>
+        _active.TryGetValue(flowId, out var counter)
+            ? new RunProgressSnapshot(Volatile.Read(ref counter.Read), Volatile.Read(ref counter.Applied), Volatile.Read(ref counter.Total))
+            : null;
+
+    public void AddRead(Guid flowId, int count)
+    {
+        if (_active.TryGetValue(flowId, out var counter))
+        {
+            Interlocked.Add(ref counter.Read, count);
+        }
+    }
+
+    // The batch is read: at least its items count as read, whatever the trigger reported page by page.
+    public void BatchRead(Guid flowId, int count)
+    {
+        if (_active.TryGetValue(flowId, out var counter))
+        {
+            int read;
+            do
+            {
+                read = Volatile.Read(ref counter.Read);
+            }
+            while (read < count && Interlocked.CompareExchange(ref counter.Read, count, read) != read);
+        }
+    }
+
+    public void SetTotal(Guid flowId, int total)
+    {
+        if (_active.TryGetValue(flowId, out var counter))
+        {
+            Volatile.Write(ref counter.Total, total);
+        }
+    }
+
+    public void AddApplied(Guid flowId)
+    {
+        if (_active.TryGetValue(flowId, out var counter))
+        {
+            Interlocked.Increment(ref counter.Applied);
+        }
+    }
+
+    private sealed class Counter
+    {
+        public int Read;
+        public int Applied;
+        public int Total;
+    }
+}
+
+// Read: items the trigger read so far. Applied of Total: items done of the items the run applies, once they are known.
+internal sealed record RunProgressSnapshot(int Read, int Applied, int Total);

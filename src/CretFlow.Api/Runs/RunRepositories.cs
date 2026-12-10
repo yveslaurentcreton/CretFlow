@@ -1,0 +1,113 @@
+using CretFlow.Api.Data;
+using CretFlow.Api.Flows;
+using Microsoft.EntityFrameworkCore;
+
+namespace CretFlow.Api.Runs;
+
+internal interface ILinkRepository
+{
+    // The flow's link for the source key, active or retired.
+    Task<Link?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
+
+    Task<bool> HasActiveLinkAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
+
+    // The source keys of the flow's active links of one series.
+    Task<IReadOnlyList<string>> ActiveSourceKeysOfSeriesAsync(Guid flowId, string seriesId, CancellationToken cancellationToken);
+
+    void Add(Link link);
+
+    void Remove(Link link);
+}
+
+internal interface IRetryItemRepository
+{
+    Task<RetryItem?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
+
+    void Add(RetryItem item);
+
+    void Remove(RetryItem item);
+}
+
+internal interface IRunRepository
+{
+    Task<Run?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    // For each field, the value an earlier item of the link recorded last; a field never recorded is missing.
+    Task<IReadOnlyDictionary<RunItemFieldName, string?>> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken);
+
+    // The global title retention of FlowDefaults: 0 means titles and locations are never recorded (REQ-059).
+    Task<int> TitleRetentionDaysAsync(CancellationToken cancellationToken);
+
+    void Add(Run run);
+
+    void AddNode(RunNode node);
+
+    void AddItem(RunItem item);
+}
+
+internal sealed class LinkRepository(CretFlowDbContext database) : ILinkRepository
+{
+    private readonly CretFlowDbContext _database = database;
+
+    public Task<Link?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken) =>
+        _database.Links.FirstOrDefaultAsync(link => link.FlowId == flowId && link.SourceKey == sourceKey, cancellationToken);
+
+    public Task<bool> HasActiveLinkAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken) =>
+        _database.Links.AnyAsync(link => link.FlowId == flowId && link.SourceKey == sourceKey && link.State == LinkState.Active, cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ActiveSourceKeysOfSeriesAsync(Guid flowId, string seriesId, CancellationToken cancellationToken) =>
+        await _database.Links
+            .Where(link => link.FlowId == flowId && link.SeriesId == seriesId && link.State == LinkState.Active)
+            .Select(link => link.SourceKey)
+            .OrderBy(sourceKey => sourceKey)
+            .ToListAsync(cancellationToken);
+
+    public void Add(Link link) => _database.Links.Add(link);
+
+    public void Remove(Link link) => _database.Links.Remove(link);
+}
+
+internal sealed class RetryItemRepository(CretFlowDbContext database) : IRetryItemRepository
+{
+    private readonly CretFlowDbContext _database = database;
+
+    public Task<RetryItem?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken) =>
+        _database.RetryItems.FirstOrDefaultAsync(item => item.FlowId == flowId && item.SourceKey == sourceKey, cancellationToken);
+
+    public void Add(RetryItem item) => _database.RetryItems.Add(item);
+
+    public void Remove(RetryItem item) => _database.RetryItems.Remove(item);
+}
+
+internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
+{
+    private readonly CretFlowDbContext _database = database;
+
+    public Task<Run?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        _database.Runs.FirstOrDefaultAsync(run => run.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<RunItemFieldName, string?>> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken)
+    {
+        var recorded = await (
+            from item in _database.RunItems
+            where item.LinkId == linkId
+            from field in item.Fields
+            select new { item.RecordedAt, item.Position, field.Field, field.After })
+            .ToListAsync(cancellationToken);
+        return recorded
+            .OrderBy(entry => entry.RecordedAt)
+            .ThenBy(entry => entry.Position)
+            .GroupBy(entry => entry.Field)
+            .ToDictionary(group => group.Key, group => (string?)group.Last().After);
+    }
+
+    public async Task<int> TitleRetentionDaysAsync(CancellationToken cancellationToken) =>
+        await _database.FlowDefaults.Where(defaults => defaults.Id == FlowDefaults.SingletonId).Select(defaults => (int?)defaults.TitleRetentionDays).FirstOrDefaultAsync(cancellationToken)
+        ?? FlowDefaults.Initial().TitleRetentionDays;
+
+    public void Add(Run run) => _database.Runs.Add(run);
+
+    public void AddNode(RunNode node) => _database.RunNodes.Add(node);
+
+    public void AddItem(RunItem item) => _database.RunItems.Add(item);
+}

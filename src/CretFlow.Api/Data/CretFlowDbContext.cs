@@ -2,6 +2,7 @@ using CretFlow.Api.Access;
 using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,16 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
     public DbSet<FlowVersion> FlowVersions => Set<FlowVersion>();
 
     public DbSet<FlowDefaults> FlowDefaults => Set<FlowDefaults>();
+
+    public DbSet<Link> Links => Set<Link>();
+
+    public DbSet<RetryItem> RetryItems => Set<RetryItem>();
+
+    public DbSet<Run> Runs => Set<Run>();
+
+    public DbSet<RunNode> RunNodes => Set<RunNode>();
+
+    public DbSet<RunItem> RunItems => Set<RunItem>();
 
     async Task<int> IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken)
     {

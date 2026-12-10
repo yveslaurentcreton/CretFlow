@@ -1,0 +1,71 @@
+using CretFlow.Api.Data;
+
+namespace CretFlow.Api.Runs;
+
+// One run of one flow, end to end, through the steps of RunSteps in order. It works only under the instance lease
+// (REQ-044) and only one run of a flow at a time. It is not called from HTTP: the scheduler (S-021) calls it in a scope
+// of its own. A stop from a node ends the run without an exception; a run that lost the lease or whose application is
+// stopping ends before its next write, as far as it got.
+internal sealed partial class ExecuteRun(
+    IServiceProvider services,
+    InstanceLeaseHolder lease,
+    RunProgress progress,
+    IHostApplicationLifetime lifetime,
+    TimeProvider timeProvider,
+    ILogger<ExecuteRun> logger)
+{
+    private readonly IServiceProvider _services = services;
+    private readonly InstanceLeaseHolder _lease = lease;
+    private readonly RunProgress _progress = progress;
+    private readonly IHostApplicationLifetime _lifetime = lifetime;
+    private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<ExecuteRun> _logger = logger;
+
+    public async Task<RunExecution> ExecuteAsync(Guid flowId, RunReason reason, CancellationToken cancellationToken)
+    {
+        if (!_lease.IsHeld)
+        {
+            return new RunExecution.NotStarted(RunNotStartedReason.NoLease);
+        }
+
+        if (!_progress.TryStart(flowId))
+        {
+            return new RunExecution.NotStarted(RunNotStartedReason.AlreadyRunning);
+        }
+
+        try
+        {
+            using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.ApplicationStopping);
+            var run = new RunState(flowId, reason, _timeProvider.GetTimestamp(), _timeProvider.GetUtcNow().UtcDateTime, stopping.Token);
+            foreach (var stepType in RunSteps.InOrder)
+            {
+                var step = (IRunStep)_services.GetRequiredService(stepType);
+                if (run.IsAbandoned)
+                {
+                    break;
+                }
+
+                if (run.HasEnded && !step.RunsAfterEnd)
+                {
+                    continue;
+                }
+
+                await step.RunAsync(run, cancellationToken);
+            }
+
+            if (run.Result is RunExecution.Interrupted interrupted)
+            {
+                LogInterrupted(_logger, flowId, interrupted.RunId);
+            }
+
+            return run.Result ?? throw new InvalidOperationException("The run's steps ended without a result.");
+        }
+        finally
+        {
+            _progress.Finish(flowId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of flow {FlowId} ended before its end: the instance lease was lost, the application is stopping, or the flow was saved during each attempt to record the end; the cursor stays")]
+    private static partial void LogInterrupted(ILogger logger, Guid flowId, Guid runId);
+}

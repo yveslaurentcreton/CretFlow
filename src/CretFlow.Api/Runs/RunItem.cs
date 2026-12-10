@@ -1,0 +1,95 @@
+namespace CretFlow.Api.Runs;
+
+// One changed, skipped or failed item of a run (REQ-049): what happened, the link it concerns (without a foreign key,
+// so the history outlives a removed link), the node where it ended, the SHA-256 of its source key, its title when the
+// flow's detail level and the title retention allow one, its start and its error code. No sentence is stored: the
+// frontend builds it from the action and the changed fields (REQ-058, REQ-059).
+internal sealed class RunItem
+{
+    public const int ErrorCodeMaximumLength = 64;
+
+    private RunItem()
+    {
+    }
+
+    public RunItem(Guid id, Guid runId, int position, DateTime recordedAt, RunItemAction action, Guid? linkId, string nodeId, string sourceKeyHash)
+    {
+        Id = id;
+        RunId = runId;
+        Position = position;
+        RecordedAt = recordedAt;
+        Action = action;
+        LinkId = linkId;
+        NodeId = nodeId;
+        SourceKeyHash = sourceKeyHash;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid RunId { get; private set; }
+
+    // The order of the items within their run.
+    public int Position { get; private set; }
+
+    public DateTime RecordedAt { get; private set; }
+
+    public RunItemAction Action { get; private set; }
+
+    public Guid? LinkId { get; private set; }
+
+    public string NodeId { get; private set; } = "";
+
+    public string SourceKeyHash { get; private set; } = "";
+
+    public string? Title { get; set; }
+
+    public DateTime? EventStartUtc { get; set; }
+
+    public string? ErrorCode { get; set; }
+
+    public List<RunItemField> Fields { get; private set; } = [];
+}
+
+internal enum RunItemAction
+{
+    Created,
+    Updated,
+    Removed,
+    Retired,
+    Recreated,
+    Skipped,
+    Failed,
+}
+
+// A changed field of an item, as before and after. Time is an ISO 8601 interval in UTC ("2026-12-14T10:00:00Z/
+// 2026-12-14T10:30:00Z", or dates for an all-day event); the response state is its camel-case name; title and
+// location are content and follow the title retention (REQ-059). A creation has no before.
+internal sealed class RunItemField
+{
+    private RunItemField()
+    {
+    }
+
+    public RunItemField(RunItemFieldName field, string? before, string? after)
+    {
+        Field = field;
+        Before = before;
+        After = after;
+    }
+
+    public Guid RunItemId { get; private set; }
+
+    public RunItemFieldName Field { get; private set; }
+
+    public string? Before { get; set; }
+
+    public string? After { get; set; }
+}
+
+internal enum RunItemFieldName
+{
+    Time,
+    Title,
+    Location,
+    ResponseState,
+}
