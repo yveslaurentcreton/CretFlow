@@ -54,6 +54,10 @@ public sealed record MirrorEvent : ShapeResult
 
     public required ResponseStatus ResponseState { get; init; }
 
+    // The mark the title starts with, as the shape decided it (REQ-029, REQ-030); the run stores it on the link for the
+    // count of unanswered invitations, which ResponseState alone cannot give.
+    public required MirrorMark Mark { get; init; }
+
     public required string ContentHash { get; init; }
 
     // Names the type only: a mirror's content never reaches a log or an exception message.
@@ -79,6 +83,16 @@ public sealed record MirrorTime
         utc.Kind == DateTimeKind.Utc ? new MirrorTime(utc, null) : throw new ArgumentException("The time must be in UTC.", nameof(utc));
 
     public static MirrorTime On(DateOnly date) => new(null, date);
+}
+
+// The response mark a mirror's title carries: none, or the configured mark for an unanswered invitation, a tentative
+// acceptance or a declined meeting.
+public enum MirrorMark
+{
+    None,
+    Unanswered,
+    Tentative,
+    Declined,
 }
 
 public enum Transparency
