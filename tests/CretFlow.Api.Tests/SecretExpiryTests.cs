@@ -70,7 +70,7 @@ public sealed class SecretExpiryTests : IDisposable
     public async Task NoExpiryDate_HasNoWarningAndAnUnknownExpiry()
     {
         // Arrange
-        using var application = Application();
+        using var application = Application().WithoutHostedService<SecretExpiryCheck>();
         using var browser = await Browser.WithOwnerAsync(application);
         var withoutDate = await SeedAsync(application, expiresOn: null);
         var publicClient = await ConnectionSeed.ConnectedAsync(application, "Fabrikam", "synthetic-refresh-token-other", clientSecret: null);
@@ -114,7 +114,7 @@ public sealed class SecretExpiryTests : IDisposable
     public async Task ExpiryDatePassed_WarnsThatTheSecretExpired()
     {
         // Arrange
-        using var application = Application();
+        using var application = Application().WithoutHostedService<SecretExpiryCheck>();
         using var browser = await Browser.WithOwnerAsync(application);
         var connectionId = await SeedAsync(application, Today.AddDays(-1));
 
@@ -244,6 +244,8 @@ public sealed class SecretExpiryTests : IDisposable
         return await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
     }
 
+    // A test that needs only the check it runs itself starts the application without the hosted check, which would run
+    // the same check at its start, at a moment the test does not choose, and could save the same item first.
     private static async Task RunCheckAsync(CretFlowApplication application)
     {
         await using var scope = application.Services.CreateAsyncScope();
