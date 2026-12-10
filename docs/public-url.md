@@ -64,10 +64,11 @@ wizard shows it with a **Copy** button:
   top-level domain is on the [public suffix list](https://publicsuffix.org),
   such as `.com` or `.org`, or when it is `localhost`. It refuses an IP
   address and private top-level domains such as `.lan`, `.local` and
+  `.internal`; CretFlow also refuses names under `.arpa`, such as
   `.home.arpa`. A name such as `cretflow.example.com` that resolves only
   inside your network is enough: Google never connects to CretFlow, it only
-  sends your browser back to it. Google compares the port as well, so the
-  localhost redirect carries CretFlow's port when CretFlow runs at
+  sends your browser back to it. Google compares the redirect URI exactly, so
+  the localhost redirect carries CretFlow's port when CretFlow runs at
   `localhost`, and none otherwise
   ([Setting up Google](google-setup.md#redirect-uri)).
 - **Microsoft 365** accepts an `http` redirect URI only for `localhost`, and

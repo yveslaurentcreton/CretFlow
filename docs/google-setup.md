@@ -56,7 +56,8 @@ no test users and no publishing:
 1. Sign in to the Google Cloud console with your account and open the
    [Personal mode onboarding page](https://console.cloud.google.com/auth/overview/personal).
 2. Under **Select or create a Personal mode project**, select **Create a new
-   project**.
+   project**. When your account has no Personal mode project yet, Google
+   creates one for you, named `personal-mode-app`.
 3. Under **Select an Application type**, choose **Web application**, and enter
    the redirect URI under **Authorized redirect URIs** ([Redirect URI](#redirect-uri)).
 4. Leave **Use this client for an AI-powered agent** unticked.
@@ -64,9 +65,11 @@ no test users and no publishing:
 6. The dialog **OAuth client created** shows the **Client ID** and the
    **Client secret**. Copy both now ([Client](#client) says why).
 
-The consent screen of such a project has the user type **Personal**. Still
-enable the Google Calendar API (below) and check the scopes
-([Consent screen](#consent-screen)).
+The consent screen of such a project has the user type **Personal**, and
+Google's own guides skip the consent screen setup after this quick setup,
+scopes included. The onboarding also enables Google Workspace APIs by itself;
+when it says "Some requested APIs could not be auto-enabled", or when you are
+not sure, enable the Google Calendar API as described below.
 
 **A project of the usual kind.** When Personal mode is not offered to your
 account, or you prefer to set the project up step by step:
@@ -110,7 +113,9 @@ Personal. Another account than the creator's is refused with
    says **Google Auth platform not configured yet**, select **Get Started**.
 2. Under **App Information**, enter an **App name**, for example `CretFlow`,
    and your address as **User support email**. Select **Next**.
-3. Under **Audience**, select **External**. Select **Next**.
+3. Under **Audience**, select **External**. Select **Next**. (When the list
+   also offers **Personal**, you may choose it instead; it is the user type
+   above, and step 6 is then not needed.)
 4. Under **Contact Information**, enter your address. Select **Next**.
 5. Under **Finish**, agree to the Google API Services User Data Policy, then
    select **Continue** and **Create**.
@@ -121,21 +126,25 @@ Do not add test users and do not leave the project in **Testing**: Google ends
 every authorization of a Testing project seven days after the sign-in, and
 CretFlow then shows **Re-authorization required** every week
 ([Troubleshooting](#troubleshooting)). An External project that is In
-production but not verified by Google makes Google show a screen saying that
-it has not verified the app, before the consent screen. That is expected for
-an app only you use: continue past it. Google limits such an app to 100 new
-users in total, which one owner never reaches. This page does not quote that
-screen's labels, because Google's help pages do not.
+production, asks for sensitive scopes and is not verified by Google makes
+Google show a warning that it has not verified the app, before the consent
+screen. Expect it for CretFlow's Calendar scopes, although Google's pages do
+not say how they are classified. That is expected for an app only you use: continue past it. Google limits such an
+app to 100 new users in total, which one owner never reaches. This page does
+not quote that screen's labels, because Google's help pages do not.
 
 Do not choose **Internal**. It admits only accounts of a Google Workspace
 organization, and refuses any other with `org_internal`.
 
-**Scopes.** Add the scopes of your calendar access on the **Data Access**
-page: select **Add or Remove Scopes**, select each scope of the table below,
-and select **Save**. The Calendar scopes are those of the Google Calendar API,
-so enable it first ([Project](#project)). The wizard lists the same scopes
-under **Scopes on the consent screen**, with "also openid and email" beside
-the heading:
+**Scopes.** For a project with the user type External, add the scopes of your
+calendar access on the **Data Access** page: select **Add or Remove Scopes**,
+tick each scope of the table below, select **Update**, and then **Save** on
+the **Data Access** page. The list shows only the scopes of the APIs enabled
+in the project, so enable the Google Calendar API first
+([Project](#project)); a scope that is still missing can be pasted, as its
+full address, under **Manually add scopes** and added with **Add to Table**.
+The wizard lists the same scopes under **Scopes on the consent screen**, with
+"also openid and email" beside the heading:
 
 | Calendar access | Scopes |
 | --- | --- |
@@ -158,8 +167,10 @@ Personal mode you created it already ([Project](#project)); otherwise:
 4. Leave **Authorized JavaScript origins** empty. Under **Authorized redirect
    URIs**, select **Add URI** and enter the redirect URI from the wizard
    ([Redirect URI](#redirect-uri)).
-5. Select **Create**.
-6. The dialog **OAuth client created** shows the **Client ID** and the
+5. Leave **Use this client for an AI-powered agent** unticked; it cannot be
+   changed after the client exists.
+6. Select **Create**.
+7. The dialog **OAuth client created** shows the **Client ID** and the
    **Client secret**. Copy both now: Google shows the full secret only once,
    when the client is created, and afterwards only its last four characters.
 
@@ -220,12 +231,14 @@ public top-level domain: Google never connects to CretFlow, it only sends your
 browser back to it.
 
 Google refuses a redirect URI that is `http` on any host but `localhost`, a
-raw IP address, or a host whose top-level domain is not on the public suffix
-list, such as `.lan`, `.local`, `.internal` or `.home.arpa`. CretFlow checks
-this before you sign in, against its own list of top-level domains. When the
-public redirect would be refused, the wizard offers only the localhost
-redirect, preselected, and says why, in Google's words for your URL. For
-example:
+raw IP address, or a host whose top-level domain is not on the
+[public suffix list](https://publicsuffix.org), such as `.lan`, `.local` or
+`.internal`. CretFlow checks this before you sign in, against its own list of
+top-level domains, and refuses names under `.arpa`, such as `.home.arpa`, as
+well. CretFlow treats only the name `localhost` as local: use
+`http://localhost:8080`, not `http://127.0.0.1:8080`. When the public
+redirect is refused, the wizard offers only the localhost redirect,
+preselected, and says why for your URL. For example:
 
 - `http://cretflow.example.com`: "Google accepts an http redirect URI only for
   localhost, and CretFlow's public URL cretflow.example.com is not https."
@@ -247,9 +260,11 @@ localhost redirect, Google sends your browser to an address on `localhost`:
   CretFlow ([Connect in CretFlow](#connect-in-cretflow)).
 
 Google compares the redirect URI exactly, including the port. Register the
-address the wizard shows, character for character. When you change
-`CRETFLOW_PUBLIC_URL` later, the public redirect URI changes with it: add the
-new address to the client, or the sign-in fails with `redirect_uri_mismatch`.
+address the wizard shows, character for character. Google says a change to
+the client's redirect URIs may take from 5 minutes to a few hours to take
+effect. When you change `CRETFLOW_PUBLIC_URL` later, the public redirect URI
+changes with it: add the new address to the client, or the sign-in fails with
+`redirect_uri_mismatch`.
 
 ## Calendar access
 
@@ -341,7 +356,10 @@ With the project and the client done:
      well) and select **Create**. CretFlow creates the calendar in your
      account and makes it the target in the same step; the step then says
      "CretFlow writes mirrored events to the calendar Clients." There is
-     nothing more to confirm.
+     nothing more to confirm. When CretFlow already created calendars in this
+     account, for example for an earlier connection, the step lists them under **Calendars CretFlow created** instead:
+     pick one and select **Use this calendar**, or select **Create another
+     calendar** to name a new one.
    - **Use a calendar I already own**: under **Calendars you own**, pick one
      and select **Use this calendar**.
    - **Skip for now** leaves the connection without a target. Its row then
@@ -445,8 +463,10 @@ its page; the table above explains it as well:
 - `redirect_uri_mismatch`: the client does not have the redirect URI the
   wizard shows. Add it under **Authorized redirect URIs**, exactly as shown,
   and open Google's page again with the button of the step **Sign in** (it
-  reads **Waiting for sign-in…** while CretFlow waits). A sign-in is valid
-  for 10 minutes; after that, start it again from the connection's row.
+  reads **Waiting for sign-in…** while CretFlow waits for your return). Google
+  may need a few minutes before it accepts the new address. A sign-in is
+  valid for 10 minutes; after that, select **Start the sign-in again** in the
+  step, or **Sign in** on the connection's row.
 - `client_user_mismatch`: the project has the user type Personal and you
   signed in with another account than the one that created it. Sign in with
   the creator's account, or create the project with the account whose
