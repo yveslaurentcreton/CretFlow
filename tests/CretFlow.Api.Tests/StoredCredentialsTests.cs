@@ -232,19 +232,8 @@ public sealed class StoredCredentialsTests : IDisposable
             connection => (connection.GetProperty("state").GetString(), connection.GetProperty("reason").GetString()));
     }
 
-    // SQLite holds the files open while the application runs; reading beside it needs to share them.
-    private static byte[] ReadShared(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return [];
-        }
-
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return copy.ToArray();
-    }
+    // SQLite holds the files open while the application runs; a write-ahead log may not exist yet.
+    private static byte[] ReadShared(string path) => File.Exists(path) ? OpenFile.ReadAllBytes(path) : [];
 
     private static bool Contains(byte[] content, string value) =>
         content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(value)) >= 0 || content.AsSpan().IndexOf(Encoding.Unicode.GetBytes(value)) >= 0;
