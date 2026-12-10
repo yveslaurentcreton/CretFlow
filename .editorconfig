@@ -17,7 +17,7 @@ csharp_style_namespace_declarations = file_scoped:warning
 csharp_using_directive_placement = outside_namespace:warning
 dotnet_sort_system_directives_first = true
 csharp_new_line_before_open_brace = all
-# The C# code style of the dotnet profile in CretAI: these rules fail the build.
+# The C# code style: these rules fail the build.
 csharp_prefer_braces = true:warning
 csharp_style_var_for_built_in_types = true:warning
 csharp_style_var_when_type_is_apparent = true:warning
