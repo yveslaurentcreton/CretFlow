@@ -63,13 +63,13 @@ internal sealed class ApplyStep(
             case SourceUnreadable unreadable:
                 return await RecordFailureAsync(run, item, chain.Trigger.Id, RetryOperation.Read, unreadable.ErrorCode, active, active?.StartUtc, cancellationToken);
             case SourceRemoval when active is null:
-                return true;
+                return await SettleAsync(run, sourceKey);
             case SourceRemoval:
                 return await CallActionAsync(run, item, null, link, active, active.StartUtc, cancellationToken);
             case SourceUpsert upsert when item.Shape is MirrorEvent mirror:
                 if (active is not null && active.ContentHash == mirror.ContentHash)
                 {
-                    return true;
+                    return await SettleAsync(run, sourceKey);
                 }
 
                 return await CallActionAsync(run, item, mirror, link, active, upsert.Event.StartUtc, cancellationToken);
@@ -249,8 +249,30 @@ internal sealed class ApplyStep(
         _runs.AddItem(NewItem(run, RunItemAction.Skipped, null, nodeId, sourceKey, eventStart, Now));
         run.Tally(nodeId).Counts.Skipped++;
         run.Total.Skipped++;
+        await RemoveRetryItemAsync(run, sourceKey);
         await SaveAsync(run);
         await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
+        return true;
+    }
+
+    // An item that needs no write: its mirror already holds what the source says, or it is gone and has no mirror. Nothing
+    // is recorded; an earlier failure of the key leaves the retry set, since nothing is left to try again.
+    private async Task<bool> SettleAsync(RunState run, string sourceKey)
+    {
+        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is not { } retry)
+        {
+            _unitOfWork.DiscardChanges();
+            return true;
+        }
+
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        _retryItems.Remove(retry);
+        await SaveAsync(run);
         return true;
     }
 

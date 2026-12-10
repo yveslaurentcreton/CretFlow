@@ -129,4 +129,48 @@ public sealed class RunDeliveryTests : IDisposable
         Assert.Empty(await _world.RetryItemsAsync(flowId));
         Assert.Single(await _world.LinksAsync(flowId));
     }
+
+    // An item whose write failed, and whose next version needs no write: the mirror already is what the source says (the
+    // change was undone), the event is gone and had no mirror, or it is filtered out and had none. Its retry item would
+    // otherwise be read again at every run (S-026) and never leave the retry set.
+    [Theory]
+    [InlineData("changeUndone")]
+    [InlineData("removedWithoutMirror")]
+    [InlineData("filteredOutWithoutMirror")]
+    public async Task Execute_ItemThatFailedBeforeAndNowNeedsNoWrite_LeavesTheRetrySet(string nextVersion)
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var original = SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10));
+        var hasMirror = nextVersion == "changeUndone";
+        if (hasMirror)
+        {
+            _world.Source.Batch(null, "cursor-0", original);
+            await _world.RunAsync(flowId);
+        }
+
+        var failing = hasMirror ? SyntheticSource.Upsert("event-1", "Contoso planning, moved", RunWorld.At(14, 11)) : original;
+        _world.Source.Batch(hasMirror ? "cursor-0" : null, "cursor-1", failing);
+        _world.Target.Script = (request, _) => Task.FromResult<ApplyOutcome?>(request.Event?.Title == failing.Event.Subject ? new ApplyOutcome.Failed("unavailable") : null);
+        await _world.RunAsync(flowId);
+        Assert.Single(await _world.RetryItemsAsync(flowId));
+        SourceItem next = nextVersion switch
+        {
+            "changeUndone" => original,
+            "removedWithoutMirror" => new SourceRemoval("event-1"),
+            _ => SyntheticSource.Upsert(SyntheticSource.Event("event-1", "Contoso planning", RunWorld.At(14, 10)) with { IsCancelled = true }),
+        };
+        _world.Source.Batch("cursor-1", "cursor-2", next);
+        var requestsBefore = _world.Target.Requests.Count;
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+        Assert.Equal(requestsBefore, _world.Target.Requests.Count);
+        Assert.Empty(await _world.RetryItemsAsync(flowId));
+        Assert.Equal(hasMirror ? 1 : 0, (await _world.LinksAsync(flowId)).Count);
+        Assert.Equal("cursor-2", (await _world.FlowAsync(flowId)).CursorJson);
+    }
 }
