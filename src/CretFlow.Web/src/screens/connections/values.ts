@@ -43,3 +43,16 @@ export const guideSectionNames: Record<string, MessageKey> = {
 };
 
 export const whatToAskSection = 'what-to-ask-the-clients-it';
+
+// The sections of the Microsoft 365 setup guide (docs/microsoft365-setup.md) that the screen names or links to. The
+// guide has a heading for each (guide.test.ts); the server's side of the same list is Microsoft365GuideSections.
+export const microsoft365GuideSections = [
+  'registration',
+  'redirect-uri',
+  'shapes',
+  'secret',
+  'permissions',
+  whatToAskSection,
+  're-authorization',
+  'troubleshooting',
+] as const;
