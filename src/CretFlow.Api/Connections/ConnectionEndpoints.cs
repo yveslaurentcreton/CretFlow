@@ -11,7 +11,7 @@ internal static class ConnectionEndpoints
     // {id:guid}, so that the setup paths of the providers under /api/connections/setup cannot be taken for an id.
     public static IEndpointRouteBuilder MapConnectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var connections = endpoints.MapGroup("/api/connections");
+        var connections = endpoints.MapConnectionsGroup();
         connections.MapGet("", ListAsync);
         connections.MapGet("/{id:guid}", GetAsync);
         connections.MapPost("", CreateAsync);

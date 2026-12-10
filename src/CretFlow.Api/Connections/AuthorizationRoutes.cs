@@ -1,3 +1,4 @@
+using CretFlow.Api.Data;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -11,15 +12,16 @@ internal static partial class AuthorizationRoutes
 
     public static IEndpointRouteBuilder MapAuthorizationEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var connections = endpoints.MapGroup("/api/connections");
+        var connections = endpoints.MapConnectionsGroup();
         connections.MapPost("/{id:guid}/authorization", StartAsync);
         connections.MapGet("/{id:guid}/authorization/{authorizationId:guid}", GetAsync);
         connections.MapPost("/{id:guid}/authorization/complete", CompletePastedAsync);
 
-        // Anonymous, because the provider sends the browser here; without the owner's session nothing is looked up.
+        // Anonymous, because the provider sends the browser here; without the owner's session nothing is looked up. The
+        // handler checks the instance lease itself, after the session.
         foreach (var path in CallbackPaths)
         {
-            endpoints.MapGet(path, CallbackAsync).AllowAnonymous();
+            endpoints.MapGet(path, CallbackAsync).AllowAnonymous().WithMetadata(RequiresInstanceLease.ByHandler);
         }
 
         return endpoints;
@@ -126,6 +128,7 @@ internal static partial class AuthorizationRoutes
         HttpContext context,
         CompleteAuthorization completeAuthorization,
         IOptions<CretFlowOptions> options,
+        InstanceLeaseHolder lease,
         ILogger<CompleteAuthorization> logger,
         CancellationToken cancellationToken)
     {
@@ -134,6 +137,13 @@ internal static partial class AuthorizationRoutes
         {
             LogWithoutSession(logger);
             return TypedResults.Redirect(publicUrl.AbsoluteUri);
+        }
+
+        // The authorization stays pending; the owner completes it on the active instance or starts again there.
+        if (!await InstanceLeaseGate.IsActiveAsync(lease, cancellationToken))
+        {
+            LogInstanceNotActive(logger);
+            return TypedResults.Redirect(Invalid(publicUrl));
         }
 
         var query = context.Request.Query;
@@ -203,6 +213,9 @@ internal static partial class AuthorizationRoutes
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The OAuth redirect was called without the owner's session; nothing was looked up or redeemed")]
     private static partial void LogWithoutSession(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The OAuth redirect reached an instance that does not hold the instance lease; nothing was looked up or redeemed")]
+    private static partial void LogInstanceNotActive(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The OAuth redirect was called without a state; nothing was looked up or redeemed")]
     private static partial void LogWithoutState(ILogger logger);

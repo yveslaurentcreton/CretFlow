@@ -138,6 +138,16 @@ same volumes starts, but it does not become ready: its `/readyz` answers 503
 with the failed check `instance lease`, and it runs nothing. It takes over
 only when the first one has been gone for two minutes.
 
+You can sign in on such a second container, but it does not work on
+connections. Every request on connections answers 503 with "This CretFlow
+instance is not active." (`reason` `instanceNotActive`), and nothing about a
+connection is read, changed or sent to a provider. A sign-in at Microsoft or
+Google that comes back to that container ends on the connections page as no
+longer valid, and nothing is stored; start it again on the container that is
+active. Stop the second container. When the first one stops cleanly, the
+second takes over at its next request on connections; after a crash, within
+two minutes.
+
 ## Keep the data on a local disk
 
 Keep the volume for `/data` on a local disk of the machine that runs

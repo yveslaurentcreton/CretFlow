@@ -10,7 +10,7 @@ internal static class ConnectionCalendarEndpoints
 {
     public static IEndpointRouteBuilder MapConnectionCalendarEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var connections = endpoints.MapGroup("/api/connections");
+        var connections = endpoints.MapConnectionsGroup();
         connections.MapGet("/{id:guid}/calendars", ListAsync);
         connections.MapPost("/{id:guid}/calendars", CreateAsync);
         connections.MapPut("/{id:guid}/target-calendar", ChooseTargetAsync);
