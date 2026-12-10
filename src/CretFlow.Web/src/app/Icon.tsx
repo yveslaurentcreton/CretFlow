@@ -51,6 +51,12 @@ const shapes = {
       <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
     </>
   ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
   key: (
     <>
       <circle cx="8" cy="15" r="4" />

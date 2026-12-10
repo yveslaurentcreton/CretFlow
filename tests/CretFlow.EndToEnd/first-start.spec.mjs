@@ -55,7 +55,7 @@ test('the version in Settings is the image version', async ({ page }) => {
   await expect(page.getByRole('definition')).toHaveText(imageVersion());
 });
 
-test('the connections screen adds a connection up to the sign-in', async ({ page }) => {
+test('the connections screen adds a Microsoft 365 and a Google connection up to the sign-in', async ({ page }) => {
   await page.goto('/connections');
   await page.getByLabel('User name').fill(owner.userName);
   await page.getByLabel('Password').fill(owner.password);
@@ -85,7 +85,42 @@ test('the connections screen adds a connection up to the sign-in', async ({ page
   await expect(signIn).toHaveAttribute('rel', /noopener/);
   await expect(signIn).toHaveAttribute('href', /^https:\/\/login\.microsoftonline\.com\//);
 
+  // A click beside the dialog, on the scrim, leaves the focus outside it; Escape closes the dialog all the same.
+  await page.locator('.scrim').click({ position: { x: 10, y: 10 } });
   await page.keyboard.press('Escape');
   await expect(wizard).toBeHidden();
   await expect(page.getByRole('row', { name: /Contoso/ })).toContainText('Pending');
+
+  // The Google path, in the same session: each sign-in counts against the attempts allowed per minute.
+  await page.getByRole('button', { name: 'Add connection' }).first().click();
+  const google = page.getByRole('dialog', { name: 'Add connection' });
+  // The card is the label around its radio.
+  const googleCard = google.getByRole('radio', { name: /^Google/ });
+  await google.locator('label', { has: page.getByRole('radio', { name: /^Google/ }) }).click();
+  await expect(googleCard).toBeChecked();
+  await google.getByRole('button', { name: 'Continue' }).click();
+
+  // The redirect URI and the scopes come from the server; at localhost Google accepts the public redirect.
+  await expect(google.getByText('Consent screen first.')).toBeVisible();
+  await expect(google.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
+  await expect(google.getByRole('radio', { name: /^Let CretFlow create its own calendar/ })).toBeChecked();
+  await expect(google.locator('.perms code')).toHaveText(['https://www.googleapis.com/auth/calendar.app.created']);
+  await expect(google.locator('.scopes-label')).toContainText('also openid and email');
+
+  await google.getByLabel('Connection name').fill('Personal Google');
+  await google.getByLabel('Client ID').fill('000000000000-example.apps.googleusercontent.com');
+  await google.getByRole('textbox', { name: 'Client secret' }).fill('synthetic-secret-1');
+  await google.getByRole('button', { name: 'Continue' }).click();
+
+  // The sign-in itself needs a real Google account; the test stops at its link.
+  await expect(google.getByRole('heading', { name: 'Sign in to Google' })).toBeVisible();
+  const googleSignIn = google.getByRole('link', { name: 'Sign in with Google' });
+  await expect(googleSignIn).toHaveAttribute('target', '_blank');
+  await expect(googleSignIn).toHaveAttribute('href', /^https:\/\/accounts\.google\.com\//);
+  await expect(googleSignIn).toHaveAttribute('href', new RegExp(`redirect_uri=${encodeURIComponent(`http://localhost:${port}/oauth/callback`)}`));
+
+  await expect(googleSignIn).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(google).toBeHidden();
+  await expect(page.getByRole('row', { name: /Personal Google/ })).toContainText('Pending');
 });

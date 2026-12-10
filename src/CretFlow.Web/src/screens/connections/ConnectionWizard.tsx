@@ -4,6 +4,7 @@ import {
   createConnection,
   getAuthorization,
   getConnection,
+  getGoogleSetup,
   getMicrosoft365Setup,
   renameConnection,
   startAuthorization,
@@ -11,17 +12,33 @@ import {
   type AuthorizationRequest,
   type AuthorizationState,
   type Connection,
+  type GoogleSetup,
   type Microsoft365Setup,
   type Problem,
-  type ProviderSettings,
-  type RegistrationShape,
-  type StartedAuthorization,
 } from '../../api/connections';
 import { Dialog, focusableIn } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { t, type MessageKey } from '../../messages/messages';
-import { AskIt, CopyButton, FailedNotice, FieldError, GuideLink, guideSectionName, InactiveNotice } from './parts';
-import { isGuid, whatToAskSection } from './values';
+import { UseButton, useCalendarChoice } from './CalendarStep';
+import { checkGoogle, firstAllowedRedirect, GoogleDetails } from './GoogleSteps';
+import { checkMicrosoft365, Microsoft365Details, Microsoft365Done } from './Microsoft365Steps';
+import { FailedNotice, InactiveNotice } from './parts';
+import { SignInStep, type Paste, type SignIn } from './SignInStep';
+import { isGuid, type Provider } from './values';
+import {
+  emptyValues,
+  fieldOf,
+  fieldOrder,
+  hasSecretField,
+  redirectChoiceOf,
+  settingsChanged,
+  settingsOf,
+  valuesOf,
+  type Errors,
+  type Load,
+  type Mode,
+  type Values,
+} from './wizardValues';
 
 export type WizardStart =
   | { kind: 'add' }
@@ -40,91 +57,37 @@ type WizardProps = {
 
 type Step = 1 | 2 | 3 | 4;
 
-type Values = {
-  label: string;
-  tenantId: string;
-  clientId: string;
-  shape: RegistrationShape | null;
-  secret: string;
-  secretExpiresOn: string;
-};
-
-type Field = 'label' | 'tenantId' | 'clientId' | 'shape' | 'secret' | 'secretExpiresOn' | 'address';
-
-type Errors = Partial<Record<Field, string>>;
-
-type SignIn =
-  | { kind: 'none' }
-  | { kind: 'ready'; authorization: StartedAuthorization; waiting: boolean; startedAt: number }
-  | { kind: 'failed'; outcome: AuthorizationState }
-  | { kind: 'restart'; message: MessageKey };
-
 type Blocked = { kind: 'inactive'; problem: Problem; retry: () => void } | { kind: 'failed'; retry: () => void };
 
-type Load<T> = { kind: 'loading' } | { kind: 'ok'; value: T } | { kind: 'failed' };
-
-const steps: MessageKey[] = ['connections.wizard.step.provider', 'connections.wizard.step.details', 'connections.wizard.step.signIn', 'connections.wizard.step.done'];
+// Microsoft 365 ends with the connected account; Google ends with the target calendar.
+const steps: Record<Provider, MessageKey[]> = {
+  microsoft365: ['connections.wizard.step.provider', 'connections.wizard.step.details', 'connections.wizard.step.signIn', 'connections.wizard.step.done'],
+  google: ['connections.wizard.step.provider', 'connections.wizard.step.details', 'connections.wizard.step.signIn', 'connections.wizard.step.calendar'],
+};
 
 const pollInterval = 2000;
 const pollLimit = 10 * 60 * 1000;
 
-const serverFields: Record<string, Field> = {
-  label: 'label',
-  'providerSettings.tenantId': 'tenantId',
-  'providerSettings.clientId': 'clientId',
-  'providerSettings.shape': 'shape',
-  'providerSettings.redirectChoice': 'shape',
-  redirectChoice: 'shape',
-  secret: 'secret',
-  secretExpiresOn: 'secretExpiresOn',
-  address: 'address',
-};
-
-const fieldOrder: Field[] = ['label', 'tenantId', 'clientId', 'shape', 'secret', 'secretExpiresOn', 'address'];
-
-const emptyValues: Values = { label: '', tenantId: '', clientId: '', shape: null, secret: '', secretExpiresOn: '' };
-
-function valuesOf(connection: Connection): Values {
-  return {
-    label: connection.label,
-    tenantId: connection.providerSettings.tenantId ?? '',
-    clientId: connection.providerSettings.clientId,
-    shape: connection.providerSettings.shape,
-    secret: '',
-    secretExpiresOn: connection.secretExpiresOn ?? '',
-  };
+function providerOf(connection: Connection): Provider {
+  return connection.provider === 'google' ? 'google' : 'microsoft365';
 }
 
-function redirectChoiceOf(shape: RegistrationShape): 'public' | 'localhost' {
-  return shape === 'web' ? 'public' : 'localhost';
-}
-
-function settingsOf(values: Values, shape: RegistrationShape): ProviderSettings {
-  return {
-    clientId: values.clientId.trim(),
-    tenantId: values.tenantId.trim(),
-    shape,
-    calendarAccess: null,
-    redirectChoice: redirectChoiceOf(shape),
-  };
-}
-
-function sameId(left: string | null, right: string): boolean {
-  return (left ?? '').toLowerCase() === right.trim().toLowerCase();
-}
-
-// The Microsoft 365 wizard: Provider, App details, Sign in, Done (S-016). Adding a connection creates it when the app
-// details are confirmed and then starts its authorization; a re-authorization sends changed app details with the
-// authorization, so they apply only when the sign-in succeeds. The secret stays in this dialog's memory only.
+// The wizard for both providers: Provider, App details, Sign in, and Done (Microsoft 365, S-016) or Calendar (Google,
+// S-042). Adding a connection creates it when the app details are confirmed and then starts its authorization; a
+// re-authorization sends changed app details with the authorization, so they apply only when the sign-in succeeds.
+// The secret stays in this dialog's memory only.
 export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSignIn, onSignedOut, onShowConnection }: WizardProps) {
+  const [mode, setMode] = useState<Mode>(start.kind);
+  const [provider, setProvider] = useState<Provider | null>(start.kind === 'add' ? 'microsoft365' : start.kind === 'reauthorize' ? providerOf(start.connection) : null);
   const [step, setStep] = useState<Step>(start.kind === 'add' ? 1 : start.kind === 'reauthorize' ? 2 : 3);
   const [connection, setConnection] = useState<Connection | null>(start.kind === 'reauthorize' ? start.connection : null);
   const [values, setValues] = useState<Values>(start.kind === 'reauthorize' ? valuesOf(start.connection) : emptyValues);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [setup, setSetup] = useState<Load<Microsoft365Setup>>({ kind: 'loading' });
+  const [microsoftSetup, setMicrosoftSetup] = useState<Load<Microsoft365Setup>>({ kind: 'loading' });
+  const [googleSetup, setGoogleSetup] = useState<Load<GoogleSetup>>({ kind: 'loading' });
   const [signIn, setSignIn] = useState<SignIn>({ kind: 'none' });
-  const [paste, setPaste] = useState({ open: false, value: '', noLongerValid: false });
+  const [paste, setPaste] = useState<Paste>({ open: false, value: '', noLongerValid: false });
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(start.kind !== 'outcome');
@@ -136,15 +99,16 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   const formId = useId();
   // A retry calls the newest version of the request that could not be answered.
   const later = useRef({
-    loadSetup: async () => {},
+    retrySetup: (which: Provider): void => void which,
     beginSignIn: (target: Connection, request: AuthorizationRequest): Promise<void> => Promise.resolve(void [target, request]),
     confirmDetails: async () => {},
     submitPaste: async () => {},
+    reauthorize: async () => {},
   });
 
-  const mode = start.kind === 'add' ? 'add' : start.kind === 'reauthorize' ? 'reauthorize' : 'outcome';
   const originalShape = mode === 'add' ? null : (connection?.providerSettings.shape ?? null);
   const reason = mode === 'add' ? null : (connection?.reason ?? null);
+  const shown: Provider = provider ?? 'microsoft365';
 
   useEffect(() => {
     mounted.current = true;
@@ -194,31 +158,66 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     [onGone, onSignedOut],
   );
 
-  const loadSetup = useCallback(async () => {
-    const answer = await getMicrosoft365Setup();
-    if (!mounted.current) {
-      return;
-    }
-
-    if (answer.kind === 'ok') {
-      setBlocked(null);
-      setSetup({ kind: 'ok', value: answer.value });
-      const firstAllowed = answer.value.shapes.find((shape) => shape.allowed)?.name ?? null;
-      setValues((current) => (current.shape === null ? { ...current, shape: firstAllowed } : current));
-      return;
-    }
-
-    if (answer.kind === 'inactive' || answer.kind === 'signed-out') {
-      handleCommon(answer, () => void run(() => later.current.loadSetup()));
-      return;
-    }
-
-    setSetup({ kind: 'failed' });
-  }, [handleCommon, run]);
-
+  // The setup facts of a provider, read when it is chosen. A read needs no single flight and waits for nothing else:
+  // each answer sets its own provider's facts, so switching the provider during a read loses nothing.
+  const shownRef = useRef<Provider | null>(provider);
   useEffect(() => {
-    void run(loadSetup);
-  }, [run, loadSetup]);
+    shownRef.current = provider;
+  }, [provider]);
+  const showSetup = useCallback(
+    (which: Provider, answer: ApiAnswer<unknown>) => {
+      if (!mounted.current) {
+        return;
+      }
+
+      if (answer.kind === 'ok') {
+        if (which === 'google') {
+          const setup = answer.value as GoogleSetup;
+          setGoogleSetup({ kind: 'ok', value: setup });
+          if (shownRef.current === 'google') {
+            setValues((current) => preselect('google', current, setup));
+          }
+        } else {
+          const setup = answer.value as Microsoft365Setup;
+          setMicrosoftSetup({ kind: 'ok', value: setup });
+          if (shownRef.current === 'microsoft365') {
+            setValues((current) => preselect('microsoft365', current, setup));
+          }
+        }
+
+        return;
+      }
+
+      (which === 'google' ? setGoogleSetup : setMicrosoftSetup)({ kind: 'failed' });
+      if (answer.kind === 'inactive' || answer.kind === 'signed-out') {
+        handleCommon(answer, () => later.current.retrySetup(which));
+      }
+    },
+    [handleCommon],
+  );
+
+  const loadSetup = useCallback(
+    (which: Provider) => {
+      const read: Promise<ApiAnswer<unknown>> = which === 'google' ? getGoogleSetup() : getMicrosoft365Setup();
+      return read.then((answer) => showSetup(which, answer));
+    },
+    [showSetup],
+  );
+
+  // A read asked again: its provider shows "loading" until the answer.
+  const retrySetup = (which: Provider) => {
+    (which === 'google' ? setGoogleSetup : setMicrosoftSetup)({ kind: 'loading' });
+    void loadSetup(which);
+  };
+
+  const setupOfProvider = provider === 'google' ? googleSetup : microsoftSetup;
+  useEffect(() => {
+    if (provider !== null && setupOfProvider.kind === 'loading') {
+      void loadSetup(provider);
+    }
+    // Read when the provider is known or changes; a failed read is asked again by its own button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider]);
 
   const focusFirstInBody = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -228,13 +227,16 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     });
   }, []);
 
-  const showErrors = useCallback((found: Errors) => {
-    setErrors(found);
-    const first = fieldOrder.find((field) => found[field] !== undefined);
-    if (first !== undefined) {
-      window.requestAnimationFrame(() => document.getElementById(`${formId}-${first}`)?.focus());
-    }
-  }, [formId]);
+  const showErrors = useCallback(
+    (found: Errors) => {
+      setErrors(found);
+      const first = fieldOrder.find((field) => found[field] !== undefined);
+      if (first !== undefined) {
+        window.requestAnimationFrame(() => document.getElementById(`${formId}-${first}`)?.focus());
+      }
+    },
+    [formId],
+  );
 
   // A validation problem names its fields; the server's messages are shown at them, as sent.
   const showProblem = useCallback(
@@ -242,7 +244,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       const found: Errors = {};
       const other: string[] = [];
       for (const [name, messages] of Object.entries(problem.errors)) {
-        const field = serverFields[name];
+        const field = fieldOf(name, shown);
         if (field === undefined) {
           other.push(...messages);
         } else if (found[field] === undefined && messages.length > 0) {
@@ -253,7 +255,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       setFormError(other.length > 0 ? other.join(' ') : Object.keys(found).length === 0 ? (problem.detail ?? problem.title ?? t('connections.wizard.refused')) : null);
       showErrors(found);
     },
-    [showErrors],
+    [showErrors, shown],
   );
 
   const finish = useCallback(
@@ -304,7 +306,6 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       return;
     }
 
-    // Not through run(): the setup facts load at the same time.
     void (async () => {
       const [connectionAnswer, authorizationAnswer] = await Promise.all([getConnection(start.connectionId), getAuthorization(start.connectionId, start.authorizationId)]);
       if (!mounted.current) {
@@ -313,6 +314,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
 
       if (connectionAnswer.kind === 'ok' && authorizationAnswer.kind === 'ok') {
         setConnection(connectionAnswer.value);
+        setProvider(providerOf(connectionAnswer.value));
         setValues(valuesOf(connectionAnswer.value));
         setLoaded(true);
         await showOutcome(authorizationAnswer.value);
@@ -370,46 +372,25 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     void run(() => beginSignIn(connection, request));
   };
 
-  const checkLocally = (): Errors => {
-    const found: Errors = {};
-    if (mode === 'add' && values.label.trim() === '') {
-      found.label = t('connections.wizard.label.required');
-    }
-
-    if (!isGuid(values.tenantId)) {
-      found.tenantId = t('connections.wizard.tenant.invalid');
-    }
-
-    if (!isGuid(values.clientId)) {
-      found.clientId = t('connections.wizard.client.invalid');
-    }
-
-    if (values.shape === null) {
-      found.shape = t('connections.wizard.shape.required');
-    }
-
-    return found;
-  };
-
   // Continue on App details: the form's own checks, then the server's.
   const confirmDetails = async () => {
-    const shape = values.shape;
-    const local = checkLocally();
-    if (Object.keys(local).length > 0 || shape === null) {
+    const local = shown === 'google' ? checkGoogle(values, mode) : checkMicrosoft365(values, mode);
+    const redirectChoice = redirectChoiceOf(shown, values);
+    if (Object.keys(local).length > 0 || redirectChoice === null) {
       setFormError(null);
       showErrors(local);
       return;
     }
 
-    const secret = shape === 'web' && values.secret !== '' ? values.secret : null;
-    const expiresOn = secret !== null && values.secretExpiresOn !== '' ? values.secretExpiresOn : null;
+    const secret = hasSecretField(shown, values) && values.secret !== '' ? values.secret : null;
+    const expiresOn = shown === 'microsoft365' && secret !== null && values.secretExpiresOn !== '' ? values.secretExpiresOn : null;
     if (mode === 'add' && connection === null) {
       const answer = await createConnection({
         label: values.label.trim(),
-        provider: 'microsoft365',
-        providerSettings: settingsOf(values, shape),
+        provider: shown,
+        providerSettings: settingsOf(shown, values, redirectChoice),
         secret,
-        secretExpiresOn: shape === 'web' && values.secretExpiresOn !== '' ? values.secretExpiresOn : null,
+        secretExpiresOn: shown === 'microsoft365' && values.shape === 'web' && values.secretExpiresOn !== '' ? values.secretExpiresOn : null,
       });
       if (!mounted.current) {
         return;
@@ -418,7 +399,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       if (answer.kind === 'ok') {
         createdSecret.current = secret;
         setConnection(answer.value);
-        await beginSignIn(answer.value, { redirectChoice: redirectChoiceOf(shape) });
+        await beginSignIn(answer.value, { redirectChoice });
         return;
       }
 
@@ -458,12 +439,10 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       setConnection({ ...connection, label: values.label.trim() });
     }
 
-    const stored = connection.providerSettings;
-    const settingsChanged = !sameId(stored.tenantId, values.tenantId) || !sameId(stored.clientId, values.clientId) || stored.shape !== shape;
     const newSecret = secret !== null && secret !== createdSecret.current ? secret : null;
-    const request: AuthorizationRequest = { redirectChoice: redirectChoiceOf(shape) };
-    if (settingsChanged) {
-      request.providerSettings = settingsOf(values, shape);
+    const request: AuthorizationRequest = { redirectChoice };
+    if (settingsChanged(shown, connection.providerSettings, values)) {
+      request.providerSettings = settingsOf(shown, values, redirectChoice);
     }
 
     if (newSecret !== null) {
@@ -511,6 +490,43 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
         handleCommon(answer, () => void run(() => later.current.submitPaste()));
     }
   };
+
+  // The calendar step found the connection pending or set aside: the same dialog goes back to App details with the
+  // stored values, as the row's "Sign in" or "Re-authorize" would.
+  const reauthorize = async () => {
+    if (connection === null) {
+      return;
+    }
+
+    const answer = await getConnection(connection.id);
+    if (!mounted.current) {
+      return;
+    }
+
+    if (answer.kind !== 'ok') {
+      handleCommon(answer, () => void run(() => later.current.reauthorize()));
+      return;
+    }
+
+    setConnection(answer.value);
+    setValues((current) => ({ ...valuesOf(answer.value), redirectChoice: current.redirectChoice ?? answer.value.providerSettings.redirectChoice }));
+    setMode('reauthorize');
+    setSignIn({ kind: 'none' });
+    lastRequest.current = null;
+    createdSecret.current = null;
+    setErrors({});
+    setFormError(null);
+    setStep(2);
+    focusFirstInBody();
+  };
+
+  const calendar = useCalendarChoice({
+    connection,
+    active: shown === 'google' && step === 4,
+    inWizard: true,
+    handleCommon,
+    onReauthorize: () => void run(reauthorize),
+  });
 
   // Waiting for an automatic completion: ask every 2 seconds while the page is visible, for at most 10 minutes.
   const waitingFor = step === 3 && signIn.kind === 'ready' && signIn.waiting ? signIn : null;
@@ -576,7 +592,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   }, [waitingFor, connection, handleCommon, showOutcome]);
 
   useEffect(() => {
-    later.current = { loadSetup, beginSignIn, confirmDetails, submitPaste };
+    later.current = { retrySetup, beginSignIn, confirmDetails, submitPaste, reauthorize };
   });
 
   const retryBlocked = () => {
@@ -589,6 +605,23 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     retry();
   };
 
+  // A provider is chosen before anything is created; its own values start empty, with its preselection when its
+  // facts are known (otherwise when they arrive).
+  const chooseProvider = (next: Provider) => {
+    if (next === provider || connection !== null) {
+      return;
+    }
+
+    setProvider(next);
+    const facts = next === 'google' ? googleSetup : microsoftSetup;
+    setValues((current) => {
+      const fresh = { ...emptyValues, label: current.label };
+      return facts.kind === 'ok' ? preselect(next, fresh, facts.value) : fresh;
+    });
+    setErrors({});
+    setFormError(null);
+  };
+
   // Landing from the redirect, a connection that never completed a sign-in is being added; a completed sign-in no
   // longer says which it was, so the dialog is named after the connection.
   const title =
@@ -597,8 +630,16 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       : mode === 'reauthorize' || (mode === 'outcome' && connection !== null && step !== 4)
         ? t('connections.wizard.title.reauthorize')
         : (connection?.label ?? t('connections.wizard.title.result'));
-  const permissions = setup.kind === 'ok' ? setup.value.permissions.map((permission) => permission.name) : [];
+  const permissions =
+    shown === 'google'
+      ? googleSetup.kind === 'ok'
+        ? (googleSetup.value.calendarAccesses.find((access) => access.name === values.calendarAccess)?.permissions.map((permission) => permission.name) ?? [])
+        : []
+      : microsoftSetup.kind === 'ok'
+        ? microsoftSetup.value.permissions.map((permission) => permission.name)
+        : [];
   const firstStep = mode === 'add' ? 1 : 2;
+  const stepKeys = steps[shown];
 
   let content;
   if (blocked !== null) {
@@ -611,38 +652,44 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       </p>
     );
   } else if (step === 1) {
-    content = <ProviderStep />;
+    content = <ProviderStep provider={shown} locked={connection !== null} onChoose={chooseProvider} />;
   } else if (step === 2) {
+    const onChange = (change: Partial<Values>) => {
+      setValues((current) => ({ ...current, ...change }));
+      setErrors((current) => clearFixed(current, { ...values, ...change }, shown));
+    };
     content = (
       <form id={formId} onSubmit={submitDetails} noValidate>
-        <AppDetailsStep
-          formId={formId}
-          mode={mode}
-          values={values}
-          errors={errors}
-          formError={formError}
-          setup={setup}
-          originalShape={originalShape}
-          reason={reason}
-          onChange={(change) => {
-            setValues((current) => ({ ...current, ...change }));
-            setErrors((current) => clearFixed(current, { ...values, ...change }));
-          }}
-          onBlurId={(field) => {
-            const value = values[field];
-            if (value.trim() !== '' && !isGuid(value)) {
-              setErrors((current) => ({ ...current, [field]: t(field === 'tenantId' ? 'connections.wizard.tenant.invalid' : 'connections.wizard.client.invalid') }));
-            }
-          }}
-          onRetrySetup={() => void run(loadSetup)}
-          busy={busy}
-        />
+        {shown === 'google' ? (
+          <GoogleDetails formId={formId} mode={mode} values={values} errors={errors} formError={formError} setup={googleSetup} onChange={onChange} onRetrySetup={() => retrySetup(shown)} busy={busy} />
+        ) : (
+          <Microsoft365Details
+            formId={formId}
+            mode={mode}
+            values={values}
+            errors={errors}
+            formError={formError}
+            setup={microsoftSetup}
+            originalShape={originalShape}
+            reason={reason}
+            onChange={onChange}
+            onBlurId={(field) => {
+              const value = values[field];
+              if (value.trim() !== '' && !isGuid(value)) {
+                setErrors((current) => ({ ...current, [field]: t(field === 'tenantId' ? 'connections.wizard.tenant.invalid' : 'connections.wizard.client.invalid') }));
+              }
+            }}
+            onRetrySetup={() => retrySetup(shown)}
+            busy={busy}
+          />
+        )}
       </form>
     );
   } else if (step === 3) {
     content = (
       <SignInStep
         formId={formId}
+        provider={shown}
         mode={mode}
         signIn={signIn}
         paste={paste}
@@ -660,19 +707,24 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
         onShowConnection={onShowConnection}
       />
     );
+  } else if (shown === 'google') {
+    content = calendar.view;
   } else {
-    content = <DoneStep connection={connection} values={values} />;
+    content = <Microsoft365Done connection={connection} values={values} />;
   }
 
+  const setupReady = setupOfProvider.kind === 'ok';
   const canContinue = blocked === null && loaded && !busy;
   return (
-    <Dialog title={title} badge={t('connections.provider.microsoft365')} onClose={onClose} opener={opener}>
+    <Dialog title={title} badge={t(shown === 'google' ? 'connections.provider.google.short' : 'connections.provider.microsoft365')} onClose={onClose} opener={opener}>
       {() => (
         <>
           <ol className="stepper">
-            {steps.map((key, index) => {
+            {stepKeys.map((key, index) => {
               const number = (index + 1) as Step;
-              const done = number < step;
+              // The last step gets its check mark once it is reached and settled, also when the connection already has a
+              // target (a re-authorization).
+              const done = number < step || (number === 4 && step === 4 && calendar.chosen !== null);
               return (
                 <li key={key} className={done ? 'done' : number === step ? 'current' : undefined} aria-current={number === step ? 'step' : undefined}>
                   <span className="n">{done ? <Icon name="check" size="xs" /> : number}</span>
@@ -693,14 +745,14 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
               </button>
             ) : null}
             <span className="spacer" />
-            <span className="xsmall muted">{t('connections.wizard.stepOf', { step, count: steps.length })}</span>
+            <span className="xsmall muted">{t('connections.wizard.stepOf', { step, count: stepKeys.length })}</span>
             {step === 1 ? (
               <button type="button" className="btn primary" onClick={() => setStep(2)} disabled={!canContinue}>
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />
               </button>
             ) : step === 2 ? (
-              <button type="submit" form={formId} className="btn primary" disabled={!canContinue || setup.kind !== 'ok'}>
+              <button type="submit" form={formId} className="btn primary" disabled={!canContinue || !setupReady}>
                 {busy ? <span className="spin" aria-hidden="true" /> : null}
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />
@@ -710,6 +762,13 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />
               </button>
+            ) : shown === 'google' && calendar.chosen === null ? (
+              <>
+                <button type="button" className="btn" onClick={onClose} disabled={calendar.busy}>
+                  {t('connections.calendar.skip')}
+                </button>
+                {calendar.hasList ? <UseButton choice={calendar} disabled={blocked !== null || busy} /> : null}
+              </>
             ) : (
               <button type="button" className="btn primary" onClick={onClose}>
                 <Icon name="check" size="sm" />
@@ -723,8 +782,21 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   );
 }
 
+// The choice a provider's facts preselect when none is made: Google's first accepted redirect, Microsoft 365's first
+// allowed shape. A choice the facts no longer allow is replaced.
+function preselect(provider: Provider, values: Values, setup: GoogleSetup | Microsoft365Setup): Values {
+  if (provider === 'google') {
+    const facts = setup as GoogleSetup;
+    const allowed = facts.redirects.some((redirect) => redirect.name === values.redirectChoice && redirect.allowed);
+    return allowed ? values : { ...values, redirectChoice: firstAllowedRedirect(facts) };
+  }
+
+  const facts = setup as Microsoft365Setup;
+  return values.shape === null ? { ...values, shape: facts.shapes.find((shape) => shape.allowed)?.name ?? null } : values;
+}
+
 // A field's message goes once the value is right; the server's message on another field stays.
-function clearFixed(errors: Errors, values: Values): Errors {
+function clearFixed(errors: Errors, values: Values, provider: Provider): Errors {
   const next = { ...errors };
   if (next.label !== undefined && values.label.trim() !== '') {
     delete next.label;
@@ -734,7 +806,7 @@ function clearFixed(errors: Errors, values: Values): Errors {
     delete next.tenantId;
   }
 
-  if (next.clientId !== undefined && isGuid(values.clientId)) {
+  if (next.clientId !== undefined && (provider === 'google' ? values.clientId.trim() !== '' : isGuid(values.clientId))) {
     delete next.clientId;
   }
 
@@ -746,464 +818,40 @@ function clearFixed(errors: Errors, values: Values): Errors {
     delete next.secret;
   }
 
+  if (next.calendarAccess !== undefined && values.calendarAccess !== null) {
+    delete next.calendarAccess;
+  }
+
   return next;
 }
 
-function ProviderStep() {
-  const groupLabel = useId();
+function ProviderStep({ provider, locked, onChoose }: { provider: Provider; locked: boolean; onChoose: (provider: Provider) => void }) {
+  const name = useId();
+  const cards: { value: Provider; icon: 'ms' | 'google'; title: MessageKey; body: MessageKey; where: MessageKey }[] = [
+    { value: 'microsoft365', icon: 'ms', title: 'connections.provider.microsoft365', body: 'connections.wizard.provider.microsoft365', where: 'connections.wizard.provider.microsoft365.where' },
+    { value: 'google', icon: 'google', title: 'connections.provider.google.short', body: 'connections.wizard.provider.google', where: 'connections.wizard.provider.google.where' },
+  ];
   return (
     <>
       <p className="small muted step-intro">{t('connections.wizard.provider.intro')}</p>
-      <div className="provider-pick" role="radiogroup" aria-labelledby={groupLabel}>
-        <span className="sr-only" id={groupLabel}>
-          {t('connections.wizard.provider.label')}
-        </span>
-        <label>
-          <input type="radio" name="provider" value="microsoft365" defaultChecked />
-          <span className="prov lg">
-            <Icon name="ms" />
-          </span>
-          <span>
-            <b>{t('connections.provider.microsoft365')}</b>
-            <small>{t('connections.wizard.provider.microsoft365')}</small>
-            <small className="provider-where">{t('connections.wizard.provider.microsoft365.where')}</small>
-          </span>
-        </label>
-        <label className="disabled">
-          <input type="radio" name="provider" value="google" disabled />
-          <span className="prov lg">
-            <Icon name="google" />
-          </span>
-          <span>
-            <b>{t('connections.provider.google')}</b>
-            <small>{t('connections.wizard.provider.google')}</small>
-            <small className="provider-where">{t('connections.wizard.provider.google.notYet')}</small>
-          </span>
-        </label>
-      </div>
-    </>
-  );
-}
-
-type AppDetailsProps = {
-  formId: string;
-  mode: 'add' | 'reauthorize' | 'outcome';
-  values: Values;
-  errors: Errors;
-  formError: string | null;
-  setup: Load<Microsoft365Setup>;
-  originalShape: RegistrationShape | null;
-  reason: string | null;
-  onChange: (change: Partial<Values>) => void;
-  onBlurId: (field: 'tenantId' | 'clientId') => void;
-  onRetrySetup: () => void;
-  busy: boolean;
-};
-
-function AppDetailsStep({ formId, mode, values, errors, formError, setup, originalShape, reason, onChange, onBlurId, onRetrySetup, busy }: AppDetailsProps) {
-  const id = (field: Field) => `${formId}-${field}`;
-  const describedBy = (field: Field, hint: boolean) => [errors[field] === undefined ? null : `${id(field)}-error`, hint ? `${id(field)}-hint` : null].filter((part) => part !== null).join(' ') || undefined;
-  const shapes = setup.kind === 'ok' ? setup.value.shapes : [];
-  const chosen = shapes.find((shape) => shape.name === values.shape);
-  const reauthorizing = mode !== 'add';
-  const secretRequired = reauthorizing && values.shape === 'web' && (reason === 'keysMissing' || originalShape !== 'web');
-  const shapeLabel = `${formId}-shape-label`;
-
-  return (
-    <div className="wiz-cols">
-      <div>
-        {reauthorizing ? <p className="hint step-intro">{t('connections.wizard.reauthorize.intro')}</p> : null}
-        <div className="field">
-          <label htmlFor={id('label')}>{t('connections.wizard.label')}</label>
-          <input
-            id={id('label')}
-            className={errors.label === undefined ? 'input' : 'input invalid'}
-            value={values.label}
-            onChange={(event) => onChange({ label: event.target.value })}
-            readOnly={reauthorizing}
-            aria-invalid={errors.label === undefined ? undefined : true}
-            aria-describedby={describedBy('label', true)}
-            autoComplete="off"
-            maxLength={100}
-          />
-          <FieldError id={`${id('label')}-error`} message={errors.label} />
-          <span className="hint" id={`${id('label')}-hint`}>
-            {reauthorizing ? t('connections.wizard.label.reauthorizeHint') : t('connections.wizard.label.hint')}
-          </span>
-        </div>
-        <div className="field">
-          <label htmlFor={id('tenantId')}>{t('connections.wizard.tenant')}</label>
-          <input
-            id={id('tenantId')}
-            className={errors.tenantId === undefined ? 'input mono' : 'input mono invalid'}
-            value={values.tenantId}
-            onChange={(event) => onChange({ tenantId: event.target.value })}
-            onBlur={() => onBlurId('tenantId')}
-            placeholder={t('connections.wizard.guidPlaceholder')}
-            aria-invalid={errors.tenantId === undefined ? undefined : true}
-            aria-describedby={describedBy('tenantId', true)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <FieldError id={`${id('tenantId')}-error`} message={errors.tenantId} />
-          <span className="hint" id={`${id('tenantId')}-hint`}>
-            {t('connections.wizard.tenant.hint')}
-          </span>
-        </div>
-        <div className="field">
-          <label htmlFor={id('clientId')}>{t('connections.wizard.client')}</label>
-          <input
-            id={id('clientId')}
-            className={errors.clientId === undefined ? 'input mono' : 'input mono invalid'}
-            value={values.clientId}
-            onChange={(event) => onChange({ clientId: event.target.value })}
-            onBlur={() => onBlurId('clientId')}
-            placeholder={t('connections.wizard.guidPlaceholder')}
-            aria-invalid={errors.clientId === undefined ? undefined : true}
-            aria-describedby={describedBy('clientId', true)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <FieldError id={`${id('clientId')}-error`} message={errors.clientId} />
-          <span className="hint" id={`${id('clientId')}-hint`}>
-            {t('connections.wizard.client.hint')}
-          </span>
-        </div>
-        <div className="field">
-          <span className="field-label" id={shapeLabel}>
-            {t('connections.wizard.shape')}
-          </span>
-          <div className="choice" role="radiogroup" aria-labelledby={shapeLabel} aria-describedby={errors.shape === undefined ? undefined : `${id('shape')}-error`}>
-            {shapes.map((shape, index) => (
-              <label key={shape.name} className={shape.allowed ? undefined : 'disabled'}>
-                <input
-                  type="radio"
-                  name={`${formId}-shape`}
-                  id={index === 0 ? id('shape') : undefined}
-                  value={shape.name}
-                  checked={values.shape === shape.name}
-                  disabled={!shape.allowed}
-                  onChange={() => onChange({ shape: shape.name })}
-                />
-                <b>{t(shape.name === 'web' ? 'connections.wizard.shape.web' : 'connections.wizard.shape.public')}</b>
-                <small>
-                  {shape.allowed
-                    ? t(shape.name === 'web' ? 'connections.wizard.shape.web.hint' : shape.completion === 'automatic' ? 'connections.wizard.shape.public.automatic' : 'connections.wizard.shape.public.hint')
-                    : t('connections.wizard.shape.notAllowed', { reason: shape.notAllowedReason ?? '' })}
-                </small>
-              </label>
-            ))}
-          </div>
-          <FieldError id={`${id('shape')}-error`} message={errors.shape} />
-        </div>
-        {values.shape === 'web' ? (
-          <>
-            <div className="grid-2 secret-fields">
-              <div className="field">
-                <label htmlFor={id('secret')}>{t('connections.wizard.secret')}</label>
-                <input
-                  id={id('secret')}
-                  className={errors.secret === undefined ? 'input mono' : 'input mono invalid'}
-                  type="password"
-                  value={values.secret}
-                  onChange={(event) => onChange({ secret: event.target.value })}
-                  placeholder={reauthorizing && !secretRequired ? t('connections.wizard.secret.keepPlaceholder') : t('connections.wizard.secret.placeholder')}
-                  aria-invalid={errors.secret === undefined ? undefined : true}
-                  aria-describedby={describedBy('secret', false) === undefined ? `${formId}-secret-hint` : `${describedBy('secret', false)} ${formId}-secret-hint`}
-                  autoComplete="new-password"
-                  spellCheck={false}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor={id('secretExpiresOn')}>{t('connections.wizard.expiresOn')}</label>
-                <input
-                  id={id('secretExpiresOn')}
-                  className={errors.secretExpiresOn === undefined ? 'input' : 'input invalid'}
-                  type="date"
-                  value={values.secretExpiresOn}
-                  onChange={(event) => onChange({ secretExpiresOn: event.target.value })}
-                  aria-invalid={errors.secretExpiresOn === undefined ? undefined : true}
-                  aria-describedby={describedBy('secretExpiresOn', false) === undefined ? `${formId}-secret-hint` : `${describedBy('secretExpiresOn', false)} ${formId}-secret-hint`}
-                />
-              </div>
-            </div>
-            <FieldError id={`${id('secret')}-error`} message={errors.secret} />
-            <FieldError id={`${id('secretExpiresOn')}-error`} message={errors.secretExpiresOn} />
-            <p className="hint secret-hint" id={`${formId}-secret-hint`}>
-              {reauthorizing ? `${t(secretRequired ? 'connections.wizard.secret.required' : 'connections.wizard.secret.keep')} ` : ''}
-              {t('connections.wizard.expiresOn.hint')}
-            </p>
-          </>
-        ) : values.shape === 'public' ? (
-          <p className="hint shape-note">{t(chosen?.completion === 'automatic' ? 'connections.wizard.noSecret.automatic' : 'connections.wizard.noSecret')}</p>
-        ) : null}
-        {formError === null ? null : (
-          <p className="form-error" role="alert">
-            {formError}
-          </p>
-        )}
-      </div>
-      <SetupPanel setup={setup} shape={values.shape} onRetry={onRetrySetup} busy={busy} />
-    </div>
-  );
-}
-
-function SetupPanel({ setup, shape, onRetry, busy }: { setup: Load<Microsoft365Setup>; shape: RegistrationShape | null; onRetry: () => void; busy: boolean }) {
-  const redirectHint = useId();
-  if (setup.kind === 'loading') {
-    return (
-      <div className="register" role="status">
-        <p className="hint">{t('connections.loading')}</p>
-      </div>
-    );
-  }
-
-  if (setup.kind === 'failed') {
-    return (
-      <div className="register">
-        <FailedNotice onRetry={onRetry} busy={busy} />
-      </div>
-    );
-  }
-
-  const facts = setup.value.shapes.find((candidate) => candidate.name === shape) ?? setup.value.shapes.find((candidate) => candidate.allowed);
-  const permissions = setup.value.permissions;
-  return (
-    <section className="register" aria-labelledby={`${redirectHint}-title`}>
-      <h3 id={`${redirectHint}-title`}>
-        <Icon name="ms" size="sm" />
-        {t('connections.setup.title')}
-      </h3>
-      <div className="where">{t('connections.setup.where')}</div>
-      {facts === undefined ? null : (
-        <div className="field">
-          <span className="field-label">{t('connections.setup.redirect', { platform: facts.platform })}</span>
-          <div className="copy-field">
-            <code>
-              {facts.redirectUri.split(/(?<=[^/]\/)(?=[^/])/).map((part, index) => (
-                <span key={index}>
-                  {index === 0 ? null : <wbr />}
-                  {part}
-                </span>
-              ))}
-            </code>
-            <CopyButton text={facts.redirectUri} label={t('connections.copy')} describedBy={`${redirectHint}-label`} />
-            <span className="sr-only" id={`${redirectHint}-label`}>
-              {t('connections.setup.redirectCopy')}
-            </span>
-          </div>
-          <span className="hint">{t(facts.name === 'web' ? 'connections.setup.redirect.web' : 'connections.setup.redirect.public')}</span>
-        </div>
-      )}
-      <div className="field">
-        <span className="field-label">{t('connections.setup.permissions')}</span>
-        <ul className="perms">
-          {permissions.map((permission) => (
-            <li key={permission.name}>
-              <code>{permission.name}</code>
-              <span className="badge accent plain">{t('connections.setup.required')}</span>
-              <span>{permission.meaning}</span>
-            </li>
+      <fieldset className="radio-group">
+        <legend className="sr-only">{t('connections.wizard.provider.label')}</legend>
+        <div className="provider-pick">
+          {cards.map((card) => (
+            <label key={card.value} className={locked && card.value !== provider ? 'disabled' : undefined}>
+              <input type="radio" name={name} value={card.value} checked={provider === card.value} disabled={locked && card.value !== provider} onChange={() => onChoose(card.value)} />
+              <span className="prov lg">
+                <Icon name={card.icon} />
+              </span>
+              <span>
+                <b>{t(card.title)}</b>
+                <small>{t(card.body)}</small>
+                <small className="provider-where">{t(card.where)}</small>
+              </span>
+            </label>
           ))}
-        </ul>
-        <span className="hint">{t('connections.setup.permissions.hint')}</span>
-      </div>
-      <AskIt open={false} permissions={permissions.map((permission) => permission.name)} />
-      <p className="hint guide-line">
-        <Icon name="book" size="xs" />
-        <span>
-          {t('connections.setup.guide.before')}
-          <GuideLink section="registration">{t('connections.setup.guide.link')}</GuideLink>
-          {t('connections.setup.guide.after')}
-        </span>
-      </p>
-    </section>
-  );
-}
-
-type SignInStepProps = {
-  formId: string;
-  mode: 'add' | 'reauthorize' | 'outcome';
-  signIn: SignIn;
-  paste: { open: boolean; value: string; noLongerValid: boolean };
-  error: string | undefined;
-  permissions: string[];
-  busy: boolean;
-  onSignInOpened: () => void;
-  onPasteToggle: (open: boolean) => void;
-  onPasteChange: (value: string) => void;
-  onPaste: () => void;
-  onRestart: () => void;
-  onShowConnection: (id: string) => void;
-};
-
-function SignInStep({ formId, mode, signIn, paste, error, permissions, busy, onSignInOpened, onPasteToggle, onPasteChange, onPaste, onRestart, onShowConnection }: SignInStepProps) {
-  if (signIn.kind === 'failed') {
-    return <SignInError outcome={signIn.outcome} permissions={permissions} busy={busy} onRetry={onRestart} onShowConnection={onShowConnection} />;
-  }
-
-  if (signIn.kind === 'restart' || signIn.kind === 'none') {
-    return (
-      <div className="signin-box">
-        <span className="big-icon">
-          <Icon name="refresh" />
-        </span>
-        <h3>{t(signIn.kind === 'restart' ? signIn.message : 'connections.signIn.unfinished')}</h3>
-        <button type="button" className="btn primary" onClick={onRestart} disabled={busy}>
-          <Icon name="refresh" size="sm" />
-          {t('connections.signIn.startAgain')}
-        </button>
-      </div>
-    );
-  }
-
-  const { authorization, waiting } = signIn;
-  const pasteBack = authorization.completion === 'pasteBack';
-  const pasteId = `${formId}-address`;
-  return (
-    <div className="signin-box">
-      <span className="big-icon">
-        <Icon name="ms" />
-      </span>
-      <h3>{t(mode === 'add' ? 'connections.signIn.title' : 'connections.signIn.titleAgain')}</h3>
-      <p className="small muted signin-text">{t(pasteBack ? 'connections.signIn.pasteBack' : 'connections.signIn.automatic')}</p>
-      <a className="btn primary" href={authorization.authorizationUrl} target="_blank" rel="noopener noreferrer" onClick={onSignInOpened} onAuxClick={onSignInOpened}>
-        {waiting && !pasteBack ? <span className="spin" aria-hidden="true" /> : <Icon name="external" size="sm" />}
-        {t(waiting && !pasteBack ? 'connections.signIn.waiting' : 'connections.signIn.open')}
-      </a>
-      {waiting && !pasteBack ? (
-        <p className="sr-only" role="status">
-          {t('connections.signIn.waiting')}
-        </p>
-      ) : null}
-      <details className="more paste" open={paste.open} onToggle={(event) => onPasteToggle(event.currentTarget.open)}>
-        <summary>{t(pasteBack ? 'connections.paste.summary' : 'connections.paste.notBack')}</summary>
-        <form
-          className="field paste-field"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            onPaste();
-          }}
-        >
-          <label htmlFor={pasteId}>{t('connections.paste.label')}</label>
-          <div className="row">
-            <input
-              id={pasteId}
-              className={error === undefined ? 'input mono' : 'input mono invalid'}
-              value={paste.value}
-              onChange={(event) => onPasteChange(event.target.value)}
-              placeholder={t('connections.paste.placeholder', { redirectUri: authorization.redirectUri })}
-              aria-invalid={error === undefined ? undefined : true}
-              aria-describedby={error === undefined ? `${pasteId}-hint` : `${pasteId}-error ${pasteId}-hint`}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button type="submit" className="btn" disabled={busy}>
-              {busy ? <span className="spin" aria-hidden="true" /> : null}
-              {t('connections.paste.complete')}
-            </button>
-          </div>
-          <FieldError id={`${pasteId}-error`} message={error} />
-          {paste.noLongerValid ? (
-            <div>
-              <button type="button" className="btn sm" onClick={onRestart} disabled={busy}>
-                <Icon name="refresh" size="xs" />
-                {t('connections.signIn.startAgain')}
-              </button>
-            </div>
-          ) : null}
-          <span className="hint" id={`${pasteId}-hint`}>
-            {t('connections.paste.hint')}
-          </span>
-        </form>
-      </details>
-    </div>
-  );
-}
-
-function SignInError({
-  outcome,
-  permissions,
-  busy,
-  onRetry,
-  onShowConnection,
-}: {
-  outcome: AuthorizationState;
-  permissions: string[];
-  busy: boolean;
-  onRetry: () => void;
-  onShowConnection: (id: string) => void;
-}) {
-  const fromProvider = outcome.reason === 'providerError';
-  const code = outcome.providerCode ?? outcome.providerError;
-  const known = outcome.explanation !== null;
-  const section = fromProvider ? (outcome.guideSection ?? 'troubleshooting') : null;
-  const copyText = known
-    ? t('connections.error.copy', { code: code ?? '', explanation: outcome.explanation ?? '', action: outcome.action ?? '', permissions: permissions.join(', ') })
-    : t('connections.error.copyUnknown', { code: code ?? '', description: outcome.description ?? '', permissions: permissions.join(', ') });
-
-  return (
-    <div className="signin-box err" role="alert">
-      <span className="big-icon err">
-        <Icon name="alert" />
-      </span>
-      <h3>{t(fromProvider ? 'connections.error.refused' : 'connections.error.notCompleted')}</h3>
-      {code === null && !known ? null : (
-        <p className="error-head">
-          {code === null ? null : <span className="chip">{code}</span>}
-          {known ? <b>{outcome.explanation}</b> : null}
-        </p>
-      )}
-      {known ? (
-        outcome.action === null ? null : <p className="small error-text">{outcome.action}</p>
-      ) : (
-        <p className="small error-text">{t('connections.error.providerSaid', { description: outcome.description ?? code ?? '' })}</p>
-      )}
-      {section === null ? null : (
-        <p className="small guide-line">
-          <Icon name="book" size="xs" />
-          <span>
-            {t('connections.error.guide')}
-            <GuideLink section={section}>{guideSectionName(section)}</GuideLink>
-          </span>
-        </p>
-      )}
-      <div className="row error-actions">
-        <button type="button" className="btn primary" onClick={onRetry} disabled={busy}>
-          <Icon name="refresh" size="sm" />
-          {t('connections.error.tryAgain')}
-        </button>
-        {outcome.reason === 'duplicateAccount' && outcome.detail !== null ? (
-          <button type="button" className="btn" onClick={() => onShowConnection(outcome.detail ?? '')}>
-            {t('connections.error.showExisting')}
-          </button>
-        ) : null}
-        {fromProvider ? <CopyButton text={copyText} label={t('connections.error.copyForIt')} /> : null}
-      </div>
-      {fromProvider && known ? (
-        <div className="ask-wrap">
-          <AskIt open={outcome.guideSection === whatToAskSection} permissions={permissions} />
         </div>
-      ) : null}
-    </div>
-  );
-}
-
-function DoneStep({ connection, values }: { connection: Connection | null; values: Values }) {
-  const label = connection?.label ?? values.label;
-  const tenant = connection?.providerSettings.tenantId ?? values.tenantId;
-  return (
-    <div className="signin-box ok" role="status">
-      <span className="big-icon ok">
-        <Icon name="check" />
-      </span>
-      <h3>{t('connections.done.title', { label })}</h3>
-      <p className="small">
-        {connection?.accountName == null ? t('connections.done.noAccount') : t('connections.done.account', { account: connection.accountName })}{' '}
-        <span className="mono">{tenant}</span>
-        {t('connections.done.after')}
-      </p>
-    </div>
+      </fieldset>
+    </>
   );
 }

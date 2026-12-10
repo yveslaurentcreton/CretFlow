@@ -7,7 +7,7 @@ const repository = 'https://github.com/yveslaurentcreton/CretFlow/blob/';
 
 const releasedVersion = /^\d+\.\d+\.\d+$/;
 
-export type GuidePage = 'microsoft365-setup.md';
+export type GuidePage = 'microsoft365-setup.md' | 'google-setup.md';
 
 export function docsBase(version: string | undefined): string {
   return version !== undefined && releasedVersion.test(version) && version !== '0.0.0' ? `${repository}v${version}/docs/` : `${repository}main/docs/`;

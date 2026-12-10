@@ -7,6 +7,7 @@ import { replace, usePathname } from '../../app/router';
 import { formatDate } from '../../messages/format';
 import { t } from '../../messages/messages';
 import { EmptyState } from '../NothingYet';
+import { CalendarDialog } from './CalendarStep';
 import { ConnectionTable, type RowAction } from './ConnectionTable';
 import { ConnectionWizard, type WizardStart } from './ConnectionWizard';
 import { FailedNotice, InactiveNotice } from './parts';
@@ -18,7 +19,7 @@ type Notice = { kind: 'invalid-sign-in' } | { kind: 'gone' } | { kind: 'conflict
 
 type Open =
   | { kind: 'wizard'; start: WizardStart; opener: HTMLElement | null }
-  | { kind: 'secret' | 'rename' | 'remove'; connection: Connection; opener: HTMLElement | null }
+  | { kind: 'secret' | 'calendar' | 'rename' | 'remove'; connection: Connection; opener: HTMLElement | null }
   | null;
 
 const connectionPath = /^\/connections\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
@@ -215,6 +216,19 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
             closeAndReload();
             setFocusId(id);
           }}
+        />
+      ) : open.kind === 'calendar' ? (
+        <CalendarDialog
+          connection={open.connection}
+          opener={open.opener}
+          onClose={() => setOpen(null)}
+          onDone={closeAndReload}
+          onGone={() => {
+            setNotice({ kind: 'gone' });
+            closeAndReload();
+          }}
+          onSignedOut={onSessionEnded}
+          onReauthorize={(connection) => setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection }, opener: open.opener })}
         />
       ) : open.kind === 'secret' ? (
         <SecretDialog connection={open.connection} opener={open.opener} onClose={() => setOpen(null)} onOutcome={dialogOutcome} />

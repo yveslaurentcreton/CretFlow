@@ -311,7 +311,7 @@ public sealed class GoogleAuthorizationProfileTests
     }
 
     [Fact]
-    public void GetSetupFacts_PublicUrlOnHomeArpa_RefusesThePublicRedirectAndOffersTheLocalhostOne()
+    public void GetSetupFacts_PublicUrlOnHomeArpa_RefusesThePublicRedirectWithItsCauseAndOffersTheLocalhostOne()
     {
         // Act
         var facts = _profile.GetSetupFacts(new Uri("https://cretflow.home.arpa"));
@@ -320,7 +320,9 @@ public sealed class GoogleAuthorizationProfileTests
         Assert.Equal("Web application", facts.ClientType);
         var redirects = facts.Redirects.ToDictionary(redirect => redirect.Choice);
         Assert.False(redirects[RedirectChoice.Public].Allowed);
-        Assert.Contains("http://localhost/cretflow/oauth/callback", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
+        // The reason is the cause alone: the panel shows the localhost redirect beside it.
+        Assert.Contains("cretflow.home.arpa", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("localhost", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
         Assert.True(redirects[RedirectChoice.Localhost].Allowed);
         Assert.Equal("http://localhost/cretflow/oauth/callback", redirects[RedirectChoice.Localhost].RedirectUri.AbsoluteUri);
         Assert.Equal(RedirectCompletion.PasteBack, redirects[RedirectChoice.Localhost].Completion);
@@ -328,6 +330,17 @@ public sealed class GoogleAuthorizationProfileTests
         Assert.Equal(CreatedScopes, accesses[CalendarAccess.Created].Select(permission => permission.Scope));
         Assert.Equal(OwnedScopes, accesses[CalendarAccess.Owned].Select(permission => permission.Scope));
         Assert.All(accesses.Values.SelectMany(permissions => permissions), permission => Assert.False(string.IsNullOrWhiteSpace(permission.Meaning)));
+    }
+
+    // The wizard's panel lists each scope with its meaning in one short line, as the Microsoft 365 panel does.
+    [Fact]
+    public void GetSetupFacts_EveryPermission_HasAMeaningOfAtMost60Characters()
+    {
+        // Act
+        var facts = _profile.GetSetupFacts(new Uri("https://cretflow.example.com"));
+
+        // Assert
+        Assert.All(facts.CalendarAccesses.SelectMany(access => access.Permissions), permission => Assert.InRange(permission.Meaning.Length, 1, 60));
     }
 
     private TokenResponseReading Read(TokenResponseKind kind, TokenResponse response, ProviderSettings? settings = null, IReadOnlyList<string>? requestedScopes = null) =>

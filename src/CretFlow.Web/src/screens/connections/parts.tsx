@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Problem } from '../../api/connections';
-import { guideUrl, useDocsBase } from '../../app/docs';
+import { guideUrl, useDocsBase, type GuidePage } from '../../app/docs';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
 import { guideSectionNames, whatToAskSection } from './values';
@@ -72,11 +72,12 @@ export function CopyButton({ text, label, describedBy }: { text: string; label: 
   );
 }
 
-// A link to a section of the Microsoft 365 setup guide of the installed version, in a new tab.
-export function GuideLink({ section, children }: { section: string | null; children: ReactNode }) {
+// A link to a section of a provider's setup guide of the installed version, in a new tab: the Microsoft 365 guide
+// unless the Google one is named.
+export function GuideLink({ section, page = 'microsoft365-setup.md', children }: { section: string | null; page?: GuidePage; children: ReactNode }) {
   const base = useDocsBase();
   return (
-    <a href={guideUrl(base, 'microsoft365-setup.md', section)} target="_blank" rel="noopener noreferrer">
+    <a href={guideUrl(base, page, section)} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
@@ -129,5 +130,47 @@ export function FieldError({ id, message }: { id: string; message: string | unde
       <Icon name="alert" size="xs" />
       <span>{message}</span>
     </div>
+  );
+}
+
+// A long address or scope that may wrap only after a slash (and, for a scope, after a dot), never inside a word.
+export function Breakable({ text, dots = false }: { text: string; dots?: boolean }) {
+  // A break after a single "/" (not inside "//"), and after "." for scopes, when more follows. Written without a
+  // lookbehind, which Safari before 16.4 cannot parse.
+  const parts: string[] = [];
+  let start = 0;
+  for (let index = 1; index < text.length; index++) {
+    const before = text[index - 1];
+    const after = text[index];
+    const slash = before === '/' && index >= 2 && text[index - 2] !== '/';
+    if (after !== '/' && (slash || (dots && before === '.'))) {
+      parts.push(text.slice(start, index));
+      start = index;
+    }
+  }
+
+  parts.push(text.slice(start));
+  return (
+    <>
+      {parts.map((part, index) => (
+        <span key={index}>
+          {index === 0 ? null : <wbr />}
+          {part}
+        </span>
+      ))}
+    </>
+  );
+}
+
+// A catalogue text with {placeholders} filled by elements, such as words in bold.
+export function Rich({ text, parts }: { text: string; parts: Record<string, ReactNode> }) {
+  const pieces = text.split(/(\{\w+\})/);
+  return (
+    <>
+      {pieces.map((piece, index) => {
+        const name = /^\{(\w+)\}$/.exec(piece)?.[1];
+        return <span key={index}>{name !== undefined && name in parts ? parts[name] : piece}</span>;
+      })}
+    </>
   );
 }
