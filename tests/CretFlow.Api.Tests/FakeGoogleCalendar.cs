@@ -7,14 +7,16 @@ namespace CretFlow.Api.Tests;
 
 // Google's Calendar API in memory, behind the Calendar API client of the application: calendars with access roles,
 // the calendar list with minAccessRole and pages, calendars.insert, calendars.get and calendarList.get, with 404 for a
-// calendar it deleted. It answers 401 to an access token it does not accept. Answers can be scripted ahead, and a test
-// can act after an insert is stored and before it is answered.
-internal sealed class FakeGoogleCalendar
+// calendar it deleted, and the events of each calendar (FakeGoogleCalendarEvents.cs). It answers 401 to an access token
+// it does not accept. Answers and faults can be scripted ahead, and a test can act after a calendar insert is stored and
+// before it is answered.
+internal sealed partial class FakeGoogleCalendar
 {
     private readonly List<FakeCalendar> _calendars = [];
     private readonly Lock _calendarsLock = new();
     private readonly ConcurrentQueue<CalendarRequest> _requests = new();
-    private readonly ConcurrentQueue<(HttpStatusCode StatusCode, string Body)> _script = new();
+    private readonly List<ScriptedAnswer> _script = [];
+    private readonly Lock _scriptLock = new();
     private int _counter;
 
     // Null accepts any access token; a test passes the token endpoint fake's issued values.
@@ -48,6 +50,7 @@ internal sealed class FakeGoogleCalendar
         }
     }
 
+    // The calendar deleted in Google: calendars.get, calendarList.get and every events call on it answer 404.
     public void Delete(string id)
     {
         lock (_calendarsLock)
@@ -57,21 +60,59 @@ internal sealed class FakeGoogleCalendar
         }
     }
 
-    public void AnswerNext(HttpStatusCode statusCode, string body) => _script.Enqueue((statusCode, body));
+    // The next request, whatever it is, gets this answer.
+    public void AnswerNext(HttpStatusCode statusCode, string body) => Script(new ScriptedAnswer(_ => true, statusCode, body, RetryAfter: null, Hang: false));
+
+    private void Script(ScriptedAnswer answer)
+    {
+        lock (_scriptLock)
+        {
+            _script.Add(answer);
+        }
+    }
+
+    private ScriptedAnswer? NextScripted(HttpRequestMessage request)
+    {
+        lock (_scriptLock)
+        {
+            var index = _script.FindIndex(answer => answer.AppliesTo(request));
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var answer = _script[index];
+            _script.RemoveAt(index);
+            return answer;
+        }
+    }
 
     private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var authorization = request.Headers.Authorization;
-        _requests.Enqueue(new CalendarRequest(request.Method, request.RequestUri!, authorization?.ToString(), body));
-        if (_script.TryDequeue(out var scripted))
+        var ifMatch = request.Headers.TryGetValues("If-Match", out var values) ? string.Join(",", values) : null;
+        var recorded = new CalendarRequest(request.Method, request.RequestUri!, authorization?.ToString(), body, ifMatch);
+        _requests.Enqueue(recorded);
+        var eventsRequest = EventsRequest.From(request);
+        if (eventsRequest is not null && RefusedWrite(eventsRequest, recorded) is { } refused)
         {
-            return new HttpResponseMessage(scripted.StatusCode) { Content = new StringContent(scripted.Body) };
+            return refused;
+        }
+
+        if (NextScripted(request) is { } scripted)
+        {
+            return await ScriptedAsync(scripted, cancellationToken);
         }
 
         if (authorization is not { Scheme: "Bearer", Parameter: { } token } || AcceptsToken?.Invoke(token) == false)
         {
             return Error(HttpStatusCode.Unauthorized, "authError");
+        }
+
+        if (eventsRequest is not null)
+        {
+            return AnswerEvents(eventsRequest, body);
         }
 
         var path = request.RequestUri!.AbsolutePath;
@@ -94,6 +135,23 @@ internal sealed class FakeGoogleCalendar
         }
 
         return Error(HttpStatusCode.NotFound, "notFound");
+    }
+
+    private static async Task<HttpResponseMessage> ScriptedAsync(ScriptedAnswer scripted, CancellationToken cancellationToken)
+    {
+        if (scripted.Hang)
+        {
+            // No answer until the caller gives up, as a request that times out.
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        var response = new HttpResponseMessage(scripted.StatusCode) { Content = new StringContent(scripted.Body) };
+        if (scripted.RetryAfter is { } retryAfter)
+        {
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
+        }
+
+        return response;
     }
 
     private HttpResponseMessage List(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query)
@@ -162,8 +220,10 @@ internal sealed class FakeGoogleCalendar
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             _calendar.AnswerAsync(request, cancellationToken);
     }
+
+    private sealed record ScriptedAnswer(Func<HttpRequestMessage, bool> AppliesTo, HttpStatusCode StatusCode, string Body, TimeSpan? RetryAfter, bool Hang);
 }
 
 internal sealed record FakeCalendar(string Id, string Summary, string AccessRole, bool Primary, bool Deleted);
 
-internal sealed record CalendarRequest(HttpMethod Method, Uri Address, string? Authorization, string? Body);
+internal sealed record CalendarRequest(HttpMethod Method, Uri Address, string? Authorization, string? Body, string? IfMatch = null);
