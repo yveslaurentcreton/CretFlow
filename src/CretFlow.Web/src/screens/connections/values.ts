@@ -1,4 +1,5 @@
 import type { Connection } from '../../api/connections';
+import type { GuidePage } from '../../app/docs';
 import type { MessageKey } from '../../messages/messages';
 
 // The form's own check of an id; the server is authoritative (REQ-004).
@@ -40,6 +41,23 @@ export const guideSectionNames: Record<string, MessageKey> = {
   'what-to-ask-the-clients-it': 'guide.section.whatToAsk',
   're-authorization': 'guide.section.reauthorization',
   troubleshooting: 'guide.section.troubleshooting',
+  project: 'guide.section.project',
+  'consent-screen': 'guide.section.consentScreen',
+  client: 'guide.section.client',
+  'calendar-access': 'guide.section.calendarAccess',
 };
 
 export const whatToAskSection = 'what-to-ask-the-clients-it';
+
+export type Provider = 'microsoft365' | 'google';
+
+// The guide page of a provider; its sections are the anchors of the Microsoft 365 guide (S-017) and the Google guide
+// (S-018, the sections GoogleGuideSections names on the server).
+export function guidePageOf(provider: Provider): GuidePage {
+  return provider === 'google' ? 'google-setup.md' : 'microsoft365-setup.md';
+}
+
+export const googleGuide = {
+  project: 'project',
+  redirectUri: 'redirect-uri',
+} as const;

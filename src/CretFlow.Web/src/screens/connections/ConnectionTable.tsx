@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Connection } from '../../api/connections';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
-import { daysUntil, formatDate, formatMoment } from '../../messages/format';
+import { daysUntil, formatDate, formatMoment, formatMomentDate } from '../../messages/format';
 import { calendarPermission, providerNames, reasonNames } from './values';
 
-export type RowAction = 'reauthorize' | 'secret' | 'rename' | 'remove';
+export type RowAction = 'reauthorize' | 'secret' | 'calendar' | 'rename' | 'remove';
 
 type TableProps = {
   connections: Connection[];
@@ -99,7 +99,7 @@ function ConnectionCell({ connection }: { connection: Connection }) {
     provider === undefined ? connection.provider : t(provider),
     permission,
     microsoft && shape !== null ? t(shape === 'web' ? 'connections.shape.web' : 'connections.shape.public') : null,
-    !microsoft && connection.targetCalendarName !== null ? t('connections.target', { name: connection.targetCalendarName }) : null,
+    microsoft ? null : connection.targetCalendarName !== null ? t('connections.target', { name: connection.targetCalendarName }) : connection.state === 'connected' ? t('connections.target.none') : null,
   ];
   // A long label or line is cut short with an ellipsis; its full text stays in the title.
   return (
@@ -208,10 +208,13 @@ function StateCell({ connection }: { connection: Connection }) {
     );
   }
 
+  // Google may limit how long the owner's grant lasts; the date is shown when it returned one.
+  const grantLine = connection.grantExpiresAt === null ? null : t('connections.state.grantEnds', { date: formatMomentDate(connection.grantExpiresAt) });
   return (
     <>
       <span className="badge ok">{t('connections.state.connected')}</span>
       {refreshed === null && secretLine === null ? null : <span className="sub">{[refreshed, secretLine].filter((line) => line !== null).join(' · ')}</span>}
+      {grantLine === null ? null : <span className="sub">{grantLine}</span>}
     </>
   );
 }
@@ -219,9 +222,9 @@ function StateCell({ connection }: { connection: Connection }) {
 function RowActions({ connection, onAction }: { connection: Connection; onAction: TableProps['onAction'] }) {
   const microsoft = connection.provider === 'microsoft365';
   let primary: { action: RowAction; label: string; className: string; icon: 'refresh' | 'key' } | null = null;
-  if (microsoft && connection.state === 'reauthorizationRequired') {
+  if (connection.state === 'reauthorizationRequired') {
     primary = { action: 'reauthorize', label: t('connections.action.reauthorize'), className: 'btn sm primary', icon: 'refresh' };
-  } else if (microsoft && connection.state === 'pending') {
+  } else if (connection.state === 'pending') {
     primary = { action: 'reauthorize', label: t('connections.action.signIn'), className: 'btn sm', icon: 'refresh' };
   } else if (microsoft && connection.warning !== null) {
     primary = { action: 'secret', label: t('connections.action.secret'), className: 'btn sm', icon: 'key' };
@@ -244,12 +247,14 @@ function RowMenu({ connection, onAction }: { connection: Connection; onAction: T
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const microsoft = connection.provider === 'microsoft365';
-  const items: { action: RowAction; label: string; icon: 'refresh' | 'key' | 'edit' | 'trash' }[] = [
-    ...(microsoft
-      ? [{ action: 'reauthorize' as const, label: t(connection.state === 'pending' ? 'connections.action.signIn' : 'connections.action.reauthorize'), icon: 'refresh' as const }]
-      : []),
-    ...(microsoft && connection.providerSettings.shape === 'web' ? [{ action: 'secret' as const, label: t('connections.action.secret'), icon: 'key' as const }] : []),
+  // A Google row offers what a Microsoft 365 row offers, under the same names, and its target calendar; a secret
+  // belongs to a Microsoft 365 Web registration and to every Google OAuth client.
+  const google = connection.provider === 'google';
+  const hasSecret = google || connection.providerSettings.shape === 'web';
+  const items: { action: RowAction; label: string; icon: 'refresh' | 'key' | 'calendar' | 'edit' | 'trash' }[] = [
+    { action: 'reauthorize', label: t(connection.state === 'pending' ? 'connections.action.signIn' : 'connections.action.reauthorize'), icon: 'refresh' },
+    ...(hasSecret ? [{ action: 'secret' as const, label: t('connections.action.secret'), icon: 'key' as const }] : []),
+    ...(google ? [{ action: 'calendar' as const, label: t('connections.action.calendar'), icon: 'calendar' as const }] : []),
     { action: 'rename', label: t('connections.action.rename'), icon: 'edit' },
     { action: 'remove', label: t('connections.action.remove'), icon: 'trash' },
   ];

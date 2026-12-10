@@ -14,8 +14,8 @@ export type ProviderSettings = {
   clientId: string;
   tenantId: string | null;
   shape: RegistrationShape | null;
-  calendarAccess: string | null;
-  redirectChoice: 'public' | 'localhost';
+  calendarAccess: CalendarAccess | null;
+  redirectChoice: RedirectChoice;
 };
 
 export type Connection = {
@@ -51,6 +51,31 @@ export type Microsoft365Setup = {
   }[];
   permissions: { name: string; meaning: string }[];
 };
+
+export type CalendarAccess = 'created' | 'owned';
+
+export type RedirectChoice = 'public' | 'localhost';
+
+// What the Google OAuth client needs, for CretFlow's public URL: the application type, each redirect with whether
+// Google accepts it and why not, and the scopes of each calendar access with what they allow.
+export type GoogleSetup = {
+  clientType: string;
+  redirects: {
+    name: RedirectChoice;
+    redirectUri: string;
+    completion: Completion;
+    allowed: boolean;
+    notAllowedReason: string | null;
+  }[];
+  calendarAccesses: {
+    name: CalendarAccess;
+    permissions: { scope: string; name: string; meaning: string }[];
+  }[];
+};
+
+export type ConnectionCalendar = { id: string; name: string; primary: boolean; target: boolean };
+
+export type CreatedCalendar = { id: string; name: string };
 
 export type NewConnection = {
   label: string;
@@ -91,13 +116,18 @@ export type AuthorizationState = {
   detail: string | null;
 };
 
-// A problem as the server sent it. Its texts are shown as they are.
+// A problem as the server sent it. Its texts are shown as they are. The calendar calls add what happened at Google:
+// the connection's state, a calendar that may exist, or one Google created that CretFlow could not store.
 export type Problem = {
   title: string | null;
   detail: string | null;
   reason: string | null;
   errors: Record<string, string[]>;
   existingConnectionId: string | null;
+  state: string | null;
+  calendarMayExist: boolean;
+  calendarCreated: boolean;
+  calendarId: string | null;
 };
 
 export type ApiAnswer<T> =
@@ -107,7 +137,9 @@ export type ApiAnswer<T> =
   | { kind: 'conflict'; problem: Problem }
   | { kind: 'inactive'; problem: Problem }
   | { kind: 'signed-out' }
-  | { kind: 'failed' };
+  // No usable answer. A request that reached the server carries its status and problem (a 502, a 503 that is not
+  // instanceNotActive, a 500), which a screen may explain; a request that did not, neither.
+  | { kind: 'failed'; status?: number; problem?: Problem };
 
 const base = '/api/connections';
 
@@ -124,6 +156,10 @@ export function getConnection(id: string): Promise<ApiAnswer<Connection>> {
 
 export function getMicrosoft365Setup(): Promise<ApiAnswer<Microsoft365Setup>> {
   return call(() => get(`${base}/setup/microsoft365`), json<Microsoft365Setup>);
+}
+
+export function getGoogleSetup(): Promise<ApiAnswer<GoogleSetup>> {
+  return call(() => get(`${base}/setup/google`), json<GoogleSetup>);
 }
 
 export function createConnection(connection: NewConnection): Promise<ApiAnswer<Connection>> {
@@ -154,6 +190,21 @@ export function completePastedAuthorization(id: string, address: string): Promis
   return call(() => sendJson('POST', `${base}/${id}/authorization/complete`, { address }), json<AuthorizationState>);
 }
 
+export function listCalendars(id: string): Promise<ApiAnswer<ConnectionCalendar[]>> {
+  return call(
+    () => get(`${base}/${id}/calendars`),
+    async (response) => ((await response.json()) as { calendars: ConnectionCalendar[] }).calendars,
+  );
+}
+
+export function createCalendar(id: string, name: string): Promise<ApiAnswer<CreatedCalendar>> {
+  return call(() => sendJson('POST', `${base}/${id}/calendars`, { name }), json<CreatedCalendar>);
+}
+
+export function chooseTargetCalendar(id: string, calendarId: string): Promise<ApiAnswer<void>> {
+  return call(() => sendJson('PUT', `${base}/${id}/target-calendar`, { calendarId }), nothing);
+}
+
 function get(url: string): Promise<Response> {
   return fetch(url, { headers: { Accept: 'application/json' } });
 }
@@ -182,10 +233,10 @@ async function call<T>(send: () => Promise<Response>, read: (response: Response)
         return { kind: 'conflict', problem: await problemOf(response) };
       case 503: {
         const problem = await problemOf(response);
-        return problem.reason === 'instanceNotActive' ? { kind: 'inactive', problem } : { kind: 'failed' };
+        return problem.reason === 'instanceNotActive' ? { kind: 'inactive', problem } : { kind: 'failed', status: 503, problem };
       }
       default:
-        return { kind: 'failed' };
+        return { kind: 'failed', status: response.status, problem: await problemOf(response) };
     }
   } catch {
     return { kind: 'failed' };
@@ -209,6 +260,10 @@ async function problemOf(response: Response): Promise<Problem> {
     reason: text(body.reason),
     errors: errorsOf(body.errors),
     existingConnectionId: text(body.existingConnectionId),
+    state: text(body.state),
+    calendarMayExist: body.calendarMayExist === true,
+    calendarCreated: body.calendarCreated === true,
+    calendarId: text(body.calendarId),
   };
 }
 

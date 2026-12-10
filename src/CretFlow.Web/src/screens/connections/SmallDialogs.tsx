@@ -91,10 +91,12 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
   const [errors, setErrors] = useState<{ secret?: string; secretExpiresOn?: string; form?: string }>({});
   const { busy, blocked, send } = useRequest(onOutcome);
   const id = useId();
+  // Only a Microsoft 365 Web registration has an expiry date; a Google OAuth client's secret does not expire.
+  const google = connection.provider === 'google';
 
   const save = () =>
     send(
-      () => replaceSecret(connection.id, secret, expiresOn === '' ? null : expiresOn),
+      () => replaceSecret(connection.id, secret, google || expiresOn === '' ? null : expiresOn),
       (answer) => {
         if (answer.kind !== 'invalid') {
           return false;
@@ -118,7 +120,7 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
       {() => (
         <form onSubmit={submit} noValidate>
           <DialogBody blocked={blocked} busy={busy} onRetry={() => void save()}>
-            <p className="small muted step-intro">{t('connections.secret.intro')}</p>
+            <p className="small muted step-intro">{t(google ? 'connections.secret.intro.google' : 'connections.secret.intro')}</p>
             <div className="field">
               <label htmlFor={`${id}-secret`}>{t('connections.secret.secret')}</label>
               <input
@@ -138,6 +140,7 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
               />
               <FieldError id={`${id}-secret-error`} message={errors.secret} />
             </div>
+            {google ? null : (
             <div className="field">
               <label htmlFor={`${id}-expires`}>{t('connections.wizard.expiresOn')}</label>
               <input
@@ -154,6 +157,7 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
                 {t('connections.secret.expiresOn.hint')}
               </span>
             </div>
+            )}
             {errors.form === undefined ? null : (
               <p className="form-error" role="alert">
                 {errors.form}
@@ -266,7 +270,7 @@ export function RemoveDialog({ connection, opener, onClose, onOutcome }: SmallDi
       {() => (
         <>
           <DialogBody blocked={blocked} busy={busy} onRetry={() => void remove()}>
-            <p className="small">{t('connections.remove.body', { label: connection.label })}</p>
+            <p className="small">{t(connection.provider === 'google' ? 'connections.remove.body.google' : 'connections.remove.body', { label: connection.label })}</p>
           </DialogBody>
           <footer>
             <span className="spacer" />

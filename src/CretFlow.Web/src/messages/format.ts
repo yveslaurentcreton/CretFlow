@@ -10,6 +10,11 @@ export function formatDate(date: string): string {
   return dateFormat.format(new Date(`${date}T00:00:00Z`));
 }
 
+// The date of a moment, such as when a granted access ends.
+export function formatMomentDate(moment: string): string {
+  return dateFormat.format(new Date(moment));
+}
+
 // A moment: its time when it is today, else its date and time.
 export function formatMoment(moment: string, now: Date = new Date()): string {
   const value = new Date(moment);
