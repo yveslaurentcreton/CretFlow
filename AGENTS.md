@@ -401,6 +401,22 @@ endpoints under `/api/connections`.
   created access CretFlow lists the calendars it stored, since Google offers
   no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
+- The default calendar of a Microsoft 365 mailbox is read through
+  `IGraphCalendarClient` (`src/CretFlow.Connectors.Microsoft365/Graph`), the
+  typed client `CretFlow.graph.microsoft.com` in `ProviderHttpClients`:
+  `calendarView/delta` rounds, one event, and a series' `instances`. Every
+  request carries `Prefer: IdType="ImmutableId"` and
+  `Prefer: outlook.timezone="UTC"` and no `$select`; a next or delta link is
+  followed only over HTTPS on `graph.microsoft.com`. Answers are closed sets
+  (`GraphDeltaAnswer`, `GraphEventAnswer`, `GraphInstancesAnswer`), and
+  reading one never throws. The resilience handler repeats a 5xx or a timeout,
+  never a 429 or a 503 with `Retry-After`: those come back as `Throttled`, and
+  the caller waits. `GraphMailboxGate`, registered by
+  `AddMicrosoft365Connector()`, lets one request per connection be in flight.
+  The client writes no request logs, which would quote event ids and delta
+  links. API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
+  mailbox of single events and series, the three `SeriesShape`s, scripted
+  faults, and the `Prefer` and `$select` checks.
 
 ## Resources
 

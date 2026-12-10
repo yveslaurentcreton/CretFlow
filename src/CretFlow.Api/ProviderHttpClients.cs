@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using CretFlow.Api.Connections;
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Microsoft365.Graph;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using Polly.Retry;
@@ -15,6 +16,7 @@ internal static class ProviderHttpClients
     public const string GoogleOAuthHost = "oauth2.googleapis.com";
     public const string GoogleSignInHost = "accounts.google.com";
     public const string GoogleApiHost = GoogleCalendarApi.Host;
+    public const string GraphApiHost = GraphCalendarApi.Host;
 
     // Set on a request that must be sent once: a code is redeemed once, and the provider refuses a repetition.
     public static readonly HttpRequestOptionsKey<bool> SendOnce = new("CretFlow.SendOnce");
@@ -37,6 +39,12 @@ internal static class ProviderHttpClients
                 GoogleCalendarApi.HttpClientName,
                 client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
             .AddStandardResilienceHandler(ConfigureApiRequests);
+
+        // The Microsoft 365 connector's Graph client: one request per mailbox through GraphMailboxGate. Without the
+        // factory's request logs, which quote event ids and delta links.
+        services.AddHttpClient<IGraphCalendarClient, GraphCalendarClient>(GraphCalendarApi.HttpClientName, client => client.BaseAddress = new Uri($"https://{GraphApiHost}/"))
+            .RemoveAllLoggers()
+            .AddStandardResilienceHandler(ConfigureGraphRequests);
         return services;
     }
 
@@ -71,6 +79,19 @@ internal static class ProviderHttpClients
         options.Retry.ShouldRetryAfterHeader = true;
         options.Retry.DisableForUnsafeHttpMethods();
     }
+
+    // Reads are repeated after a 5xx or a timeout, but never after Graph's throttling (429, or 503 with Retry-After):
+    // the client returns it as Throttled, and the trigger's wait counts against its run's budget. Throttling does not
+    // count towards opening the circuit either.
+    private static void ConfigureGraphRequests(HttpStandardResilienceOptions options)
+    {
+        options.Retry.ShouldHandle = arguments => ValueTask.FromResult(IsTransientGraphFailure(arguments.Outcome));
+        options.Retry.DisableForUnsafeHttpMethods();
+        options.CircuitBreaker.ShouldHandle = arguments => ValueTask.FromResult(IsTransientGraphFailure(arguments.Outcome));
+    }
+
+    private static bool IsTransientGraphFailure(Outcome<HttpResponseMessage> outcome) =>
+        HttpClientResiliencePredicates.IsTransient(outcome) && !(outcome.Result is { } response && GraphCalendarApi.IsThrottling(response));
 
     private static async ValueTask<bool> ShouldRetryAsync(RetryPredicateArguments<HttpResponseMessage> arguments)
     {
