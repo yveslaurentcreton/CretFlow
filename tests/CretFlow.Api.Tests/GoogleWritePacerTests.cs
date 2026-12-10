@@ -170,6 +170,31 @@ public sealed class GoogleWritePacerTests : IDisposable
         Assert.IsAssignableFrom<OperationCanceledException>(cancelled);
     }
 
+    // The wall clock can be set back (a time synchronization, a host without a battery-backed clock); the writes keep
+    // their pace and are not held for the time it went back.
+    [Fact]
+    public async Task WaitForWrite_WallClockSetBack_KeepsThePace()
+    {
+        // Arrange
+        var clock = new WallClockSetBack(_clock);
+        var pacer = new GoogleWritePacer(clock);
+        for (var index = 0; index < 5; index++)
+        {
+            await pacer.WaitForWriteAsync(ConnectionId, CalendarId, Token);
+        }
+
+        clock.SetBack = TimeSpan.FromHours(1);
+
+        // Act
+        var sixth = pacer.WaitForWriteAsync(ConnectionId, CalendarId, Token);
+        var completedEarly = sixth.IsCompleted;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await sixth.WaitAsync(Eventually.Timeout, Token);
+
+        // Assert
+        Assert.False(completedEarly);
+    }
+
     [Fact]
     public async Task Reads_ManyInOneSecond_AreNotPaced()
     {
@@ -206,4 +231,21 @@ public sealed class GoogleWritePacerTests : IDisposable
         End = GoogleEventTime.At(Monday.AddMinutes((index * 15) + 15)),
         Tags = MirrorTags.ForMirror(FlowId, $"synthetic-event-{index}"),
     };
+
+    // The fake clock, with a wall clock that a test can set back; the timestamp and the timers run on as before.
+    private sealed class WallClockSetBack(FakeTimeProvider clock) : TimeProvider
+    {
+        private readonly FakeTimeProvider _clock = clock;
+
+        public TimeSpan SetBack { get; set; }
+
+        public override long TimestampFrequency => _clock.TimestampFrequency;
+
+        public override DateTimeOffset GetUtcNow() => _clock.GetUtcNow() - SetBack;
+
+        public override long GetTimestamp() => _clock.GetTimestamp();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            _clock.CreateTimer(callback, state, dueTime, period);
+    }
 }
