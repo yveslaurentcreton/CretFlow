@@ -162,4 +162,50 @@ public sealed class HtmlToTextTests
         // Assert
         Assert.StartsWith("Contoso", text, StringComparison.Ordinal);
     }
+
+    // Each link's end looks back at the text since its start; with 100,000 open links that look must not copy the text
+    // again for every one of them. Linear, this takes well under a second; quadratic, minutes.
+    [Fact(Timeout = 30_000)]
+    public async Task Convert_ManyNestedLinksWithText_FinishesInLinearTime()
+    {
+        // Arrange
+        var html = string.Concat(Enumerable.Repeat("<a href=\"https://contoso.example/x\">Contoso ", 100_000)) + string.Concat(Enumerable.Repeat("</a>", 100_000));
+
+        // Act
+        var text = await Task.Run(() => HtmlToText.Convert(html), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.StartsWith("Contoso Contoso", text, StringComparison.Ordinal);
+        Assert.EndsWith("(https://contoso.example/x)", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<a href=\"https://contoso.example/x\"> https://contoso.example/x </a>", "https://contoso.example/x")]
+    [InlineData("<a href=\"https://contoso.example/x\"><b>https://contoso.example/</b>x</a>", "https://contoso.example/x")]
+    [InlineData("<a href=\"https://contoso.example/x\">Contoso https://contoso.example/x</a>", "Contoso https://contoso.example/x (https://contoso.example/x)")]
+    [InlineData("<a href=\"https://contoso.example/x\">- https://contoso.example/x</a>", "- https://contoso.example/x (https://contoso.example/x)")]
+    [InlineData("<a href=\"https://contoso.example/x\"> <br> </a>", "https://contoso.example/x")]
+    [InlineData("<a href=\"x\">x<a href=\"y\">y</a></a>", "xy (x)")]
+    public void Convert_LinkWhoseTextIsOrHoldsTheAddress_AddsTheAddressOnlyWhenTheTextIsNotTheAddress(string html, string expected)
+    {
+        // Act
+        var text = HtmlToText.Convert(html);
+
+        // Assert
+        Assert.Equal(expected, text);
+    }
+
+    // A quoted attribute value that never closes swallows every ">" after it, so the rest holds whole tags; a browser
+    // shows nothing of it, and the text must not carry those tags either.
+    [Theory]
+    [InlineData("Contoso<p class='x>Fabrikam</p><a href=\"https://contoso.example/x\">join</a>")]
+    [InlineData("Contoso<img alt=\"x><script>alert(1)</script>")]
+    public void Convert_TagWithAnUnclosedQuote_DropsTheRestWithItsMarkup(string html)
+    {
+        // Act
+        var text = HtmlToText.Convert(html);
+
+        // Assert
+        Assert.Equal("Contoso", text);
+    }
 }

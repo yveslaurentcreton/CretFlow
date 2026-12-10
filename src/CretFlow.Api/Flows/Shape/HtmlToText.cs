@@ -26,7 +26,7 @@ internal static class HtmlToText
     {
         ArgumentNullException.ThrowIfNull(html);
         var output = new Output();
-        var links = new Stack<(string? Address, int Start)>();
+        var links = new Stack<(string? Address, int Visible)>();
         var i = 0;
         while (i < html.Length)
         {
@@ -79,8 +79,13 @@ internal static class HtmlToText
 
             if (read == TagRead.Unterminated)
             {
-                // No tag end follows: the rest is text, read once.
-                output.Text(Decode(html, i, html.Length));
+                // No tag end follows. Without a ">" in the rest, the rest is text, read once. With one, a quoted value
+                // that never closes has swallowed it, and the rest may hold whole tags: a browser shows nothing of it.
+                if (html.IndexOf('>', i) < 0)
+                {
+                    output.Text(Decode(html, i, html.Length));
+                }
+
                 break;
             }
 
@@ -103,7 +108,7 @@ internal static class HtmlToText
         return MirrorText.PlainText(MirrorText.JoinLines(output.ToString(), trimStart: true)) ?? string.Empty;
     }
 
-    private static void HandleTag(Tag tag, Output output, Stack<(string? Address, int Start)> links)
+    private static void HandleTag(Tag tag, Output output, Stack<(string? Address, int Visible)> links)
     {
         switch (tag.Name)
         {
@@ -122,20 +127,19 @@ internal static class HtmlToText
                 output.Space();
                 break;
             case "a" when !tag.IsClose:
-                links.Push((MirrorText.SingleLine(tag.Address is null ? null : Decode(tag.Address, 0, tag.Address.Length)), output.Length));
+                links.Push((MirrorText.SingleLine(tag.Address is null ? null : Decode(tag.Address, 0, tag.Address.Length)), output.Visible));
                 break;
             case "a":
                 if (links.Count > 0)
                 {
-                    var (address, start) = links.Pop();
+                    var (address, visible) = links.Pop();
                     if (address is not null)
                     {
-                        var text = output.TextSince(start).Trim();
-                        if (text.Length == 0)
+                        if (output.Visible == visible)
                         {
                             output.Text(address);
                         }
-                        else if (!string.Equals(text, address, StringComparison.Ordinal))
+                        else if (!output.EndsWithOnly(address, output.Visible - visible))
                         {
                             output.Space();
                             output.Text("(" + address + ")");
@@ -364,7 +368,10 @@ internal static class HtmlToText
         // True from a list item's "- " until text follows, so a block inside the item does not break after the dash.
         private bool _afterBullet;
 
-        public int Length => _builder.Length;
+        // The number of characters written that are not white space, and the index of the last of them.
+        private int _lastVisible = -1;
+
+        public int Visible { get; private set; }
 
         public void Text(string text)
         {
@@ -373,7 +380,7 @@ internal static class HtmlToText
                 if (c == '\u00A0')
                 {
                     Flush();
-                    _builder.Append(' ');
+                    Append(' ');
                 }
                 else if (char.IsWhiteSpace(c) || char.IsControl(c))
                 {
@@ -382,7 +389,7 @@ internal static class HtmlToText
                 else
                 {
                     Flush();
-                    _builder.Append(c);
+                    Append(c);
                 }
             }
         }
@@ -394,7 +401,7 @@ internal static class HtmlToText
             _spacePending = false;
             if (_builder.Length > 0 && _builder[^1] != '\n' && !_afterBullet)
             {
-                _builder.Append('\n');
+                Append('\n');
             }
         }
 
@@ -402,7 +409,7 @@ internal static class HtmlToText
         {
             _spacePending = false;
             _afterBullet = false;
-            _builder.Append('\n');
+            Append('\n');
         }
 
         // An empty item before this one keeps its dash for this one.
@@ -413,11 +420,36 @@ internal static class HtmlToText
                 return;
             }
 
-            _builder.Append("- ");
+            Append('-');
+            Append(' ');
             _afterBullet = true;
         }
 
-        public string TextSince(int start) => _builder.ToString(start, _builder.Length - start);
+        // True when the text, with white space at both ends trimmed, is the given text, which starts and ends with a
+        // character that is not white space, and holds exactly the given number of such characters. Reads only as far
+        // back as the text is long, so the end of each link costs the length of its address, not of its content.
+        public bool EndsWithOnly(string text, int visible)
+        {
+            var start = _lastVisible - text.Length + 1;
+            if (start < 0)
+            {
+                return false;
+            }
+
+            var count = 0;
+            for (var i = 0; i < text.Length; i++)
+            {
+                var c = _builder[start + i];
+                if (c != text[i])
+                {
+                    return false;
+                }
+
+                count += char.IsWhiteSpace(c) ? 0 : 1;
+            }
+
+            return count == visible;
+        }
 
         public override string ToString() => _builder.ToString();
 
@@ -426,10 +458,21 @@ internal static class HtmlToText
             _afterBullet = false;
             if (_spacePending && _builder.Length > 0 && _builder[^1] is not ('\n' or ' '))
             {
-                _builder.Append(' ');
+                Append(' ');
             }
 
             _spacePending = false;
+        }
+
+        private void Append(char c)
+        {
+            if (!char.IsWhiteSpace(c))
+            {
+                Visible++;
+                _lastVisible = _builder.Length;
+            }
+
+            _builder.Append(c);
         }
     }
 }
