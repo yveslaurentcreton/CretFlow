@@ -113,7 +113,7 @@ public sealed class NodeSettingsDeclaration
                 writer.WriteNumber("maxLength", text.MaximumLength);
                 if (text.SingleLine)
                 {
-                    writer.WriteString("pattern", "^[^\\u0000-\\u001f\\u007f-\\u009f]*$");
+                    writer.WriteString("pattern", "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$");
                 }
 
                 if (text.Default is not null)
@@ -250,10 +250,14 @@ public sealed class NodeSettingsDeclaration
             return new(field, NodeSettingsProblemCodes.OutOfRange, string.Create(CultureInfo.InvariantCulture, $"{field} has 1 to {setting.MaximumLength} characters."));
         }
 
-        return setting.SingleLine && text.Any(char.IsControl)
+        return setting.SingleLine && text.Any(IsLineBreakOrControl)
             ? new(field, NodeSettingsProblemCodes.LineBreak, $"{field} is one line, without line breaks or control characters.")
             : null;
     }
+
+    // The control characters, which include the line feed, the carriage return and the next line, and the line and
+    // paragraph separators: what the schema's pattern for a single-line text leaves out.
+    private static bool IsLineBreakOrControl(char character) => char.IsControl(character) || character is '\u2028' or '\u2029';
 
     // A JSON string can escape a lone surrogate, which no .NET string can hold: such a text is not a text, and the
     // readers' GetString would throw on it.
@@ -298,8 +302,8 @@ public sealed record IntegerSetting(string Name, string Title, int Default, int 
 
 public sealed record ChoiceSetting(string Name, string Title, string Default, IReadOnlyList<string> Values) : NodeSetting(Name, Title);
 
-// At least one character that is not white space; a single-line text has no control characters. Default null means
-// the setting has no default and must be given.
+// At least one character that is not white space; a single-line text has no control characters and no line or
+// paragraph separator. Default null means the setting has no default and must be given.
 public sealed record TextSetting(string Name, string Title, string? Default, int MaximumLength, bool SingleLine) : NodeSetting(Name, Title);
 
 public sealed record BooleanSetting(string Name, string Title, bool Default) : NodeSetting(Name, Title);

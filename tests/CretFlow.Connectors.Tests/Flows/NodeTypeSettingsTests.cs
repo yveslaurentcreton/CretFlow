@@ -130,6 +130,8 @@ public sealed class NodeTypeSettingsTests
     [InlineData("calendarId", "\"\"", NodeSettingsProblemCodes.OutOfRange)]
     [InlineData("calendarName", "\"   \"", NodeSettingsProblemCodes.OutOfRange)]
     [InlineData("calendarName", "\"Clients\\nContoso\"", NodeSettingsProblemCodes.LineBreak)]
+    [InlineData("calendarName", "\"Clients\\u2028Contoso\"", NodeSettingsProblemCodes.LineBreak)]
+    [InlineData("calendarName", "\"Clients\\u2029Contoso\"", NodeSettingsProblemCodes.LineBreak)]
     [InlineData("reminders", "\"sometimes\"", NodeSettingsProblemCodes.NotAllowed)]
     [InlineData("markerEnabled", "\"yes\"", NodeSettingsProblemCodes.WrongType)]
     [InlineData("markerDelayMinutes", "4", NodeSettingsProblemCodes.OutOfRange)]
@@ -145,6 +147,29 @@ public sealed class NodeTypeSettingsTests
 
         // Assert
         Assert.Equal((setting, code), (problem.Field, problem.Code));
+    }
+
+    // The schema's pattern for a single-line text refuses what validation refuses, so the screen and the API agree.
+    [Theory]
+    [InlineData("Clients", true)]
+    [InlineData("Clients\nContoso", false)]
+    [InlineData("Clients\u0085Contoso", false)]
+    [InlineData("Clients\u2028Contoso", false)]
+    [InlineData("Clients\u2029Contoso", false)]
+    public void SettingsSchema_SingleLinePattern_AgreesWithValidation(string text, bool isOneLine)
+    {
+        // Arrange
+        var pattern = Action.SettingsSchema.GetProperty("properties").GetProperty("calendarName").GetProperty("pattern").GetString()!;
+        var settings = JsonNode.Parse(ActionSettings().GetRawText())!.AsObject();
+        settings["calendarName"] = text;
+
+        // Act
+        var matches = System.Text.RegularExpressions.Regex.IsMatch(text, pattern, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        var problems = Action.Validate(Parse(settings.ToJsonString()));
+
+        // Assert
+        Assert.Equal(isOneLine, matches);
+        Assert.Equal(isOneLine, problems.Count == 0);
     }
 
     [Fact]
