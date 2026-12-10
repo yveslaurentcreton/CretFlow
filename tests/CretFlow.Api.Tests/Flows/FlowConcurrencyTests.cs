@@ -105,6 +105,31 @@ public sealed class FlowConcurrencyTests : IDisposable
         Assert.Equal(60, stored.GetProperty("definition").GetProperty("nodes")[0].GetProperty("settings").GetProperty("daysAhead").GetInt32());
     }
 
+    // The other owner's save is a whole save: it also keeps version 1 under FlowVersions, the row this save would add
+    // too. The loss must still be the version check's 409, not a key violation.
+    [Fact]
+    public async Task SaveDefinition_AnotherDefinitionWithItsEarlierVersionSavedInBetween_AnswersVersionChanged()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        FlowSeed.NodeSettings(definition, "source")["daysAhead"] = 90;
+        _interference.Statement = """
+            INSERT INTO FlowVersions (FlowId, Version, SavedAt, DefinitionJson) SELECT Id, DefinitionVersion, DefinitionSavedAt, DefinitionJson FROM Flows;
+            UPDATE Flows SET Version = Version + 1, DefinitionVersion = 2, DefinitionJson = replace(DefinitionJson, '"daysAhead":120', '"daysAhead":60');
+            """;
+        _interference.Remaining = 1;
+
+        // Act
+        using var response = await FlowDefinitionEndpointsTests.SaveAsync(browser, flowId, definition, expectedVersion: 1);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("versionChanged", (await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("reason").GetString());
+        Assert.Equal(60, (await FlowDefinitionEndpointsTests.GetFlowAsync(browser, flowId)).GetProperty("definition").GetProperty("nodes")[0].GetProperty("settings").GetProperty("daysAhead").GetInt32());
+    }
+
     private CretFlowApplication Application() =>
         new CretFlowApplication(_directory)
             .WithSyntheticProfiles()

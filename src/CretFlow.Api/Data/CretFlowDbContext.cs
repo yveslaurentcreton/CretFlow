@@ -3,6 +3,7 @@ using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Flows;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -10,6 +11,10 @@ namespace CretFlow.Api.Data;
 
 internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> options) : IdentityUserContext<OwnerUser>(options), IUnitOfWork
 {
+    private const int SqliteConstraint = 19;
+    private const int SqliteConstraintPrimaryKey = 1555;
+    private const int SqliteConstraintUnique = 2067;
+
     public DbSet<InstanceLease> InstanceLeases => Set<InstanceLease>();
 
     public DbSet<Connection> Connections => Set<Connection>();
@@ -34,7 +39,19 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
         {
             throw new ConcurrentUpdateException(exception);
         }
+        catch (DbUpdateException exception) when (IsEarlierFlowVersionKeptMeanwhile(exception))
+        {
+            throw new ConcurrentUpdateException(exception);
+        }
     }
+
+    // Two saves of one flow's definition that read the same version each keep that version under FlowVersions. The
+    // later one may insert that row before its flow's version check runs, and then loses on the row's key rather than
+    // on the check: the same lost race. Only a save of flows and their versions is read this way.
+    private static bool IsEarlierFlowVersionKeptMeanwhile(DbUpdateException exception) =>
+        exception.InnerException is SqliteException { SqliteErrorCode: SqliteConstraint, SqliteExtendedErrorCode: SqliteConstraintPrimaryKey or SqliteConstraintUnique }
+        && exception.Entries.Any(entry => entry is { Entity: FlowVersion, State: EntityState.Added })
+        && exception.Entries.All(entry => entry.Entity is FlowVersion or Flow);
 
     void IUnitOfWork.DiscardChanges() => ChangeTracker.Clear();
 
