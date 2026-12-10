@@ -222,6 +222,30 @@ public sealed class RunRecordTests : IDisposable
         Assert.Equal(1, (await _world.RunsAsync(flowId)).Single(run => run.Id == result.RunId).Counts.Removed);
     }
 
+    // A processor that filters out an item with an active link (a meeting declined or cancelled since): the mirror goes.
+    [Fact]
+    public async Task Execute_ItemFilteredOutWithAnActiveLink_PassesARemovalWithTheLinkToTheActionAndDeletesIt()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var meeting = SyntheticSource.Event("event-1", "Contoso planning", RunWorld.At(14, 10));
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { IsCancelled = true }));
+        await _world.RunAsync(flowId);
+        var link = Assert.Single(await _world.LinksAsync(flowId));
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        var removal = _world.Target.Requests[^1];
+        Assert.Equal(("event-1", (MirrorEvent?)null, link.ToEntry()), (removal.SourceKey, removal.Event, removal.Link));
+        Assert.Empty(await _world.LinksAsync(flowId));
+        var item = Assert.Single(await _world.ItemsAsync(result.RunId));
+        Assert.Equal((RunItemAction.Removed, (Guid?)link.Id, "target"), (item.Action, item.LinkId, item.NodeId));
+        Assert.Equal("cursor-2", (await _world.FlowAsync(flowId)).CursorJson);
+    }
+
     [Fact]
     public async Task Execute_TriggerAnswersFailed_RecordsAFailedRunWithTheCodeAndLeavesTheCursor()
     {
