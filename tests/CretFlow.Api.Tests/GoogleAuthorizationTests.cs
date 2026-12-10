@@ -110,12 +110,13 @@ public sealed class GoogleAuthorizationTests : IDisposable
         Assert.False(redirects["public"].GetProperty("allowed").GetBoolean());
         var reason = redirects["public"].GetProperty("notAllowedReason").GetString()!;
         Assert.Contains("cretflow.home.arpa", reason, StringComparison.Ordinal);
-        Assert.Contains(LocalhostRedirect, reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(LocalhostRedirect, reason, StringComparison.Ordinal);
         Assert.True(redirects["localhost"].GetProperty("allowed").GetBoolean());
         Assert.Equal(LocalhostRedirect, redirects["localhost"].GetProperty("redirectUri").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var message = Single(await ErrorsAsync(response), "providerSettings.redirectChoice");
-        Assert.Equal(reason, message);
+        Assert.StartsWith(reason, message, StringComparison.Ordinal);
+        Assert.Contains(LocalhostRedirect, message, StringComparison.Ordinal);
         Assert.Equal(0, _tokenEndpoint.RequestCount);
     }
 

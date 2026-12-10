@@ -34,12 +34,15 @@
     <value>A Google OAuth client of type Web application has a client secret. Copy it from the client's page in the Google Cloud console and enter it here.</value>
   </data>
   <data name="Redirect.NotHttps" xml:space="preserve">
-    <value>Google accepts an http redirect URI only for localhost, and CretFlow's public URL {0} is not https. Choose the localhost redirect and register {1} in the OAuth client instead.</value>
+    <value>Google accepts an http redirect URI only for localhost, and CretFlow's public URL {0} is not https.</value>
   </data>
   <data name="Redirect.IpAddress" xml:space="preserve">
-    <value>Google does not accept an IP address such as {0} in a redirect URI. Choose the localhost redirect and register {1} in the OAuth client instead.</value>
+    <value>Google does not accept an IP address such as {0} in a redirect URI.</value>
   </data>
   <data name="Redirect.NotAPublicDomain" xml:space="preserve">
-    <value>Google accepts a redirect URI only on a host under a public top-level domain, and {0} is not one (names such as .lan, .local, .internal or .home.arpa are refused). Choose the localhost redirect and register {1} in the OAuth client instead.</value>
+    <value>Google accepts a redirect URI only on a host under a public top-level domain, and {0} is not one.</value>
+  </data>
+  <data name="Redirect.UseLocalhost" xml:space="preserve">
+    <value>Choose the localhost redirect and register {0} in the OAuth client instead.</value>
   </data>
 </root>

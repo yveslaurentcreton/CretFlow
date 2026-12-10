@@ -40,7 +40,8 @@ public sealed class GoogleAuthorizationProfile : IAuthorizationProfile
 
         if (settings.RedirectChoice is RedirectChoice.Public && PublicRedirectRefusal(candidate.PublicUrl) is { } refusal)
         {
-            errors.Add(new(ProviderSettingsFields.RedirectChoice, refusal));
+            // The setup facts give the cause alone, beside the localhost redirect; a client of the API also gets the way out.
+            errors.Add(new(ProviderSettingsFields.RedirectChoice, $"{refusal} {GoogleTexts.Format("Redirect.UseLocalhost", LocalhostRedirectOf(candidate.PublicUrl))}"));
         }
 
         if (!candidate.HasSecret)
@@ -123,16 +124,16 @@ public sealed class GoogleAuthorizationProfile : IAuthorizationProfile
         return new GooglePermissionFacts(scope, name, GoogleTexts.Get($"Permission.{name}"));
     }
 
-    // Null when Google accepts the public redirect; otherwise why not, with the localhost redirect to use instead.
-    private string? PublicRedirectRefusal(Uri publicUrl)
-    {
-        var localhost = GetRedirect(new ProviderSettings { ClientId = "", RedirectChoice = RedirectChoice.Localhost }, publicUrl).RegisteredUri.AbsoluteUri;
-        return GooglePublicUrl.Check(publicUrl) switch
+    // Null when Google accepts the public redirect; otherwise why not: the cause alone.
+    private static string? PublicRedirectRefusal(Uri publicUrl) =>
+        GooglePublicUrl.Check(publicUrl) switch
         {
             GoogleRedirectHost.Accepted => null,
-            var refusal => GoogleTexts.Format($"Redirect.{refusal}", publicUrl.IdnHost, localhost),
+            var refusal => GoogleTexts.Format($"Redirect.{refusal}", publicUrl.IdnHost),
         };
-    }
+
+    private string LocalhostRedirectOf(Uri publicUrl) =>
+        GetRedirect(new ProviderSettings { ClientId = "", RedirectChoice = RedirectChoice.Localhost }, publicUrl).RegisteredUri.AbsoluteUri;
 
     private static bool IsGoogleClientId(string clientId) =>
         clientId.Length > ClientIdSuffix.Length && clientId.EndsWith(ClientIdSuffix, StringComparison.Ordinal) && !clientId.Any(char.IsWhiteSpace);

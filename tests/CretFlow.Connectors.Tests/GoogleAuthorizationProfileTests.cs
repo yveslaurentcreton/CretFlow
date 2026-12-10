@@ -311,7 +311,7 @@ public sealed class GoogleAuthorizationProfileTests
     }
 
     [Fact]
-    public void GetSetupFacts_PublicUrlOnHomeArpa_RefusesThePublicRedirectAndOffersTheLocalhostOne()
+    public void GetSetupFacts_PublicUrlOnHomeArpa_RefusesThePublicRedirectWithItsCauseAndOffersTheLocalhostOne()
     {
         // Act
         var facts = _profile.GetSetupFacts(new Uri("https://cretflow.home.arpa"));
@@ -320,7 +320,9 @@ public sealed class GoogleAuthorizationProfileTests
         Assert.Equal("Web application", facts.ClientType);
         var redirects = facts.Redirects.ToDictionary(redirect => redirect.Choice);
         Assert.False(redirects[RedirectChoice.Public].Allowed);
-        Assert.Contains("http://localhost/cretflow/oauth/callback", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
+        // The reason is the cause alone: the panel shows the localhost redirect beside it.
+        Assert.Contains("cretflow.home.arpa", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("localhost", redirects[RedirectChoice.Public].NotAllowedReason, StringComparison.Ordinal);
         Assert.True(redirects[RedirectChoice.Localhost].Allowed);
         Assert.Equal("http://localhost/cretflow/oauth/callback", redirects[RedirectChoice.Localhost].RedirectUri.AbsoluteUri);
         Assert.Equal(RedirectCompletion.PasteBack, redirects[RedirectChoice.Localhost].Completion);
