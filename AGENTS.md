@@ -349,7 +349,9 @@ endpoints under `/api/connections`.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
-  fails for any other. It also holds the authorization hosts: an
+  fails for any other. No provider client follows a redirect: a 3xx comes back
+  as it is and ends as unavailable, and the same test fails for a client that
+  would follow one. It also holds the authorization hosts: an
   authorization starts only towards a sign-in page over HTTPS on one of
   them. Token requests go through `ITokenEndpointClient`, with the standard
   resilience handler: a refresh is retried, a code redemption is sent once. The host's request lines are kept at `Warning` for every
@@ -402,6 +404,53 @@ endpoints under `/api/connections`.
   created access CretFlow lists the calendars it stored, since Google offers
   no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
+- CretFlow's own events on a Google calendar go through
+  `IGoogleCalendarEventsClient` (`CretFlow.Connectors.Google/Events`), on the
+  same named client. Every write carries `sendUpdates=none`, every update
+  `If-Match`, and `GoogleEventBody` has no member for attendees. Every answer
+  is one of the closed set `GoogleEventAnswer` (or a `GoogleEventPage`);
+  reading one never throws and carries none of Google's text. Its requests
+  carry `GoogleCalendarEventsClient.Repeatable`: they are retried after a 5xx
+  or a timeout whatever their method, since each write is idempotent by
+  design, and never after a 4xx, so throttling and `403 quotaExceeded` reach
+  the caller. The named client writes no request lines (`RemoveAllLoggers`),
+  because a primary calendar's id is the owner's address and is in the path;
+  the events client writes one Warning line of its own for every answer that
+  is not a success, with the operation, CretFlow's event id, Google's status
+  and reason and the answer, never the calendar id, the query, a token or
+  event content (`GoogleCalendarLoggingTests`). A cancelled event in a list
+  may carry only its id and status (`GoogleEvent.ETag` is then null). Event
+  ids come from `MirrorEventId.For` (frozen: its test holds
+  fixed ids that must never change), tags from `MirrorTags`, and every write
+  waits on `GoogleWritePacer` first (5 a second per connection and calendar).
+  `FakeGoogleCalendar` holds events with Google's behaviour and answers `400`
+  and records a violation for a write without `sendUpdates=none`, with
+  attendees, or an update without `If-Match` (`Violations`).
+- The default calendar of a Microsoft 365 mailbox is read through
+  `IGraphCalendarClient` (`src/CretFlow.Connectors.Microsoft365/Graph`), the
+  typed client `CretFlow.graph.microsoft.com` in `ProviderHttpClients`:
+  `calendarView/delta` rounds, one event, and a series' `instances`. Every
+  request carries `Prefer: IdType="ImmutableId"` and
+  `Prefer: outlook.timezone="UTC"` and no `$select`; a next or delta link is
+  followed only over HTTPS on `graph.microsoft.com`, and no redirect is
+  followed. A link reaches the caller as a `GraphLink`, whose `Value` is the
+  address exactly as Graph sent it: store that string, give it back through
+  `GraphLink.TryCreate`, and never print the link (its `ToString` does not).
+  Answers are closed sets
+  (`GraphDeltaAnswer`, `GraphEventAnswer`, `GraphInstancesAnswer`), and
+  reading one never throws. The resilience handler repeats a 5xx or a timeout,
+  never a 429 or a 503 with `Retry-After`: those come back as `Throttled`, and
+  the caller waits. `GraphMailboxGate`, registered by
+  `AddMicrosoft365Connector()`, lets one request per connection be in flight.
+  The factory's request logs are removed from this client; instead it writes
+  one Warning for every answer that is not a success (REQ-055): the operation,
+  the answer, the path without its query, the status and Graph's `request-id`,
+  and for throttling the wait. Never the query, a link, a token or event
+  content; ids in the path are allowed (REQ-060). API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
+  mailbox of single events and series, the three `SeriesShape`s, a series
+  master listed after or (`SeriesMasterFirst`) before its occurrences, scripted
+  faults, the `Prefer` and `$select` checks, and a 400 for any delta query
+  option but the window, `$deltatoken` and `$skiptoken`, as Graph answers.
 
 ## Flows
 
