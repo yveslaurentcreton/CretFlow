@@ -135,6 +135,7 @@ public sealed class GraphCalendarClientTests
     [InlineData(HttpStatusCode.ServiceUnavailable, "", 5, typeof(GraphDeltaAnswer.Throttled))]
     [InlineData(HttpStatusCode.ServiceUnavailable, "", null, typeof(GraphDeltaAnswer.Unavailable))]
     [InlineData(HttpStatusCode.InternalServerError, "", null, typeof(GraphDeltaAnswer.Unavailable))]
+    [InlineData(HttpStatusCode.Redirect, "", null, typeof(GraphDeltaAnswer.Unavailable))]
     public async Task Follow_HttpAnswer_BecomesItsAnswerClass(HttpStatusCode statusCode, string body, int? retryAfterSeconds, Type expected)
     {
         // Arrange

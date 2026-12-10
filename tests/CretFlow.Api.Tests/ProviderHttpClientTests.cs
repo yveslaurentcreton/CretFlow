@@ -139,6 +139,29 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.True(resilience.Retry.MaxRetryAttempts > 0);
     }
 
+    // A redirect would send the request, and with it the event id or the delta token, to whatever host the answer names:
+    // the Graph client follows none, so every request it sends stays on graph.microsoft.com.
+    [Fact]
+    public void GraphClient_PrimaryHandler_FollowsNoRedirect()
+    {
+        // Arrange
+        var services = new ServiceCollection().AddLogging();
+        services.AddProviderHttpClients();
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(GraphCalendarApi.HttpClientName);
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler;
+        }
+
+        // Assert
+        Assert.True(
+            handler is SocketsHttpHandler { AllowAutoRedirect: false } or HttpClientHandler { AllowAutoRedirect: false },
+            $"The Graph client's primary handler is {handler?.GetType().Name} and follows redirects.");
+    }
+
     [Theory]
     [InlineData("https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/oauth2/v2.0/authorize", true)]
     [InlineData("https://accounts.google.com/o/oauth2/v2/auth", true)]

@@ -41,8 +41,10 @@ internal static class ProviderHttpClients
             .AddStandardResilienceHandler(ConfigureApiRequests);
 
         // The Microsoft 365 connector's Graph client: one request per mailbox through GraphMailboxGate. Without the
-        // factory's request logs, which quote event ids and delta links.
+        // factory's request logs, which quote event ids and delta links, and without following redirects, so that a
+        // request goes to graph.microsoft.com only, as a next or delta link does (GraphCalendarApi.IsGraphLink).
         services.AddHttpClient<IGraphCalendarClient, GraphCalendarClient>(GraphCalendarApi.HttpClientName, client => client.BaseAddress = new Uri($"https://{GraphApiHost}/"))
+            .ConfigurePrimaryHttpMessageHandler((handler, _) => FollowNoRedirects(handler))
             .RemoveAllLoggers()
             .AddStandardResilienceHandler(ConfigureGraphRequests);
         return services;
@@ -88,6 +90,20 @@ internal static class ProviderHttpClients
         options.Retry.ShouldHandle = arguments => ValueTask.FromResult(IsTransientGraphFailure(arguments.Outcome));
         options.Retry.DisableForUnsafeHttpMethods();
         options.CircuitBreaker.ShouldHandle = arguments => ValueTask.FromResult(IsTransientGraphFailure(arguments.Outcome));
+    }
+
+    // A redirect answer is then returned as it is (a 3xx, which the Graph client reads as Unavailable).
+    private static void FollowNoRedirects(HttpMessageHandler handler)
+    {
+        switch (handler)
+        {
+            case SocketsHttpHandler sockets:
+                sockets.AllowAutoRedirect = false;
+                break;
+            case HttpClientHandler client:
+                client.AllowAutoRedirect = false;
+                break;
+        }
     }
 
     private static bool IsTransientGraphFailure(Outcome<HttpResponseMessage> outcome) =>

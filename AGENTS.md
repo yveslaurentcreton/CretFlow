@@ -407,7 +407,8 @@ endpoints under `/api/connections`.
   `calendarView/delta` rounds, one event, and a series' `instances`. Every
   request carries `Prefer: IdType="ImmutableId"` and
   `Prefer: outlook.timezone="UTC"` and no `$select`; a next or delta link is
-  followed only over HTTPS on `graph.microsoft.com`. Answers are closed sets
+  followed only over HTTPS on `graph.microsoft.com`, and no redirect is
+  followed. Answers are closed sets
   (`GraphDeltaAnswer`, `GraphEventAnswer`, `GraphInstancesAnswer`), and
   reading one never throws. The resilience handler repeats a 5xx or a timeout,
   never a 429 or a 503 with `Retry-After`: those come back as `Throttled`, and
