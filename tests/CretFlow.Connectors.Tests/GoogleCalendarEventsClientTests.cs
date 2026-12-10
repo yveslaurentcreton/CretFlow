@@ -107,7 +107,7 @@ public sealed class GoogleCalendarEventsClientTests
         // Arrange
         var client = Client(Json(HttpStatusCode.OK, $$$"""
             {"kind":"calendar#event","id":"{{{EventId}}}","etag":"\"0000000000000007\"","status":"confirmed","updated":"2026-12-10T08:15:00.000Z",
-             "summary":"{{{Marker}}}","start":{"dateTime":"2026-12-14T10:00:00+01:00","timeZone":"Europe/Brussels"},"end":{"dateTime":"2026-12-14T11:30:00+01:00"},
+             "summary":"{{{Marker}}}","start":{"dateTime":"2026-12-14T10:00:00+01:00","timeZone":"Europe/Berlin"},"end":{"dateTime":"2026-12-14T11:30:00+01:00"},
              "extendedProperties":{"private":{"cf.flow":"00000000-0000-0000-0000-000000000001","cf.src":"abc","other":7} } }
             """));
 
