@@ -401,6 +401,21 @@ endpoints under `/api/connections`.
   created access CretFlow lists the calendars it stored, since Google offers
   no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
+- CretFlow's own events on a Google calendar go through
+  `IGoogleCalendarEventsClient` (`CretFlow.Connectors.Google/Events`), on the
+  same named client. Every write carries `sendUpdates=none`, every update
+  `If-Match`, and `GoogleEventBody` has no member for attendees. Every answer
+  is one of the closed set `GoogleEventAnswer` (or a `GoogleEventPage`);
+  reading one never throws and carries none of Google's text. Its requests
+  carry `GoogleCalendarEventsClient.Repeatable`: they are retried after a 5xx
+  or a timeout whatever their method, since each write is idempotent by
+  design, and never after a 4xx, so throttling and `403 quotaExceeded` reach
+  the caller. Event ids come from `MirrorEventId.For` (frozen: its test holds
+  fixed ids that must never change), tags from `MirrorTags`, and every write
+  waits on `GoogleWritePacer` first (5 a second per connection and calendar).
+  `FakeGoogleCalendar` holds events with Google's behaviour and answers `400`
+  and records a violation for a write without `sendUpdates=none`, with
+  attendees, or an update without `If-Match` (`Violations`).
 
 ## Resources
 
