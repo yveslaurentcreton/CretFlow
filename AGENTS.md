@@ -435,6 +435,11 @@ catalogue and the endpoints.
   `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
   `FlowsInstanceNotActiveTests` fails for an endpoint without it.
   `GET /api/node-types` reads nothing stored and is outside the gate.
+- The flows group reads at most 256 KB of a request body
+  (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
+  The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and
+  `UseRequestBodyLimit()` enforces on any server, the in-memory test server
+  included.
 
 ## Resources
 

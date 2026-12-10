@@ -412,6 +412,37 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
         await AssertUnchangedAsync(browser, flowId);
     }
 
+    // The flows group reads at most FlowRoutes.MaximumRequestBodySize bytes of a body; a definition is a few kilobytes.
+    // Sent with its length, the body is refused before it is read; sent without one (chunked), while it is read.
+    [Theory]
+    [InlineData(200 * 1024, true, HttpStatusCode.BadRequest)]
+    [InlineData(200 * 1024, false, HttpStatusCode.BadRequest)]
+    [InlineData(300 * 1024, true, HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(300 * 1024, false, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task SaveDefinition_BodyOfTheGivenSize_IsReadOnlyUpToTheLimit(int padding, bool withLength, HttpStatusCode expected)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        FlowSeed.NodeSettings(definition, "source")["padding"] = new string('x', padding);
+        var body = new JsonObject { ["definition"] = definition, ["expectedVersion"] = 1 }.ToJsonString();
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/api/flows/{flowId}/definition", UriKind.Relative))
+        {
+            Content = withLength
+                ? new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+                : new StreamContent(new UnknownLengthStream(System.Text.Encoding.UTF8.GetBytes(body))) { Headers = { { "Content-Type", "application/json" } } },
+        };
+
+        // Act
+        using var response = await browser.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(withLength, request.Content.Headers.ContentLength is not null);
+
+        // Assert
+        Assert.Equal(expected, response.StatusCode);
+        await AssertUnchangedAsync(browser, flowId);
+    }
+
     [Fact]
     public async Task Versions_UnknownFlow_AnswersNotFound()
     {
@@ -512,4 +543,10 @@ public sealed class FlowDefinitionEndpointsTests : IDisposable
     }
 
     private CretFlowApplication Application() => new CretFlowApplication(_directory).WithSyntheticProfiles();
+
+    // A body whose length the client does not know, so it is sent without Content-Length.
+    private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
 }

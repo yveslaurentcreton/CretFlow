@@ -1,10 +1,15 @@
 using CretFlow.Api.Connections;
+using Microsoft.AspNetCore.Http.Metadata;
 
 namespace CretFlow.Api.Flows;
 
 internal static class FlowRoutes
 {
     public const string Prefix = "/api/flows";
+
+    // A definition of the largest allowed shape is a few tens of kilobytes; a larger body is answered 413
+    // (RequestBodyLimit).
+    public const long MaximumRequestBodySize = 256 * 1024;
 
     // Every endpoint under /api/flows is mapped on this group, so an endpoint added later has the instance lease's gate
     // (REQ-044) and answers an illegal transition of the flow with 409.
@@ -13,6 +18,7 @@ internal static class FlowRoutes
         var group = endpoints.MapGroup(Prefix);
         group.AddEndpointFilter<InstanceLeaseGate>().WithMetadata(RequiresInstanceLease.ByFilter);
         group.AddEndpointFilter<FlowTransitionFilter>();
+        group.WithMetadata(new RequestSizeLimit(MaximumRequestBodySize));
         return group;
     }
 }
@@ -43,3 +49,7 @@ internal sealed class FlowTransitionFilter : IEndpointFilter
         }
     }
 }
+
+// Read by the endpoint routing middleware, which sets Kestrel's maximum body size for the endpoint, and by
+// RequestBodyLimit, which enforces it on any server.
+internal sealed record RequestSizeLimit(long? MaxRequestBodySize) : IRequestSizeLimitMetadata;

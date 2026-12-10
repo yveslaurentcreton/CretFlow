@@ -79,6 +79,7 @@ internal static partial class HostSetup
         app.UseAuthorization();
         app.UseRateLimiter();
         app.UseAntiforgeryValidation();
+        app.UseRequestBodyLimit();
         app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/readyz", new HealthCheckOptions
         {
