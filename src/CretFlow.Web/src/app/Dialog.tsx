@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../messages/messages';
 import { Icon } from './Icon';
@@ -28,7 +28,8 @@ type DialogProps = {
 };
 
 // A modal dialog: labelled by its title, the focus stays inside while it is open, Escape and the close button close
-// it, and the focus returns to the control that opened it.
+// it, and the focus returns to the control that opened it. The keys are read at the document, so they work also when
+// the focus is outside the dialog, as after a click beside it.
 export function Dialog({ title, badge, onClose, opener, size = 'wide', children }: DialogProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
@@ -57,34 +58,45 @@ export function Dialog({ title, badge, onClose, opener, size = 'wide', children 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const keepFocusInside = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      close.current();
-      return;
-    }
+  useEffect(() => {
+    const keepFocusInside = (event: KeyboardEvent) => {
+      const element = dialog.current;
+      if (event.defaultPrevented || element === null) {
+        return;
+      }
 
-    if (event.key !== 'Tab' || dialog.current === null) {
-      return;
-    }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close.current();
+        return;
+      }
 
-    const focusable = focusableIn(dialog.current);
-    if (focusable.length === 0) {
-      event.preventDefault();
-      return;
-    }
+      if (event.key !== 'Tab') {
+        return;
+      }
 
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || !dialog.current.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (active === last || !dialog.current.contains(active))) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
+      const focusable = focusableIn(element);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        element.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !element.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !element.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', keepFocusInside);
+    return () => document.removeEventListener('keydown', keepFocusInside);
+  }, []);
 
   return createPortal(
     <div className="scrim">
@@ -95,7 +107,6 @@ export function Dialog({ title, badge, onClose, opener, size = 'wide', children 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onKeyDown={keepFocusInside}
       >
         <header>
           <h2 id={titleId}>{title}</h2>
