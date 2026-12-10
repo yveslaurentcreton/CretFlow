@@ -175,7 +175,8 @@ internal sealed class Connection
             return new AuthorizationCompletion.AccountMismatch();
         }
 
-        if (grant.Reconfiguration?.AppDetails.CheckSecret(Provider) is { } check and not SecretCheck.Accepted)
+        var appDetails = grant.Reconfiguration?.AppDetailsFor(this);
+        if (appDetails?.CheckSecret(Provider) is { } check and not SecretCheck.Accepted)
         {
             return new AuthorizationCompletion.AppDetailsRefused(check);
         }
@@ -188,9 +189,9 @@ internal sealed class Connection
             return new AuthorizationCompletion.ScopesMissing(missingScopes);
         }
 
-        if (grant.Reconfiguration is not null)
+        if (appDetails is not null)
         {
-            Apply(grant.Reconfiguration.AppDetails);
+            Apply(appDetails);
         }
 
         AccountKey = grant.Account.Key;

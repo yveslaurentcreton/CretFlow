@@ -309,6 +309,10 @@ namespace CretFlow.Api.Data.Migrations
                     b.Property<DateOnly?>("ReconfiguredSecretExpiresOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ReconfiguredSecretIntention")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ReconfiguredSettings")
                         .HasColumnType("TEXT");
 

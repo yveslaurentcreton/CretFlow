@@ -193,8 +193,8 @@ public sealed class ConnectionTests
     {
         // Arrange
         var connection = Connected();
-        var newDetails = new ConnectionAppDetails(MicrosoftSettings(RegistrationShape.Public), ClientSecret: null, SecretExpiresOn: null);
-        var grant = Grant(Account, SecondToken, OtherScope, new ConnectionReconfiguration(newDetails, new HashSet<string> { OtherScope }));
+        var reconfiguration = new ConnectionReconfiguration(MicrosoftSettings(RegistrationShape.Public), new ReconfiguredSecret.None(), new HashSet<string> { OtherScope });
+        var grant = Grant(Account, SecondToken, OtherScope, reconfiguration);
 
         // Act
         var completion = connection.CompleteAuthorization(grant, Now.AddDays(1));
@@ -214,8 +214,8 @@ public sealed class ConnectionTests
         // Arrange
         var connection = Connected();
         var before = Describe(connection);
-        var newDetails = new ConnectionAppDetails(MicrosoftSettings(RegistrationShape.Public), ClientSecret: null, SecretExpiresOn: null);
-        var grant = Grant(OtherAccount, SecondToken, CalendarScope, new ConnectionReconfiguration(newDetails, new HashSet<string> { CalendarScope }));
+        var reconfiguration = new ConnectionReconfiguration(MicrosoftSettings(RegistrationShape.Public), new ReconfiguredSecret.None(), new HashSet<string> { CalendarScope });
+        var grant = Grant(OtherAccount, SecondToken, CalendarScope, reconfiguration);
 
         // Act
         var completion = connection.CompleteAuthorization(grant, Now.AddDays(1));
@@ -231,8 +231,8 @@ public sealed class ConnectionTests
         // Arrange
         var connection = Connected();
         var before = Describe(connection);
-        var newDetails = new ConnectionAppDetails(MicrosoftSettings(RegistrationShape.Public), Secret, SecretExpiresOn: null);
-        var grant = Grant(Account, SecondToken, CalendarScope, new ConnectionReconfiguration(newDetails, new HashSet<string> { CalendarScope }));
+        var reconfiguration = new ConnectionReconfiguration(MicrosoftSettings(RegistrationShape.Public), new ReconfiguredSecret.New(Secret, ExpiresOn: null), new HashSet<string> { CalendarScope });
+        var grant = Grant(Account, SecondToken, CalendarScope, reconfiguration);
 
         // Act
         var completion = connection.CompleteAuthorization(grant, Now.AddDays(1));

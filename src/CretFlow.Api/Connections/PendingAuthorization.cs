@@ -37,6 +37,9 @@ internal sealed class PendingAuthorization
 
     public DateOnly? ReconfiguredSecretExpiresOn { get; private set; }
 
+    // Null for an authorization started before S-043, which stored a copy of the secret when it started.
+    public SecretIntention? ReconfiguredSecretIntention { get; private set; }
+
     public IReadOnlySet<string>? ReconfiguredRequiredScopes { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
@@ -69,9 +72,18 @@ internal sealed class PendingAuthorization
     public ConnectionReconfiguration? Reconfiguration =>
         ReconfiguredSettings is null || ReconfiguredRequiredScopes is null
             ? null
-            : new ConnectionReconfiguration(
-                new ConnectionAppDetails(ReconfiguredSettings, ReconfiguredClientSecret, ReconfiguredSecretExpiresOn),
-                ReconfiguredRequiredScopes);
+            : new ConnectionReconfiguration(ReconfiguredSettings, ReconfiguredSecret, ReconfiguredRequiredScopes);
+
+    // Only a new secret is stored with the authorization. One started before S-043 keeps its meaning: its copy of the
+    // secret is applied, and without a copy the secret goes.
+    private ReconfiguredSecret ReconfiguredSecret => (ReconfiguredSecretIntention, ReconfiguredClientSecret) switch
+    {
+        (SecretIntention.Keep, _) => new ReconfiguredSecret.Keep(),
+        (SecretIntention.None, _) or (null, null) => new ReconfiguredSecret.None(),
+        (SecretIntention.New or null, { } secret) => new ReconfiguredSecret.New(secret, ReconfiguredSecretExpiresOn),
+        (SecretIntention.New, null) => throw new InvalidOperationException("A pending authorization with a new secret has no secret stored."),
+        _ => throw new System.Diagnostics.UnreachableException(),
+    };
 
     public static PendingAuthorization Start(PendingAuthorizationStart start, DateTime now)
     {
@@ -84,9 +96,17 @@ internal sealed class PendingAuthorization
             PkceVerifier = start.PkceVerifier,
             RedirectUri = start.RedirectUri.AbsoluteUri,
             RequestedScopes = start.RequestedScopes.ToFrozenSet(StringComparer.Ordinal),
-            ReconfiguredSettings = start.Reconfiguration?.AppDetails.Settings,
-            ReconfiguredClientSecret = start.Reconfiguration?.AppDetails.ClientSecret,
-            ReconfiguredSecretExpiresOn = start.Reconfiguration?.AppDetails.SecretExpiresOn,
+            ReconfiguredSettings = start.Reconfiguration?.Settings,
+            ReconfiguredClientSecret = (start.Reconfiguration?.Secret as ReconfiguredSecret.New)?.Secret,
+            ReconfiguredSecretExpiresOn = (start.Reconfiguration?.Secret as ReconfiguredSecret.New)?.ExpiresOn,
+            ReconfiguredSecretIntention = start.Reconfiguration?.Secret switch
+            {
+                null => null,
+                ReconfiguredSecret.New => SecretIntention.New,
+                ReconfiguredSecret.None => SecretIntention.None,
+                ReconfiguredSecret.Keep => SecretIntention.Keep,
+                _ => throw new System.Diagnostics.UnreachableException(),
+            },
             ReconfiguredRequiredScopes = start.Reconfiguration?.RequiredScopes.ToFrozenSet(StringComparer.Ordinal),
             CreatedAt = now,
             ExpiresAt = now + Lifetime,
@@ -189,6 +209,14 @@ internal sealed class PendingAuthorizationStart
     public required IReadOnlyList<string> RequestedScopes { get; init; }
 
     public ConnectionReconfiguration? Reconfiguration { get; init; }
+}
+
+// How a pending authorization stores its ReconfiguredSecret.
+internal enum SecretIntention
+{
+    New,
+    None,
+    Keep,
 }
 
 internal enum PendingAuthorizationOutcome

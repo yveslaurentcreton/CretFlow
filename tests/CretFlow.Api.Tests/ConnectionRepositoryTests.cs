@@ -79,7 +79,8 @@ public sealed class ConnectionRepositoryTests : IDisposable
         {
             var protector = scope.ServiceProvider.GetRequiredService<ICredentialProtector>();
             var reconfiguration = new ConnectionReconfiguration(
-                new ConnectionAppDetails(Settings("client-2"), protector.Protect(CredentialKind.ClientSecret, ClientSecret), new DateOnly(2027, 6, 30)),
+                Settings("client-2"),
+                new ReconfiguredSecret.New(protector.Protect(CredentialKind.ClientSecret, ClientSecret), new DateOnly(2027, 6, 30)),
                 new HashSet<string> { SyntheticAuthorizationProfile.RequiredScope });
             scope.ServiceProvider.GetRequiredService<IPendingAuthorizationRepository>().Add(PendingAuthorization.Start(
                 new PendingAuthorizationStart
@@ -111,8 +112,8 @@ public sealed class ConnectionRepositoryTests : IDisposable
         Assert.Equal(["openid", SyntheticAuthorizationProfile.RequiredScope], found.RequestedScopes.Order(StringComparer.Ordinal));
         Assert.Equal(Verifier, ConnectionSeed.Unprotect(application, CredentialKind.PkceVerifier, found.PkceVerifier.Value));
         Assert.NotNull(found.Reconfiguration);
-        Assert.Equal(Settings("client-2"), found.Reconfiguration.AppDetails.Settings);
-        Assert.Equal(new DateOnly(2027, 6, 30), found.Reconfiguration.AppDetails.SecretExpiresOn);
+        Assert.Equal(Settings("client-2"), found.Reconfiguration.Settings);
+        Assert.Equal(new DateOnly(2027, 6, 30), Assert.IsType<ReconfiguredSecret.New>(found.Reconfiguration.Secret).ExpiresOn);
         Assert.Equal(0L, SqliteFile.Scalar(_directory.DatabasePath, "SELECT COUNT(*) FROM PendingAuthorizations WHERE StateHash = 'synthetic-state-1'"));
     }
 

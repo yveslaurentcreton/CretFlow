@@ -119,8 +119,19 @@ internal sealed partial class CompleteAuthorization(
             return;
         }
 
-        var settings = pending.Reconfiguration?.AppDetails.Settings ?? connection.Settings;
-        var secret = pending.Reconfiguration is { } reconfiguration ? reconfiguration.AppDetails.ClientSecret : connection.ClientSecret;
+        // App details that keep the secret take the connection's as it is now; a replacement after this read loses the
+        // version check of the save.
+        var appDetails = pending.Reconfiguration?.AppDetailsFor(connection);
+        if (appDetails?.CheckSecret(connection.Provider) is { } check and not SecretCheck.Accepted)
+        {
+            // The secret kept is gone or no longer fits, as after another re-authorization towards a registration
+            // without one: nothing is redeemed.
+            Refuse(pending, AuthorizationFailureReason.AppDetailsRefused, check.ToError()?.Message);
+            return;
+        }
+
+        var settings = appDetails?.Settings ?? connection.Settings;
+        var secret = appDetails is null ? connection.ClientSecret : appDetails.ClientSecret;
         var verifier = Unprotect(CredentialKind.PkceVerifier, pending.PkceVerifier);
         var plainSecret = secret is { } protectedSecret ? Unprotect(CredentialKind.ClientSecret, protectedSecret) : null;
         if (verifier is null || (secret is not null && plainSecret is null))
