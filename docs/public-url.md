@@ -47,8 +47,7 @@ that the reverse proxy reaches, not on the internet.
 
 ## What Google and Microsoft accept
 
-Connections are not available yet. These rules decide which public URL will
-work for them, so take them into account now:
+These rules decide which public URL works for connections:
 
 - **Google** accepts a redirect address only when it is HTTPS on a host whose
   top-level domain is on the [public suffix list](https://publicsuffix.org),
@@ -58,7 +57,8 @@ work for them, so take them into account now:
   inside your network is enough: Google never connects to CretFlow, it only
   sends your browser back to it.
 - **Microsoft 365** accepts an HTTPS address for its "Web" app registrations.
-  Its "Mobile and desktop" registrations use a `localhost` address instead.
+  Its "Mobile and desktop" registrations use a `localhost` address instead
+  ([Setting up Microsoft 365](microsoft365-setup.md#shapes)).
 
 When your public URL does not meet these rules, for example `http://localhost:8080`
 or `https://cretflow.home.arpa`, CretFlow will offer a `localhost` redirect
