@@ -181,13 +181,16 @@ public sealed class GoogleEventsResilienceTests : IDisposable
         return context;
     }
 
-    // Retries without a wait, and an attempt that gets no answer gives up after a moment.
+    // Retries without a wait. Only the attempt the fake leaves without an answer gives up after a moment; every other
+    // request keeps the handler's own attempt timeout, so a slow machine does not turn it into a retry.
     private CretFlowApplication Application() => new CretFlowApplication(_directory)
         .WithGoogleCalendar(_google)
         .WithServices(services => services.ConfigureAll<HttpStandardResilienceOptions>(resilience =>
         {
             resilience.Retry.Delay = TimeSpan.Zero;
-            resilience.AttemptTimeout.Timeout = TimeSpan.FromMilliseconds(500);
+            var usual = resilience.AttemptTimeout.Timeout;
+            resilience.AttemptTimeout.TimeoutGenerator = arguments => ValueTask.FromResult(
+                arguments.Context.GetRequestMessage() is { } request && _google.HangsNext(request) ? TimeSpan.FromMilliseconds(500) : usual);
         }));
 
     // The event a call works on: a new one for an insert, one that exists for the others.

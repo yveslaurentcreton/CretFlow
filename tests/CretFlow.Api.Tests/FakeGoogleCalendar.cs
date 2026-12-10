@@ -71,6 +71,16 @@ internal sealed partial class FakeGoogleCalendar
         }
     }
 
+    // Whether the fake will leave this request without an answer (a scripted Timeout), so that a test can give only
+    // that request a short attempt timeout.
+    public bool HangsNext(HttpRequestMessage request)
+    {
+        lock (_scriptLock)
+        {
+            return _script.Find(answer => answer.AppliesTo(request))?.Hang == true;
+        }
+    }
+
     private ScriptedAnswer? NextScripted(HttpRequestMessage request)
     {
         lock (_scriptLock)
