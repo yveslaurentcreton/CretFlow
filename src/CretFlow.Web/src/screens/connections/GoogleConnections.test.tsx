@@ -42,8 +42,15 @@ function googleSetup(overrides: Partial<GoogleSetup> = {}): GoogleSetup {
   };
 }
 
-const homeArpaRefusal =
-  'Google accepts a redirect URI only on a host under a public top-level domain, and cretflow.home.arpa is not one (names such as .lan, .local, .internal or .home.arpa are refused). Choose the localhost redirect and register http://localhost/cretflow/oauth/callback in the OAuth client instead.';
+const microsoftSetup = {
+  shapes: [
+    { name: 'web', platform: 'Web', redirectUri: 'https://cretflow.example.com/oauth/callback', completion: 'automatic', allowed: true, notAllowedReason: null },
+    { name: 'public', platform: 'Mobile and desktop applications', redirectUri: 'http://localhost', completion: 'pasteBack', allowed: true, notAllowedReason: null },
+  ],
+  permissions: [{ name: 'Calendars.ReadBasic', meaning: 'Read the calendar.' }],
+};
+
+const homeArpaRefusal = 'Google accepts a redirect URI only on a host under a public top-level domain, and cretflow.home.arpa is not one.';
 
 function google(overrides: Partial<Connection> = {}): Connection {
   const access = overrides.providerSettings?.calendarAccess ?? 'created';
@@ -364,13 +371,88 @@ describe('Google app details', () => {
     // Act
     await openGoogleDetails(page);
 
-    // Assert
-    const publicChoice = radio(dialog(), 'To CretFlow at its public URL');
-    expect(publicChoice.disabled).toBe(true);
-    expect(publicChoice.closest('label')?.textContent).toContain(`Not available: ${homeArpaRefusal}`);
-    expect(radio(dialog(), 'Localhost').checked).toBe(true);
+    // Assert: there is nothing to choose, so neither the redirect choice nor the disclosure is shown.
     expect(dialog().querySelector('.copy-field code')?.textContent).toBe('http://localhost/cretflow/oauth/callback');
-    expect(dialog().querySelector('details.no-host')?.textContent).toContain('http://localhost/cretflow/oauth/callback');
+    expect(dialog().querySelector('.redirect-refused')?.textContent).toContain(homeArpaRefusal);
+    expect(dialog().querySelector('.redirect-refused a')?.getAttribute('href')).toContain('google-setup.md#redirect-uri');
+    expect(dialog().querySelector('details.no-host')).toBeNull();
+    expect(dialog().querySelectorAll('input[name$="-redirectChoice"]')).toHaveLength(0);
+  });
+
+  it('appDetails_PublicRedirectRefused_SendsTheLocalhostRedirect', async () => {
+    // Arrange
+    routes['GET /api/connections/setup/google'] = {
+      status: 200,
+      body: googleSetup({
+        redirects: [
+          { name: 'public', redirectUri: 'https://cretflow.home.arpa/oauth/callback', completion: 'automatic', allowed: false, notAllowedReason: homeArpaRefusal },
+          { name: 'localhost', redirectUri: 'http://localhost/cretflow/oauth/callback', completion: 'pasteBack', allowed: true, notAllowedReason: null },
+        ],
+      }),
+    };
+    const page = await renderAt('/connections');
+    await openGoogleDetails(page);
+    await type(field(dialog(), 'Connection name'), 'Personal Google');
+    await type(field(dialog(), 'Client ID'), clientId);
+    await type(field(dialog(), 'Client secret'), 'synthetic-secret-1');
+
+    // Act
+    await click(button(dialog(), 'Continue'));
+
+    // Assert
+    expect(calls(`POST /api/connections/${googleId}/authorization`)).toEqual([{ redirectChoice: 'localhost' }]);
+  });
+
+  it('appDetails_GoogleChosenWhileTheMicrosoftFactsAreRead_ShowsTheGoogleRedirect', async () => {
+    // Arrange
+    let answerMicrosoft: (value: Answer) => void = () => {};
+    routes['GET /api/connections/setup/microsoft365'] = () => new Promise<Answer>((resolve) => (answerMicrosoft = resolve));
+    const page = await renderAt('/connections');
+
+    // Act
+    await openGoogleDetails(page);
+    const uri = dialog().querySelector('.copy-field code')?.textContent;
+    const continueDisabled = button(dialog(), 'Continue').disabled;
+    answerMicrosoft({ status: 200, body: microsoftSetup });
+    await settle();
+
+    // Assert
+    expect(uri).toBe('https://cretflow.example.com/oauth/callback');
+    expect(continueDisabled).toBe(false);
+  });
+
+  it('providerStep_SwitchedBackAndForth_KeepsEachProvidersPreselection', async () => {
+    // Arrange
+    routes['GET /api/connections/setup/microsoft365'] = { status: 200, body: microsoftSetup };
+    const page = await renderAt('/connections');
+    await click(button(page, 'Add connection'));
+    const choose = async (title: string) => {
+      await click(radio(dialog(), title));
+      await click(button(dialog(), 'Continue'));
+      const checked = dialog().querySelector<HTMLInputElement>('input[name$="-redirectChoice"]:checked, input[name$="-shape"]:checked')?.value ?? null;
+      await click(button(dialog(), 'Back'));
+      return checked;
+    };
+
+    // Act
+    const seen = [await choose('Microsoft 365'), await choose('Google'), await choose('Microsoft 365'), await choose('Google')];
+
+    // Assert
+    expect(seen).toEqual(['web', 'public', 'web', 'public']);
+  });
+
+  it('appDetails_GoogleFactsNotRead_LeavesTheAccessHintsOut', async () => {
+    // Arrange
+    routes['GET /api/connections/setup/google'] = () => new Promise<Answer>(() => {});
+    const page = await renderAt('/connections');
+
+    // Act
+    await openGoogleDetails(page);
+
+    // Assert
+    const access = radio(dialog(), 'Let CretFlow create its own calendar').closest('label');
+    expect(access?.querySelector('small')).toBeNull();
+    expect(access?.textContent).not.toContain('only, the narrowest permission');
   });
 
   it('appDetails_Google_CreatesTheConnectionWithTheChoicesAndOpensGoogle', async () => {
@@ -442,6 +524,54 @@ describe('Google sign-in', () => {
     expect(calls(`POST /api/connections/${googleId}/authorization`)).toEqual([{ redirectChoice: 'public' }]);
   });
 
+  it('landing_Microsoft365PermissionMissing_ShowsTheServersActionNotTheAdviceAboutBoxes', async () => {
+    // Arrange
+    const microsoft = google({
+      provider: 'microsoft365',
+      label: 'Contoso',
+      state: 'pending',
+      accountName: null,
+      providerSettings: { clientId: '00000000-0000-0000-0000-000000000101', tenantId: '00000000-0000-0000-0000-000000000001', shape: 'web', calendarAccess: null, redirectChoice: 'public' },
+    });
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [microsoft] } },
+      [`GET /api/connections/${googleId}`]: { status: 200, body: microsoft },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: microsoftSetup },
+      [`GET /api/connections/${googleId}/authorization/${authorizationId}`]: {
+        status: 200,
+        body: outcome({ status: 'failed', reason: 'scopeMissing', detail: 'Calendars.ReadBasic', explanation: 'The sign-in did not grant Calendars.ReadBasic.', action: 'Ask an administrator of the tenant to grant consent.' }),
+      },
+    });
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    expect(dialog().textContent).toContain('Ask an administrator of the tenant to grant consent.');
+    expect(dialog().textContent).not.toContain('leave every box ticked');
+  });
+
+  it('landing_GoogleRefused_OffersCopyDetails', async () => {
+    // Arrange
+    const pending = google({ state: 'pending', accountName: null });
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [pending] } },
+      [`GET /api/connections/${googleId}`]: { status: 200, body: pending },
+      'GET /api/connections/setup/google': { status: 200, body: googleSetup() },
+      [`GET /api/connections/${googleId}/authorization/${authorizationId}`]: {
+        status: 200,
+        body: outcome({ status: 'failed', reason: 'providerError', providerError: 'access_denied', explanation: 'The sign-in was cancelled.', action: 'Sign in again and allow access.', guideSection: 'troubleshooting' }),
+      },
+    });
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    expect(button(dialog(), 'Copy details')).toBeDefined();
+    expect(dialog().textContent).not.toContain('Copy for IT');
+  });
+
   it('landing_GoogleRefused_LinksToTheGoogleGuideSection', async () => {
     // Arrange
     const pending = google({ state: 'pending', accountName: null });
@@ -487,7 +617,7 @@ describe('Calendar step', () => {
     expect(button(dialog(), 'Done')).toBeDefined();
   });
 
-  it('created_CreateContoso_CallsTheApiAndSelectsTheResult', async () => {
+  it('created_CreateContoso_CallsTheApiOnceAndEndsOnDoneWithoutAPut', async () => {
     // Arrange
     serveCalendarStep(google(), [], { [createKey]: (body) => ({ status: 201, body: { id: 'calendar-contoso-2', name: (body as { name: string }).name } }) });
     await renderAt(landing);
@@ -500,9 +630,48 @@ describe('Calendar step', () => {
     // Assert
     expect(defaultName).toBe('Clients');
     expect(calls(createKey)).toEqual([{ name: 'Contoso' }]);
-    expect(radio(dialog(), 'Contoso').checked).toBe(true);
-    expect(radio(dialog(), 'Contoso').closest('label')?.textContent).toContain('Created by CretFlow just now');
-    expect(button(dialog(), 'Use this calendar').disabled).toBe(false);
+    expect(calls(targetKey)).toHaveLength(0);
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Contoso.');
+    expect(button(dialog(), 'Done')).toBeDefined();
+    expect(dialog().textContent).not.toContain('Skip for now');
+  });
+
+  it('created_NoCalendarsYet_HasNoUseButtonAndCreateIsThePrimaryAction', async () => {
+    // Arrange
+    serveCalendarStep(google(), []);
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    expect(dialog().textContent).not.toContain('Use this calendar');
+    expect(button(dialog(), 'Create').classList.contains('primary')).toBe(true);
+    expect(dialog().querySelector('.calendar-new .hint')?.textContent).toContain('becomes the target');
+  });
+
+  it('reauthorized_ConnectionWithATarget_EndsOnDoneNamingItWithoutReadingTheCalendars', async () => {
+    // Arrange
+    serveCalendarStep({ ...ownedGoogle, targetCalendarId: 'calendar-clients-1', targetCalendarName: 'Clients' }, ownedCalendars);
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Clients.');
+    expect(button(dialog(), 'Done')).toBeDefined();
+    expect(calls(`GET /api/connections/${googleId}/calendars`)).toHaveLength(0);
+  });
+
+  it('list_AnsweredSomethingUnknown_EndsInTheFailedNoticeWithTryAgain', async () => {
+    // Arrange
+    serveCalendarStep(ownedGoogle, ownedCalendars, { [`GET /api/connections/${googleId}/calendars`]: { status: 400, body: { title: 'Unexpected.' } } });
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    expect(dialog().textContent).not.toContain('Loading calendars');
+    expect(button(dialog(), 'Try again')).toBeDefined();
   });
 
   it('created_EnterInTheNameField_CreatesWithTheKeyboard', async () => {
@@ -517,7 +686,7 @@ describe('Calendar step', () => {
 
     // Assert
     expect(calls(createKey)).toEqual([{ name: 'Clients' }]);
-    expect(radio(dialog(), 'Clients').checked).toBe(true);
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Clients.');
   });
 
   it('skip_LeavesTheConnectionWithoutATargetAndTheRowOffersChooseCalendar', async () => {
@@ -583,7 +752,51 @@ describe('Calendar step', () => {
     expect(shown).toContain('Google cannot be reached right now. Try again in a moment.');
     expect(tryAgainDisabled).toBe(false);
     expect(calls(createKey)).toHaveLength(2);
-    expect(radio(dialog(), 'Clients').checked).toBe(true);
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Clients.');
+  });
+
+  it('use_RequestRuns_ASecondClickSendsNothing', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => {};
+    serveCalendarStep(ownedGoogle, ownedCalendars, { [targetKey]: () => new Promise<Answer>((resolve) => (answer = resolve)) });
+    await renderAt(landing);
+    await click(radio(dialog(), 'Clients'));
+    const use = button(dialog(), 'Use this calendar');
+
+    // Act
+    await act(async () => {
+      use.click();
+      use.click();
+    });
+    await settle();
+    const whileRunning = use.disabled;
+    answer({ status: 204 });
+    await settle();
+
+    // Assert
+    expect(whileRunning).toBe(true);
+    expect(calls(targetKey)).toHaveLength(1);
+  });
+
+  it('use_AnsweredThatTheConnectionChanged_ReloadsTheListAndDropsAGoneSelection', async () => {
+    // Arrange
+    let answers = 0;
+    serveCalendarStep(ownedGoogle, ownedCalendars, {
+      [`GET /api/connections/${googleId}/calendars`]: () =>
+        ++answers === 1 ? { status: 200, body: { calendars: ownedCalendars } } : { status: 200, body: { calendars: ownedCalendars.filter((calendar) => calendar.id !== 'calendar-clients-1') } },
+      [targetKey]: { status: 409, body: { title: 'The connection changed.' } },
+    });
+    await renderAt(landing);
+    await click(radio(dialog(), 'Clients'));
+    await click(button(dialog(), 'Use this calendar'));
+
+    // Act
+    await click(button(dialog(), 'Try again'));
+
+    // Assert
+    expect(answers).toBe(2);
+    expect(dialog().querySelectorAll('.calendar-list input')).toHaveLength(2);
+    expect(button(dialog(), 'Use this calendar').disabled).toBe(true);
   });
 
   it('create_RequestRuns_ASecondClickSendsNothing', async () => {
@@ -599,13 +812,13 @@ describe('Calendar step', () => {
       create.click();
     });
     await settle();
-    const whileRunning = { create: create.disabled, use: button(dialog(), 'Use this calendar').disabled };
+    const whileRunning = create.disabled;
     await click(create);
     answer({ status: 201, body: { id: 'calendar-clients-2', name: 'Clients' } });
     await settle();
 
     // Assert
-    expect(whileRunning).toEqual({ create: true, use: true });
+    expect(whileRunning).toBe(true);
     expect(calls(createKey)).toHaveLength(1);
   });
 
@@ -687,7 +900,7 @@ describe('Calendar step', () => {
     expect(notice).toContain('This CretFlow instance is not active.');
     expect(notice).toContain('Another instance holds the lease.');
     expect(calls(createKey)).toEqual([{ name: 'Fabrikam' }, { name: 'Fabrikam' }]);
-    expect(radio(dialog(), 'Fabrikam').checked).toBe(true);
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Fabrikam.');
   });
 
   it('calendar_ConnectionGone_ClosesTheWizardWithTheListsNotice', async () => {
@@ -732,7 +945,7 @@ describe('Google row', () => {
   it.each([
     ['pending', ['Sign in', 'Update secret', 'Choose calendar', 'Rename', 'Remove'], 'Sign in'],
     ['reauthorizationRequired', ['Re-authorize', 'Update secret', 'Choose calendar', 'Rename', 'Remove'], 'Re-authorize'],
-    ['connected', ['Re-authorize', 'Update secret', 'Choose calendar', 'Rename', 'Remove'], null],
+    ['connected', ['Re-authorize', 'Update secret', 'Choose calendar', 'Rename', 'Remove'], 'Choose calendar'],
   ] as const)('rowMenu_GoogleConnection%s_OffersTheSameActionsAsMicrosoft365', async (state, items, rowButton) => {
     // Arrange
     server({ 'GET /api/connections': { status: 200, body: { connections: [google({ state })] } } });
@@ -746,6 +959,32 @@ describe('Google row', () => {
     expect([...page.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(items);
     const own = row.querySelector('.row-actions > button:not([aria-haspopup])');
     expect(own === null ? null : own.textContent).toBe(rowButton);
+  });
+
+  it('render_ConnectedGoogleRowWithoutTarget_OffersChooseCalendarAsItsButton', async () => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [google()] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    const own = rowOf(page, 'Personal Google').querySelector('.row-actions > button:not([aria-haspopup])');
+    expect(own?.textContent).toBe('Choose calendar');
+  });
+
+  it('render_GoogleRowWithALongTarget_KeepsTheFullLineInTheTitle', async () => {
+    // Arrange
+    const long = 'Contoso planning calendar for the regional sales teams in the northern and eastern areas';
+    server({ 'GET /api/connections': { status: 200, body: { connections: [{ ...ownedGoogle, targetCalendarId: 'calendar-1', targetCalendarName: long }] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    const line = [...rowOf(page, 'Personal Google').querySelectorAll('[title]')].find((element) => element.getAttribute('title')?.includes(long));
+    expect(line).toBeDefined();
+    expect(line?.classList.contains('wrap-two')).toBe(true);
   });
 
   it('reauthorize_GoogleRow_OpensAppDetailsWithTheStoredValuesAndKeepsTheSecret', async () => {

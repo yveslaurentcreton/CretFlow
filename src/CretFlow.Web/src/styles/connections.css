@@ -151,3 +151,8 @@ fieldset.radio-group + .calendar-new { margin-top: var(--cf-space-4); }
 .scopes-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--cf-space-2); }
 .scopes-label .hint { font-weight: 400; margin: 0; }
 .register details.no-host fieldset { margin-top: var(--cf-space-2); }
+
+/* A Google row's line ends with the target calendar's name: two lines before it is cut. */
+.conn-sub.wrap-two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.redirect-refused { display: flex; gap: var(--cf-space-2); align-items: flex-start; margin: var(--cf-space-1) 0 0; }
+.redirect-refused svg { flex: none; margin-top: 3px; color: var(--cf-warn); }

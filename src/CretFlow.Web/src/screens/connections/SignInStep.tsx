@@ -156,8 +156,9 @@ function SignInError({
   onShowConnection: (id: string) => void;
 }) {
   const fromProvider = outcome.reason === 'providerError';
-  // A permission unticked on the consent screen is named by the server; the advice is to leave every box ticked.
-  const missing = outcome.reason === 'scopeMissing' ? outcome.detail : null;
+  // A permission unticked on Google's consent screen is named by the server; the advice is to leave every box ticked.
+  // Microsoft's consent page has no boxes: its refusal keeps the server's action, below.
+  const missing = provider === 'google' && outcome.reason === 'scopeMissing' ? outcome.detail : null;
   const code = outcome.providerCode ?? outcome.providerError;
   const known = outcome.explanation !== null;
   const section = fromProvider ? (outcome.guideSection ?? 'troubleshooting') : null;
@@ -227,7 +228,7 @@ function SignInError({
             {t('connections.error.showExisting')}
           </button>
         ) : null}
-        {fromProvider ? <CopyButton text={copyText} label={t('connections.error.copyForIt')} /> : null}
+        {fromProvider ? <CopyButton text={copyText} label={t(provider === 'google' ? 'connections.error.copyDetails' : 'connections.error.copyForIt')} /> : null}
       </div>
       {fromProvider && known && provider === 'microsoft365' ? (
         <div className="ask-wrap">

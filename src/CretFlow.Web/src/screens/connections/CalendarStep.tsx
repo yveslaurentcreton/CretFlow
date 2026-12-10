@@ -38,6 +38,8 @@ type Options = {
 
 export type CalendarChoice = {
   view: ReactNode;
+  // Whether there is a list to choose from; without one the footer has no "Use this calendar".
+  hasList: boolean;
   canUse: boolean;
   busy: boolean;
   using: boolean;
@@ -54,7 +56,6 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
   const [failure, setFailure] = useState<Failure | null>(null);
   const [looked, setLooked] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [justCreated, setJustCreated] = useState<string | null>(null);
   const [running, setRunning] = useState<Request | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const flight = useRef(false);
@@ -70,6 +71,9 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
   }, []);
 
   const created = connection?.providerSettings.calendarAccess === 'created';
+  // In the wizard, a connection that already has a target (a re-authorization) is done: another account is refused,
+  // so the target stays valid, and no calendar is read. The row menu's "Choose calendar" changes it.
+  const settled = inWizard && connection?.targetCalendarId != null ? (connection.targetCalendarName ?? null) : null;
 
   // One request at a time; a second click while one runs sends nothing.
   const send = useCallback(async <T,>(request: Request, call: () => Promise<ApiAnswer<T>>, onAnswer: (answer: ApiAnswer<T>) => void) => {
@@ -121,7 +125,9 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
         return true;
       }
 
-      return handleCommon(answer, () => later.current[request]());
+      // An answer none of the above knows ends in the failed notice with "Try again", never in a step left loading.
+      const retry = () => later.current[request]();
+      return handleCommon(answer, retry) || handleCommon({ kind: 'failed' }, retry);
     },
     [handleCommon],
   );
@@ -135,7 +141,8 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
       if (answer.kind === 'ok') {
         setFailure(null);
         setCalendars(answer.value);
-        setSelected((current) => current ?? answer.value.find((calendar) => calendar.target)?.id ?? null);
+        // A selection the reloaded list no longer holds is dropped.
+        setSelected((current) => (answer.value.some((calendar) => calendar.id === current) ? current : (answer.value.find((calendar) => calendar.target)?.id ?? null)));
         return;
       }
 
@@ -155,15 +162,14 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
       return;
     }
 
+    // The API creates the calendar and makes it the target in the same call (S-013): the step ends on Done.
     void send('create', () => createCalendar(connection.id, trimmed), (answer) => {
       if (answer.kind === 'ok') {
         setFailure(null);
         setLooked(false);
         setCreating(false);
         setNameError(undefined);
-        setCalendars((current) => [...(current ?? []).filter((calendar) => calendar.id !== answer.value.id), { id: answer.value.id, name: answer.value.name, primary: false, target: false }]);
-        setSelected(answer.value.id);
-        setJustCreated(answer.value.id);
+        setChosen(answer.value.name);
         return;
       }
 
@@ -214,13 +220,15 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
     if (connection !== null && !opened.current) {
       opened.current = true;
       setFailure(null);
-      load();
+      if (settled === null) {
+        load();
+      }
     }
-  }, [active, connection, load]);
+  }, [active, connection, settled, load]);
 
   const retry = (request: Request) => {
     setFailure(null);
-    if (request === 'list' || calendars === null) {
+    if (request === 'list' || request === 'choose' || calendars === null) {
       load();
     } else {
       later.current[request]();
@@ -228,12 +236,13 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
   };
 
   const busy = running !== null;
+  const done = chosen ?? settled;
   const blocksCreate = (failure?.kind === 'mayExist' || failure?.kind === 'created') && !looked;
   const showCreate = created && failure?.kind !== 'reauthorize' && (creating || (calendars !== null && calendars.length === 0) || failure?.kind === 'mayExist' || failure?.kind === 'created');
   const label = connection?.label ?? '';
 
   let view: ReactNode;
-  if (chosen !== null) {
+  if (done !== null) {
     view = (
       <div className="signin-box ok" role="status">
         <span className="big-icon ok">
@@ -242,7 +251,7 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
         <h3>{t('connections.calendar.done.title', { label })}</h3>
         <p className="small">
           {connection?.accountName == null ? null : `${t('connections.calendar.done.account', { account: connection.accountName })} `}
-          {t('connections.calendar.done.target', { name: chosen })}
+          {t('connections.calendar.done.target', { name: done })}
         </p>
       </div>
     );
@@ -287,9 +296,7 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
                   />
                   <b className="calendar-name">{calendar.name}</b>
                   <small>
-                    {calendar.id === justCreated
-                      ? t('connections.calendar.justCreated')
-                      : calendar.target
+                    {calendar.target
                         ? t('connections.calendar.current')
                         : calendar.primary
                           ? t('connections.calendar.primary')
@@ -326,14 +333,14 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
                 autoComplete="off"
                 maxLength={100}
               />
-              <button type="button" className="btn" onClick={create} disabled={busy || blocksCreate}>
+              <button type="button" className={list.length === 0 ? 'btn primary' : 'btn'} onClick={create} disabled={busy || blocksCreate}>
                 {running === 'create' ? <span className="spin" aria-hidden="true" /> : <Icon name="plus" size="sm" />}
                 {t('connections.calendar.create')}
               </button>
             </div>
             <FieldError id={`${id}-name-error`} message={nameError} />
             <span className="hint" id={`${id}-name-hint`}>
-              {t('connections.calendar.name.hint')}
+              {t(connection?.targetCalendarId == null ? 'connections.calendar.name.hint' : 'connections.calendar.name.hint.replace')}
             </span>
           </div>
         ) : created && calendars !== null && failure?.kind !== 'reauthorize' ? (
@@ -347,12 +354,14 @@ export function useCalendarChoice({ connection, active, inWizard, handleCommon, 
     );
   }
 
+  const listed = calendars !== null && calendars.some((calendar) => calendar.id === selected);
   return {
     view,
-    canUse: chosen === null && selected !== null && calendars !== null && failure?.kind !== 'reauthorize' && !busy,
+    hasList: done === null && calendars !== null && calendars.length > 0 && failure?.kind !== 'reauthorize',
+    canUse: done === null && listed && failure?.kind !== 'reauthorize' && !busy,
     busy,
     using: running === 'choose',
-    chosen,
+    chosen: done,
     use,
   };
 }
@@ -481,7 +490,7 @@ export function CalendarDialog({
                 <button type="button" className="btn ghost" onClick={onClose}>
                   {t('connections.cancel')}
                 </button>
-                <UseButton choice={choice} disabled={blocked !== null} />
+                {choice.hasList ? <UseButton choice={choice} disabled={blocked !== null} /> : null}
               </>
             ) : (
               <button type="button" className="btn primary" onClick={onDone}>

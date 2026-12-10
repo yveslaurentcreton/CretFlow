@@ -141,7 +141,9 @@ export function GoogleDetails({ formId, mode, values, errors, formError, setup, 
                     onChange={() => onChange({ calendarAccess: access })}
                   />
                   <b>{t(access === 'created' ? 'connections.google.access.created' : 'connections.google.access.owned')}</b>
-                  <small>{t(access === 'created' ? 'connections.google.access.created.hint' : 'connections.google.access.owned.hint', { scopes: calendarScopesOf(setup, access) })}</small>
+                  {setup.kind === 'ok' ? (
+                    <small>{t(access === 'created' ? 'connections.google.access.created.hint' : 'connections.google.access.owned.hint', { scopes: calendarScopesOf(setup, access) })}</small>
+                  ) : null}
                 </label>
               ))}
             </div>
@@ -188,7 +190,9 @@ function GooglePanel({ formId, values, errors, setup, onChange, onRetry, busy }:
   const isShared = (name: string) => facts.calendarAccesses.every((access) => access.permissions.some((permission) => permission.name === name));
   const own = permissions.filter((permission) => !isShared(permission.name));
   const shared = permissions.filter((permission) => isShared(permission.name));
-  const publicAllowed = facts.redirects.some((candidate) => candidate.name === 'public' && candidate.allowed);
+  // Google refuses the public redirect (a LAN name or an IP address): there is nothing to choose, so the panel shows
+  // the localhost redirect with the server's reason instead of the choice.
+  const refused = facts.redirects.find((candidate) => candidate.name === 'public' && !candidate.allowed);
   const redirectError = errors.redirectChoice === undefined ? undefined : `${formId}-redirectChoice-error`;
 
   return (
@@ -231,6 +235,18 @@ function GooglePanel({ formId, values, errors, setup, onChange, onRetry, busy }:
               ? t('connections.google.setup.redirect.public')
               : t(redirect.completion === 'automatic' ? 'connections.google.setup.redirect.localAutomatic' : 'connections.google.setup.redirect.localPaste')}
           </span>
+          {refused === undefined ? null : (
+            <p className="hint redirect-refused">
+              <Icon name="alert" size="xs" />
+              <span>
+                <b>{t('connections.google.redirect.refused')}</b> {refused.notAllowedReason ?? ''}{' '}
+                <GuideLink page="google-setup.md" section={googleGuide.redirectUri}>
+                  {t('connections.google.noHost.guide')}
+                </GuideLink>
+              </span>
+            </p>
+          )}
+          {refused === undefined ? null : <FieldError id={`${formId}-redirectChoice-error`} message={errors.redirectChoice} />}
         </div>
       )}
       <div className="field">
@@ -252,44 +268,46 @@ function GooglePanel({ formId, values, errors, setup, onChange, onRetry, busy }:
           ))}
         </ul>
       </div>
-      <details className="more no-host" open={!publicAllowed || values.redirectChoice === 'localhost' || errors.redirectChoice !== undefined}>
-        <summary>{t('connections.google.noHost')}</summary>
-        {localhost === undefined ? null : (
-          <p className="hint">
-            <Rich text={t('connections.google.noHost.body')} parts={{ uri: <span className="mono">{localhost.redirectUri}</span> }} />{' '}
-            <GuideLink page="google-setup.md" section={googleGuide.redirectUri}>
-              {t('connections.google.noHost.guide')}
-            </GuideLink>
-          </p>
-        )}
-        <fieldset className="field radio-group" aria-describedby={redirectError}>
-          <legend className="field-label">{t('connections.google.redirect')}</legend>
-          <div className="choice">
-            {facts.redirects.map((choice, index) => (
-              <label key={choice.name} className={choice.allowed ? undefined : 'disabled'}>
-                <input
-                  type="radio"
-                  name={`${formId}-redirectChoice`}
-                  id={index === 0 ? `${formId}-redirectChoice` : undefined}
-                  value={choice.name}
-                  checked={values.redirectChoice === choice.name}
-                  disabled={!choice.allowed}
-                  onChange={() => onChange({ redirectChoice: choice.name })}
-                />
-                <b>{t(choice.name === 'public' ? 'connections.google.redirect.public' : 'connections.google.redirect.localhost')}</b>
-                <small>
-                  {!choice.allowed
-                    ? t('connections.wizard.shape.notAllowed', { reason: choice.notAllowedReason ?? '' })
-                    : choice.name === 'public'
-                      ? t('connections.google.redirect.public.hint', { host: hostOf(choice.redirectUri) })
-                      : t(choice.completion === 'automatic' ? 'connections.google.redirect.localhost.automatic' : 'connections.google.redirect.localhost.paste')}
-                </small>
-              </label>
-            ))}
-          </div>
-          <FieldError id={`${formId}-redirectChoice-error`} message={errors.redirectChoice} />
-        </fieldset>
-      </details>
+      {refused !== undefined ? null : (
+        <details className="more no-host" open={values.redirectChoice === 'localhost' || errors.redirectChoice !== undefined}>
+          <summary>{t('connections.google.noHost')}</summary>
+          {localhost === undefined ? null : (
+            <p className="hint">
+              <Rich text={t('connections.google.noHost.body')} parts={{ uri: <span className="mono">{localhost.redirectUri}</span> }} />{' '}
+              <GuideLink page="google-setup.md" section={googleGuide.redirectUri}>
+                {t('connections.google.noHost.guide')}
+              </GuideLink>
+            </p>
+          )}
+          <fieldset className="field radio-group" aria-describedby={redirectError}>
+            <legend className="field-label">{t('connections.google.redirect')}</legend>
+            <div className="choice">
+              {facts.redirects.map((choice, index) => (
+                <label key={choice.name} className={choice.allowed ? undefined : 'disabled'}>
+                  <input
+                    type="radio"
+                    name={`${formId}-redirectChoice`}
+                    id={index === 0 ? `${formId}-redirectChoice` : undefined}
+                    value={choice.name}
+                    checked={values.redirectChoice === choice.name}
+                    disabled={!choice.allowed}
+                    onChange={() => onChange({ redirectChoice: choice.name })}
+                  />
+                  <b>{t(choice.name === 'public' ? 'connections.google.redirect.public' : 'connections.google.redirect.localhost')}</b>
+                  <small>
+                    {!choice.allowed
+                      ? t('connections.wizard.shape.notAllowed', { reason: choice.notAllowedReason ?? '' })
+                      : choice.name === 'public'
+                        ? t('connections.google.redirect.public.hint', { host: hostOf(choice.redirectUri) })
+                        : t(choice.completion === 'automatic' ? 'connections.google.redirect.localhost.automatic' : 'connections.google.redirect.localhost.paste')}
+                  </small>
+                </label>
+              ))}
+            </div>
+            <FieldError id={`${formId}-redirectChoice-error`} message={errors.redirectChoice} />
+          </fieldset>
+        </details>
+      )}
     </section>
   );
 }

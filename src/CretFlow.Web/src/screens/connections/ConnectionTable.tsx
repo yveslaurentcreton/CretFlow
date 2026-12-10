@@ -101,7 +101,8 @@ function ConnectionCell({ connection }: { connection: Connection }) {
     microsoft && shape !== null ? t(shape === 'web' ? 'connections.shape.web' : 'connections.shape.public') : null,
     microsoft ? null : connection.targetCalendarName !== null ? t('connections.target', { name: connection.targetCalendarName }) : connection.state === 'connected' ? t('connections.target.none') : null,
   ];
-  // A long label or line is cut short with an ellipsis; its full text stays in the title.
+  // A long label or line is cut short with an ellipsis; its full text stays in the title. A Google row's line, which
+  // ends with the target calendar's name, may take two lines before it is cut.
   return (
     <div className="row conn-cell">
       <span className="prov lg">
@@ -111,7 +112,7 @@ function ConnectionCell({ connection }: { connection: Connection }) {
         <span className="conn-label" title={connection.label}>
           {connection.label}
         </span>
-        <span className="sub conn-sub" title={parts.filter((part) => part !== null).join(' · ')}>
+        <span className={microsoft ? 'sub conn-sub' : 'sub conn-sub wrap-two'} title={parts.filter((part) => part !== null).join(' · ')}>
           {parts.map((part, index) =>
             part === null ? null : (
               <span key={index}>
@@ -221,13 +222,16 @@ function StateCell({ connection }: { connection: Connection }) {
 
 function RowActions({ connection, onAction }: { connection: Connection; onAction: TableProps['onAction'] }) {
   const microsoft = connection.provider === 'microsoft365';
-  let primary: { action: RowAction; label: string; className: string; icon: 'refresh' | 'key' } | null = null;
+  let primary: { action: RowAction; label: string; className: string; icon: 'refresh' | 'key' | 'calendar' } | null = null;
   if (connection.state === 'reauthorizationRequired') {
     primary = { action: 'reauthorize', label: t('connections.action.reauthorize'), className: 'btn sm primary', icon: 'refresh' };
   } else if (connection.state === 'pending') {
     primary = { action: 'reauthorize', label: t('connections.action.signIn'), className: 'btn sm', icon: 'refresh' };
   } else if (microsoft && connection.warning !== null) {
     primary = { action: 'secret', label: t('connections.action.secret'), className: 'btn sm', icon: 'key' };
+  } else if (!microsoft && connection.state === 'connected' && connection.targetCalendarId === null) {
+    // A skipped calendar step is one click away, under the menu's name.
+    primary = { action: 'calendar', label: t('connections.action.calendar'), className: 'btn sm', icon: 'calendar' };
   }
 
   return (

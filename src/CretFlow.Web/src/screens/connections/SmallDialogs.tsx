@@ -141,22 +141,22 @@ export function SecretDialog({ connection, opener, onClose, onOutcome }: SmallDi
               <FieldError id={`${id}-secret-error`} message={errors.secret} />
             </div>
             {google ? null : (
-            <div className="field">
-              <label htmlFor={`${id}-expires`}>{t('connections.wizard.expiresOn')}</label>
-              <input
-                id={`${id}-expires`}
-                className={errors.secretExpiresOn === undefined ? 'input' : 'input invalid'}
-                type="date"
-                value={expiresOn}
-                onChange={(event) => setExpiresOn(event.target.value)}
-                aria-invalid={errors.secretExpiresOn === undefined ? undefined : true}
-                aria-describedby={errors.secretExpiresOn === undefined ? `${id}-expires-hint` : `${id}-expires-error ${id}-expires-hint`}
-              />
-              <FieldError id={`${id}-expires-error`} message={errors.secretExpiresOn} />
-              <span className="hint" id={`${id}-expires-hint`}>
-                {t('connections.secret.expiresOn.hint')}
-              </span>
-            </div>
+              <div className="field">
+                <label htmlFor={`${id}-expires`}>{t('connections.wizard.expiresOn')}</label>
+                <input
+                  id={`${id}-expires`}
+                  className={errors.secretExpiresOn === undefined ? 'input' : 'input invalid'}
+                  type="date"
+                  value={expiresOn}
+                  onChange={(event) => setExpiresOn(event.target.value)}
+                  aria-invalid={errors.secretExpiresOn === undefined ? undefined : true}
+                  aria-describedby={errors.secretExpiresOn === undefined ? `${id}-expires-hint` : `${id}-expires-error ${id}-expires-hint`}
+                />
+                <FieldError id={`${id}-expires-error`} message={errors.secretExpiresOn} />
+                <span className="hint" id={`${id}-expires-hint`}>
+                  {t('connections.secret.expiresOn.hint')}
+                </span>
+              </div>
             )}
             {errors.form === undefined ? null : (
               <p className="form-error" role="alert">

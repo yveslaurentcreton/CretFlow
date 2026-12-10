@@ -135,7 +135,21 @@ export function FieldError({ id, message }: { id: string; message: string | unde
 
 // A long address or scope that may wrap only after a slash (and, for a scope, after a dot), never inside a word.
 export function Breakable({ text, dots = false }: { text: string; dots?: boolean }) {
-  const parts = text.split(dots ? /(?<=[^/]\/|\.)(?=[^/])/ : /(?<=[^/]\/)(?=[^/])/);
+  // A break after a single "/" (not inside "//"), and after "." for scopes, when more follows. Written without a
+  // lookbehind, which Safari before 16.4 cannot parse.
+  const parts: string[] = [];
+  let start = 0;
+  for (let index = 1; index < text.length; index++) {
+    const before = text[index - 1];
+    const after = text[index];
+    const slash = before === '/' && index >= 2 && text[index - 2] !== '/';
+    if (after !== '/' && (slash || (dots && before === '.'))) {
+      parts.push(text.slice(start, index));
+      start = index;
+    }
+  }
+
+  parts.push(text.slice(start));
   return (
     <>
       {parts.map((part, index) => (

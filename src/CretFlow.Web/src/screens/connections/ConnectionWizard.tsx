@@ -99,7 +99,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   const formId = useId();
   // A retry calls the newest version of the request that could not be answered.
   const later = useRef({
-    loadSetup: async () => {},
+    retrySetup: (which: Provider): void => void which,
     beginSignIn: (target: Connection, request: AuthorizationRequest): Promise<void> => Promise.resolve(void [target, request]),
     confirmDetails: async () => {},
     submitPaste: async () => {},
@@ -158,45 +158,62 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     [onGone, onSignedOut],
   );
 
-  // The setup facts of the chosen provider, read once; Google's preselect the redirect it accepts.
-  const loadSetup = useCallback(async () => {
-    if (provider === null) {
-      return;
-    }
-
-    const answer: ApiAnswer<unknown> = provider === 'google' ? await getGoogleSetup() : await getMicrosoft365Setup();
-    if (!mounted.current) {
-      return;
-    }
-
-    if (answer.kind === 'ok') {
-      setBlocked(null);
-      if (provider === 'google') {
-        const setup = answer.value as GoogleSetup;
-        setGoogleSetup({ kind: 'ok', value: setup });
-        setValues((current) => (current.redirectChoice === null || !setup.redirects.some((redirect) => redirect.name === current.redirectChoice && redirect.allowed) ? { ...current, redirectChoice: firstAllowedRedirect(setup) } : current));
-      } else {
-        const setup = answer.value as Microsoft365Setup;
-        setMicrosoftSetup({ kind: 'ok', value: setup });
-        const firstAllowed = setup.shapes.find((shape) => shape.allowed)?.name ?? null;
-        setValues((current) => (current.shape === null ? { ...current, shape: firstAllowed } : current));
+  // The setup facts of a provider, read when it is chosen. A read needs no single flight and waits for nothing else:
+  // each answer sets its own provider's facts, so switching the provider during a read loses nothing.
+  const shownRef = useRef<Provider | null>(provider);
+  useEffect(() => {
+    shownRef.current = provider;
+  }, [provider]);
+  const showSetup = useCallback(
+    (which: Provider, answer: ApiAnswer<unknown>) => {
+      if (!mounted.current) {
+        return;
       }
 
-      return;
-    }
+      if (answer.kind === 'ok') {
+        if (which === 'google') {
+          const setup = answer.value as GoogleSetup;
+          setGoogleSetup({ kind: 'ok', value: setup });
+          if (shownRef.current === 'google') {
+            setValues((current) => preselect('google', current, setup));
+          }
+        } else {
+          const setup = answer.value as Microsoft365Setup;
+          setMicrosoftSetup({ kind: 'ok', value: setup });
+          if (shownRef.current === 'microsoft365') {
+            setValues((current) => preselect('microsoft365', current, setup));
+          }
+        }
 
-    if (answer.kind === 'inactive' || answer.kind === 'signed-out') {
-      handleCommon(answer, () => void run(() => later.current.loadSetup()));
-      return;
-    }
+        return;
+      }
 
-    (provider === 'google' ? setGoogleSetup : setMicrosoftSetup)({ kind: 'failed' });
-  }, [handleCommon, provider, run]);
+      (which === 'google' ? setGoogleSetup : setMicrosoftSetup)({ kind: 'failed' });
+      if (answer.kind === 'inactive' || answer.kind === 'signed-out') {
+        handleCommon(answer, () => later.current.retrySetup(which));
+      }
+    },
+    [handleCommon],
+  );
+
+  const loadSetup = useCallback(
+    (which: Provider) => {
+      const read: Promise<ApiAnswer<unknown>> = which === 'google' ? getGoogleSetup() : getMicrosoft365Setup();
+      return read.then((answer) => showSetup(which, answer));
+    },
+    [showSetup],
+  );
+
+  // A read asked again: its provider shows "loading" until the answer.
+  const retrySetup = (which: Provider) => {
+    (which === 'google' ? setGoogleSetup : setMicrosoftSetup)({ kind: 'loading' });
+    void loadSetup(which);
+  };
 
   const setupOfProvider = provider === 'google' ? googleSetup : microsoftSetup;
   useEffect(() => {
     if (provider !== null && setupOfProvider.kind === 'loading') {
-      void run(loadSetup);
+      void loadSetup(provider);
     }
     // Read when the provider is known or changes; a failed read is asked again by its own button.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -575,7 +592,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   }, [waitingFor, connection, handleCommon, showOutcome]);
 
   useEffect(() => {
-    later.current = { loadSetup, beginSignIn, confirmDetails, submitPaste, reauthorize };
+    later.current = { retrySetup, beginSignIn, confirmDetails, submitPaste, reauthorize };
   });
 
   const retryBlocked = () => {
@@ -588,14 +605,19 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     retry();
   };
 
-  // A provider is chosen before anything is created; its own values start empty.
+  // A provider is chosen before anything is created; its own values start empty, with its preselection when its
+  // facts are known (otherwise when they arrive).
   const chooseProvider = (next: Provider) => {
     if (next === provider || connection !== null) {
       return;
     }
 
     setProvider(next);
-    setValues((current) => ({ ...emptyValues, label: current.label }));
+    const facts = next === 'google' ? googleSetup : microsoftSetup;
+    setValues((current) => {
+      const fresh = { ...emptyValues, label: current.label };
+      return facts.kind === 'ok' ? preselect(next, fresh, facts.value) : fresh;
+    });
     setErrors({});
     setFormError(null);
   };
@@ -639,7 +661,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     content = (
       <form id={formId} onSubmit={submitDetails} noValidate>
         {shown === 'google' ? (
-          <GoogleDetails formId={formId} mode={mode} values={values} errors={errors} formError={formError} setup={googleSetup} onChange={onChange} onRetrySetup={() => void run(loadSetup)} busy={busy} />
+          <GoogleDetails formId={formId} mode={mode} values={values} errors={errors} formError={formError} setup={googleSetup} onChange={onChange} onRetrySetup={() => retrySetup(shown)} busy={busy} />
         ) : (
           <Microsoft365Details
             formId={formId}
@@ -657,7 +679,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
                 setErrors((current) => ({ ...current, [field]: t(field === 'tenantId' ? 'connections.wizard.tenant.invalid' : 'connections.wizard.client.invalid') }));
               }
             }}
-            onRetrySetup={() => void run(loadSetup)}
+            onRetrySetup={() => retrySetup(shown)}
             busy={busy}
           />
         )}
@@ -743,7 +765,7 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
                 <button type="button" className="btn" onClick={onClose} disabled={calendar.busy}>
                   {t('connections.calendar.skip')}
                 </button>
-                <UseButton choice={calendar} disabled={blocked !== null || busy} />
+                {calendar.hasList ? <UseButton choice={calendar} disabled={blocked !== null || busy} /> : null}
               </>
             ) : (
               <button type="button" className="btn primary" onClick={onClose}>
@@ -756,6 +778,19 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
       )}
     </Dialog>
   );
+}
+
+// The choice a provider's facts preselect when none is made: Google's first accepted redirect, Microsoft 365's first
+// allowed shape. A choice the facts no longer allow is replaced.
+function preselect(provider: Provider, values: Values, setup: GoogleSetup | Microsoft365Setup): Values {
+  if (provider === 'google') {
+    const facts = setup as GoogleSetup;
+    const allowed = facts.redirects.some((redirect) => redirect.name === values.redirectChoice && redirect.allowed);
+    return allowed ? values : { ...values, redirectChoice: firstAllowedRedirect(facts) };
+  }
+
+  const facts = setup as Microsoft365Setup;
+  return values.shape === null ? { ...values, shape: facts.shapes.find((shape) => shape.allowed)?.name ?? null } : values;
 }
 
 // A field's message goes once the value is right; the server's message on another field stays.
