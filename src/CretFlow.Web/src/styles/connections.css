@@ -11,9 +11,17 @@
 .state-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px var(--cf-space-2); }
 .days-left { font-size: var(--cf-text-xs); font-weight: 600; color: var(--cf-warn); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .used-by { font-size: var(--cf-text-sm); }
-@media (min-width: 1280px) {
-  .conn-cell .sub, .used-by, .state-line { white-space: nowrap; flex-wrap: nowrap; }
-}
+/* The table never grows past its card: fixed columns, and content gives way (a label takes at most two lines, an
+   account or a secondary line ends in an ellipsis, each with its full text as the title). */
+.connections-table { table-layout: fixed; }
+.connections-table .col-connection { width: 33%; }
+.connections-table .col-account { width: 23%; }
+.connections-table .col-state { width: 18%; }
+.connections-table .col-actions { width: 188px; }
+.conn-cell .primary-cell { flex: 1; }
+.conn-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.conn-sub, .account-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connections-table .guid { overflow-wrap: anywhere; }
 .row-actions { display: inline-flex; align-items: center; gap: var(--cf-space-1); justify-content: flex-end; }
 .row-menu { width: 200px; text-align: left; }
 .menu button.danger { color: var(--cf-danger); }
@@ -93,10 +101,13 @@ details.more[open] summary { margin-bottom: var(--cf-space-2); }
 .big-icon.err { background: var(--cf-surface); color: var(--cf-danger); }
 
 /* From 1024 px: the table keeps its columns; the row's own button shows its icon only (its name stays readable). */
-@media (max-width: 1279px) {
+@media (max-width: 1399px) {
+  .connections-table .col-connection { width: 24%; }
+  .connections-table .col-account { width: 24%; }
+  .connections-table .col-state { width: 28%; }
+  .connections-table .col-actions { width: 92px; }
   .connections-table th, .connections-table td { padding-left: 10px; padding-right: 10px; }
-  .connections-table .guid { word-break: break-all; }
-  .connections-table .sub.nowrap { white-space: normal; }
+  .connections-table .sub.nowrap, .conn-sub { white-space: normal; }
   .conn-cell .prov { display: none; }
   .row-actions > .btn:not(.icon) { gap: 0; padding: 0 8px; }
   .row-actions .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

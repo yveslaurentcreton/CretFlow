@@ -35,6 +35,13 @@ export function ConnectionTable({ connections, focusId, onFocused, onAction }: T
   return (
     <div className="card">
       <table className="table compact connections-table">
+        <colgroup>
+          <col className="col-connection" />
+          <col className="col-account" />
+          <col className="col-state" />
+          <col />
+          <col className="col-actions" />
+        </colgroup>
         <thead>
           <tr>
             <th scope="col">{t('connections.column.connection')}</th>
@@ -88,23 +95,31 @@ function ConnectionCell({ connection }: { connection: Connection }) {
   const permission = calendarPermission(connection);
   const microsoft = connection.provider === 'microsoft365';
   const shape = connection.providerSettings.shape;
+  const parts = [
+    provider === undefined ? connection.provider : t(provider),
+    permission,
+    microsoft && shape !== null ? t(shape === 'web' ? 'connections.shape.web' : 'connections.shape.public') : null,
+    !microsoft && connection.targetCalendarName !== null ? t('connections.target', { name: connection.targetCalendarName }) : null,
+  ];
+  // A long label or line is cut short with an ellipsis; its full text stays in the title.
   return (
     <div className="row conn-cell">
       <span className="prov lg">
         <Icon name={microsoft ? 'ms' : 'google'} />
       </span>
       <span className="primary-cell">
-        {connection.label}
-        <span className="sub">
-          {provider === undefined ? connection.provider : t(provider)}
-          {permission === null ? null : (
-            <>
-              {' · '}
-              <span className="mono">{permission}</span>
-            </>
+        <span className="conn-label" title={connection.label}>
+          {connection.label}
+        </span>
+        <span className="sub conn-sub" title={parts.filter((part) => part !== null).join(' · ')}>
+          {parts.map((part, index) =>
+            part === null ? null : (
+              <span key={index}>
+                {index === 0 ? null : ' · '}
+                {part === permission ? <span className="mono">{part}</span> : part}
+              </span>
+            ),
           )}
-          {microsoft && shape !== null ? ` · ${t(shape === 'web' ? 'connections.shape.web' : 'connections.shape.public')}` : null}
-          {!microsoft && connection.targetCalendarName !== null ? ` · ${t('connections.target', { name: connection.targetCalendarName })}` : null}
         </span>
       </span>
     </div>
@@ -114,7 +129,13 @@ function ConnectionCell({ connection }: { connection: Connection }) {
 function AccountCell({ connection }: { connection: Connection }) {
   return (
     <>
-      {connection.accountName === null ? <span className="muted">{t('connections.account.none')}</span> : connection.accountName}
+      {connection.accountName === null ? (
+        <span className="muted">{t('connections.account.none')}</span>
+      ) : (
+        <span className="account-name" title={connection.accountName}>
+          {connection.accountName}
+        </span>
+      )}
       <span className="sub nowrap">
         {connection.providerSettings.tenantId === null ? (
           t('connections.account.google')
