@@ -1,4 +1,5 @@
 using CretFlow.Connectors.Authorization;
+using CretFlow.Connectors.Google.Events;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Connectors.Google;
@@ -11,6 +12,7 @@ public static class GoogleServiceCollectionExtensions
     {
         services.AddSingleton<GoogleAuthorizationProfile>();
         services.AddSingleton<IAuthorizationProfile>(provider => provider.GetRequiredService<GoogleAuthorizationProfile>());
+        services.AddSingleton<GoogleWritePacer>();
         return services;
     }
 }

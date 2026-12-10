@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using CretFlow.Api.Connections;
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Google.Events;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using Polly.Retry;
@@ -37,6 +38,7 @@ internal static class ProviderHttpClients
                 GoogleCalendarApi.HttpClientName,
                 client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
             .AddStandardResilienceHandler(ConfigureApiRequests);
+        services.AddHttpClient<IGoogleCalendarEventsClient, GoogleCalendarEventsClient>(GoogleCalendarApi.HttpClientName);
         return services;
     }
 
@@ -65,12 +67,31 @@ internal static class ProviderHttpClients
     }
 
     // A read may be repeated after a transient failure; a POST is sent once, since a repeated calendars.insert would
-    // create a second calendar.
+    // create a second calendar. A request of the events client is repeated after a 5xx or a timeout whatever its method,
+    // and neither repeated nor counted by the circuit breaker after a 4xx, so throttling reaches the node as an answer.
     private static void ConfigureApiRequests(HttpStandardResilienceOptions options)
     {
         options.Retry.ShouldRetryAfterHeader = true;
         options.Retry.DisableForUnsafeHttpMethods();
+        var retryCalendarRequest = options.Retry.ShouldHandle;
+        options.Retry.ShouldHandle = arguments => IsRepeatableEventsRequest(arguments.Context)
+            ? ValueTask.FromResult(IsServerFailureOrTimeout(arguments.Outcome))
+            : retryCalendarRequest(arguments);
+        var countCalendarRequest = options.CircuitBreaker.ShouldHandle;
+        options.CircuitBreaker.ShouldHandle = arguments => IsRepeatableEventsRequest(arguments.Context)
+            ? ValueTask.FromResult(IsServerFailureOrTimeout(arguments.Outcome))
+            : countCalendarRequest(arguments);
     }
+
+    private static bool IsRepeatableEventsRequest(ResilienceContext context) =>
+        context.GetRequestMessage()?.Options.TryGetValue(GoogleCalendarEventsClient.Repeatable, out var repeatable) == true && repeatable;
+
+    private static bool IsServerFailureOrTimeout(Outcome<HttpResponseMessage> outcome) => outcome switch
+    {
+        { Result: { } response } => (int)response.StatusCode >= 500,
+        { Exception: { } exception } => exception is HttpRequestException or Polly.Timeout.TimeoutRejectedException,
+        _ => false,
+    };
 
     private static async ValueTask<bool> ShouldRetryAsync(RetryPredicateArguments<HttpResponseMessage> arguments)
     {
