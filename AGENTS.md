@@ -468,6 +468,16 @@ catalogue and the endpoints.
   class by implementing `ITriggerNode`, `IProcessorNode` or `IActionNode`;
   the registration stays as it is, and the run executor finds the behaviour
   through `NodeTypeCatalogue.Find(key)`.
+- `calendar.shape` (`src/CretFlow.Api/Flows/Shape`) decides everything a
+  mirror shows: `MirrorShaping` filters an event and maps it, `HtmlToText`
+  turns an HTML body into text by hand, `MirrorText` keeps texts on one line,
+  well-formed and within 8,000 characters, and `MirrorContentHash` hashes the
+  mapped fields. It is pure: no I/O, clock, culture or machine time zone, and
+  no exception or `ToString` carries an event's content. The tests in
+  `tests/CretFlow.Api.Tests/Shape` build synthetic events in code
+  (`ShapeFixtures`). `ShapeContentHashTests` pins one hash: a change of the
+  canonical form writes every mirror once more, so change the pin only with
+  such a note in the change.
 - `FlowDefinitionValidator` checks a definition as a whole and returns one
   problem per issue; a valid one whose Microsoft 365 connection lacks the
   calendar scope the shape's detail level needs is
