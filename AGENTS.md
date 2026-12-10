@@ -40,10 +40,11 @@ The API serves the production build from its web root, with a fallback to
 `index.html` for every page route; unknown `/api` paths answer 404. Build the
 frontend before `dotnet publish` so the build is part of the published output.
 
-CI runs build and tests on Linux and Windows for a pull request, and also on
-macOS for main, the formatting check on Linux, and the frontend checks above
-on Linux ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the
-same before you push; see [CI and releases](#ci-and-releases) for the rest.
+CI runs build and tests on Linux and Windows for a pull request and for main,
+and also on macOS for a manual run and, once the repository is public, for
+main; the formatting check on Linux, and the frontend checks above on Linux
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run the same before
+you push; see [CI and releases](#ci-and-releases) for the rest.
 
 ## Container image
 

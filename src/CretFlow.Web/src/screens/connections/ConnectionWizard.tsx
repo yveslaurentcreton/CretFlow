@@ -18,6 +18,7 @@ import {
 } from '../../api/connections';
 import { Dialog, focusableIn } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
+import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t, type MessageKey } from '../../messages/messages';
 import { UseButton, useCalendarChoice } from './CalendarStep';
 import { checkGoogle, firstAllowedRedirect, GoogleDetails } from './GoogleSteps';
@@ -219,23 +220,21 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
-  const focusFirstInBody = useCallback(() => {
-    window.requestAnimationFrame(() => {
-      if (body.current !== null) {
-        focusableIn(body.current)[0]?.focus();
-      }
-    });
-  }, []);
+  // The focus moves once React has rendered the step or the errors that were set together with the request, and not
+  // at the next frame: a frame can come before that render, while the body still shows the step before, whose
+  // controls are about to go.
+  const focusAfterRender = useFocusAfterRender();
+  const focusFirstInBody = useCallback(() => focusAfterRender(() => (body.current === null ? null : focusableIn(body.current)[0])), [focusAfterRender]);
 
   const showErrors = useCallback(
     (found: Errors) => {
       setErrors(found);
       const first = fieldOrder.find((field) => found[field] !== undefined);
       if (first !== undefined) {
-        window.requestAnimationFrame(() => document.getElementById(`${formId}-${first}`)?.focus());
+        focusAfterRender(() => document.getElementById(`${formId}-${first}`));
       }
     },
-    [formId],
+    [focusAfterRender, formId],
   );
 
   // A validation problem names its fields; the server's messages are shown at them, as sent.

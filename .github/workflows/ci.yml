@@ -4,8 +4,9 @@
 #
 # - .NET: restore, build and test the solution with the SDK that global.json
 #   pins; check the formatting once, on Linux. Pull requests run on Linux and
-#   Windows; main and manual runs add macOS, because macOS runner minutes count
-#   tenfold while the repository is private.
+#   Windows. macOS is added on a manual run, and on main once the repository
+#   is public: a macOS runner minute counts tenfold against the minutes of a
+#   private repository and is free for a public one.
 # - Frontend: install from the lock file, lint (including the message
 #   catalogue check), type check, unit tests and the production build of
 #   src/CretFlow.Web, with the Node.js version of its .nvmrc.
@@ -62,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name != 'pull_request' && !github.event.repository.private)) && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
