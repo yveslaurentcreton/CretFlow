@@ -139,27 +139,46 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.True(resilience.Retry.MaxRetryAttempts > 0);
     }
 
-    // A redirect would send the request, and with it the event id or the delta token, to whatever host the answer names:
-    // the Graph client follows none, so every request it sends stays on graph.microsoft.com.
+    // A redirect would send the request again, with its body (a client secret, a refresh token, a code) or its address
+    // (an event id, a delta token), to whatever host the answer names. No provider client follows one; the test reads
+    // every client that AddProviderHttpClients registers, so a client added later fails it until it follows none.
     [Fact]
-    public void GraphClient_PrimaryHandler_FollowsNoRedirect()
+    public void ProviderClients_PrimaryHandler_FollowsNoRedirect()
     {
         // Arrange
         var services = new ServiceCollection().AddLogging();
         services.AddProviderHttpClients();
         using var provider = services.BuildServiceProvider();
+        var names = services
+            .Where(service => service.ServiceType == typeof(IConfigureOptions<HttpClientFactoryOptions>))
+            .Select(service => service.ImplementationInstance)
+            .OfType<ConfigureNamedOptions<HttpClientFactoryOptions>>()
+            .Select(options => options.Name)
+            .OfType<string>()
+            .Distinct()
+            .ToList();
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
 
         // Act
-        var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(GraphCalendarApi.HttpClientName);
-        while (handler is DelegatingHandler delegating)
+        var primaryHandlers = names.ToDictionary(name => name, name =>
         {
-            handler = delegating.InnerHandler;
-        }
+            var handler = factory.CreateHandler(name);
+            while (handler is DelegatingHandler delegating)
+            {
+                handler = delegating.InnerHandler;
+            }
+
+            return handler;
+        });
 
         // Assert
-        Assert.True(
-            handler is SocketsHttpHandler { AllowAutoRedirect: false } or HttpClientHandler { AllowAutoRedirect: false },
-            $"The Graph client's primary handler is {handler?.GetType().Name} and follows redirects.");
+        Assert.Contains(GraphCalendarApi.HttpClientName, names);
+        Assert.Contains(GoogleCalendarApi.HttpClientName, names);
+        Assert.Contains("CretFlow.login.microsoftonline.com", names);
+        Assert.Contains("CretFlow.oauth2.googleapis.com", names);
+        Assert.All(primaryHandlers, pair => Assert.True(
+            pair.Value is SocketsHttpHandler { AllowAutoRedirect: false } or HttpClientHandler { AllowAutoRedirect: false },
+            $"The HTTP client {pair.Key} has the primary handler {pair.Value?.GetType().Name}, which follows redirects."));
     }
 
     [Theory]

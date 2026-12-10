@@ -348,7 +348,9 @@ endpoints under `/api/connections`.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
-  fails for any other. It also holds the authorization hosts: an
+  fails for any other. No provider client follows a redirect: a 3xx comes back
+  as it is and ends as unavailable, and the same test fails for a client that
+  would follow one. It also holds the authorization hosts: an
   authorization starts only towards a sign-in page over HTTPS on one of
   them. Token requests go through `ITokenEndpointClient`, with the standard
   resilience handler: a refresh is retried, a code redemption is sent once. The host's request lines are kept at `Warning` for every

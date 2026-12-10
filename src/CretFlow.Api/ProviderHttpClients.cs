@@ -9,7 +9,8 @@ using Polly.Retry;
 namespace CretFlow.Api;
 
 // The one place where CretFlow's outbound HTTP clients are registered: a named client per host, and no host beyond
-// those REQ-056 lists. A client for another host is added here, with its host on that list.
+// those REQ-056 lists. A client for another host is added here, with its host on that list, and follows no redirect
+// (FollowNoRedirects; ProviderHttpClientTests fails otherwise).
 internal static class ProviderHttpClients
 {
     public const string MicrosoftLoginHost = "login.microsoftonline.com";
@@ -31,6 +32,7 @@ internal static class ProviderHttpClients
         foreach (var host in TokenHosts)
         {
             services.AddHttpClient(ClientName(host), client => client.BaseAddress = new Uri($"https://{host}/"))
+                .ConfigurePrimaryHttpMessageHandler((handler, _) => FollowNoRedirects(handler))
                 .AddStandardResilienceHandler(ConfigureTokenRequests);
         }
 
@@ -38,11 +40,11 @@ internal static class ProviderHttpClients
         services.AddHttpClient<IGoogleCalendarListClient, GoogleCalendarListClient>(
                 GoogleCalendarApi.HttpClientName,
                 client => client.BaseAddress = new Uri($"https://{GoogleApiHost}/"))
+            .ConfigurePrimaryHttpMessageHandler((handler, _) => FollowNoRedirects(handler))
             .AddStandardResilienceHandler(ConfigureApiRequests);
 
         // The Microsoft 365 connector's Graph client: one request per mailbox through GraphMailboxGate. Without the
-        // factory's request logs, which quote event ids and delta links, and without following redirects, so that a
-        // request goes to graph.microsoft.com only, as a next or delta link does (GraphCalendarApi.IsGraphLink).
+        // factory's request logs, which quote event ids and delta links.
         services.AddHttpClient<IGraphCalendarClient, GraphCalendarClient>(GraphCalendarApi.HttpClientName, client => client.BaseAddress = new Uri($"https://{GraphApiHost}/"))
             .ConfigurePrimaryHttpMessageHandler((handler, _) => FollowNoRedirects(handler))
             .RemoveAllLoggers()
@@ -92,7 +94,9 @@ internal static class ProviderHttpClients
         options.CircuitBreaker.ShouldHandle = arguments => ValueTask.FromResult(IsTransientGraphFailure(arguments.Outcome));
     }
 
-    // A redirect answer is then returned as it is (a 3xx, which the Graph client reads as Unavailable).
+    // Every provider client follows no redirect: a 307 or 308 would send the body again (a secret, a refresh token, a
+    // code), and any redirect the address (an event id, a delta token), to whatever host the answer names, around the
+    // host list of REQ-056. The 3xx comes back as it is, and each client reads it as unavailable.
     private static void FollowNoRedirects(HttpMessageHandler handler)
     {
         switch (handler)
