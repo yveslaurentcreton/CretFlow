@@ -1,0 +1,348 @@
+using System.Globalization;
+using CretFlow.Api.Data;
+using CretFlow.Connectors.Flows;
+
+namespace CretFlow.Api.Runs;
+
+// Applies the shaped items one by one, each in its own transaction (DEC-013, exception 3): after a write the target
+// accepted, the link, the run item and the removal from the retry set are saved together; a failed item is saved to the
+// retry set together with its run item. An upsert whose hash equals its active link's makes no action call and records
+// nothing. A stop ends the run at once. Before every write, to the target or to the database, the instance lease must
+// still be held; once the application is stopping, no new item starts, but a write already sent is awaited and saved.
+internal sealed class ApplyStep(
+    ILinkRepository links,
+    IRetryItemRepository retryItems,
+    IRunRepository runs,
+    IUnitOfWork unitOfWork,
+    InstanceLeaseHolder lease,
+    IRunHooks hooks,
+    RunProgress progress,
+    TimeProvider timeProvider) : IRunStep
+{
+    private readonly ILinkRepository _links = links;
+    private readonly IRetryItemRepository _retryItems = retryItems;
+    private readonly IRunRepository _runs = runs;
+    private readonly IUnitOfWork _unitOfWork = unitOfWork;
+    private readonly InstanceLeaseHolder _lease = lease;
+    private readonly IRunHooks _hooks = hooks;
+    private readonly RunProgress _progress = progress;
+    private readonly TimeProvider _timeProvider = timeProvider;
+    private bool _recordsContent;
+
+    public async Task RunAsync(RunState run, CancellationToken cancellationToken)
+    {
+        _recordsContent = await _runs.TitleRetentionDaysAsync(cancellationToken) > 0;
+        _unitOfWork.DiscardChanges();
+        run.Tally(run.Chain!.Action.Id).Reached = true;
+        foreach (var item in run.Items)
+        {
+            if (run.Stopping.IsCancellationRequested || !_lease.IsHeld)
+            {
+                run.Interrupt();
+                return;
+            }
+
+            if (!await ApplyAsync(run, item, cancellationToken))
+            {
+                return;
+            }
+
+            _progress.AddApplied(run.FlowId);
+        }
+    }
+
+    // False when the run ended at this item.
+    private async Task<bool> ApplyAsync(RunState run, PlannedItem item, CancellationToken cancellationToken)
+    {
+        var chain = run.Chain!;
+        var sourceKey = item.Source.SourceKey;
+        var link = await _links.FindAsync(run.FlowId, sourceKey, CancellationToken.None);
+        var active = link is { State: LinkState.Active } ? link : null;
+        switch (item.Source)
+        {
+            case SourceUnreadable unreadable:
+                return await RecordFailureAsync(run, item, chain.Trigger.Id, RetryOperation.Read, unreadable.ErrorCode, active, active?.StartUtc, cancellationToken);
+            case SourceRemoval when active is null:
+                return true;
+            case SourceRemoval:
+                return await CallActionAsync(run, item, null, link, active, active.StartUtc, cancellationToken);
+            case SourceUpsert upsert when item.Shape is MirrorEvent mirror:
+                if (active is not null && active.ContentHash == mirror.ContentHash)
+                {
+                    return true;
+                }
+
+                return await CallActionAsync(run, item, mirror, link, active, upsert.Event.StartUtc, cancellationToken);
+            case SourceUpsert upsert when active is not null:
+                // Filtered out, with a mirror: the mirror goes.
+                return await CallActionAsync(run, item, null, link, active, upsert.Event.StartUtc, cancellationToken);
+            case SourceUpsert upsert:
+                return await RecordSkippedAsync(run, item.FilteredBy!, sourceKey, upsert.Event.StartUtc, cancellationToken);
+            default:
+                throw new InvalidOperationException($"The run does not know the item {item.Source.GetType().Name}.");
+        }
+    }
+
+    private async Task<bool> CallActionAsync(RunState run, PlannedItem item, MirrorEvent? mirror, Link? link, Link? active, DateTime eventStart, CancellationToken cancellationToken)
+    {
+        var chain = run.Chain!;
+        if (run.Batch!.IsSnapshot)
+        {
+            await _hooks.AtAsync(RunHook.DuringRebaselineApply, run.FlowId, cancellationToken);
+        }
+
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        var tally = run.Tally(chain.Action.Id);
+        tally.Counts.Read++;
+        var started = _timeProvider.GetTimestamp();
+        ApplyOutcome outcome;
+        try
+        {
+            // Not cancelled by the stopping application: a write once sent is awaited, so its link can be saved.
+            outcome = await chain.ActionNode.ApplyAsync(
+                new ApplyRequest(chain.Action.ConnectionId, chain.Action.Settings, run.FlowId, item.Source.SourceKey, mirror, active?.ToEntry()),
+                run.Context,
+                CancellationToken.None);
+        }
+        finally
+        {
+            tally.Duration += _timeProvider.GetElapsedTime(started);
+        }
+
+        switch (outcome)
+        {
+            case ApplyOutcome.Stop stop:
+                run.Stop(stop.Reason, chain.Action.Id);
+                return false;
+            case ApplyOutcome.Failed failed:
+                return await RecordFailureAsync(run, item, chain.Action.Id, mirror is null ? RetryOperation.Remove : RetryOperation.Upsert, failed.ErrorCode, active, eventStart, cancellationToken, mirror);
+            case ApplyOutcome.Removed:
+                await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
+                return await SaveRemovalAsync(run, item.Source.SourceKey, link, eventStart, cancellationToken);
+            case ApplyOutcome.Created { Link: var entry }:
+                await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Created, entry, mirror, link, eventStart, cancellationToken);
+            case ApplyOutcome.Updated { Link: var entry }:
+                await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Updated, entry, mirror, link, eventStart, cancellationToken);
+            case ApplyOutcome.Recreated { Link: var entry }:
+                await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Recreated, entry, mirror, link, eventStart, cancellationToken);
+            case ApplyOutcome.Unchanged { Link: var entry }:
+                return await SaveWriteAsync(run, item.Source.SourceKey, null, entry, mirror, link, eventStart, cancellationToken);
+            default:
+                throw new InvalidOperationException($"The action answered {outcome.GetType().Name}, which the run does not know.");
+        }
+    }
+
+    // A write the target accepted (action set), or an item the target already held as it should (action null: the link
+    // is refreshed, nothing is recorded).
+    private async Task<bool> SaveWriteAsync(RunState run, string sourceKey, RunItemAction? action, LinkEntry entry, MirrorEvent? mirror, Link? link, DateTime eventStart, CancellationToken cancellationToken)
+    {
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        var now = Now;
+        var mark = mirror?.Mark ?? link?.Mark ?? MirrorMark.None;
+        var earlier = link is { State: LinkState.Active } && action is RunItemAction.Updated or RunItemAction.Recreated
+            ? await _runs.LastRecordedFieldsAsync(link.Id, CancellationToken.None)
+            : null;
+        if (link is null)
+        {
+            link = Link.Create(Guid.NewGuid(), run.FlowId, sourceKey, entry, mark, now);
+            _links.Add(link);
+        }
+        else
+        {
+            link.Apply(entry, mark, now);
+        }
+
+        if (action is { } recorded)
+        {
+            var runItem = NewItem(run, recorded, link.Id, run.Chain!.Action.Id, sourceKey, eventStart, now);
+            if (mirror is not null)
+            {
+                runItem.Title = _recordsContent ? mirror.RecordedTitle : null;
+                runItem.Fields.AddRange(ChangedFields(mirror, earlier));
+            }
+
+            _runs.AddItem(runItem);
+            Count(run, recorded);
+        }
+
+        await RemoveRetryItemAsync(run, sourceKey);
+        await SaveAsync(run);
+        await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
+        return true;
+    }
+
+    // ApplyOutcome.Removed carries no link: the link the run passed in is the one that goes.
+    private async Task<bool> SaveRemovalAsync(RunState run, string sourceKey, Link? link, DateTime eventStart, CancellationToken cancellationToken)
+    {
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        if (link is not null)
+        {
+            _links.Remove(link);
+        }
+
+        _runs.AddItem(NewItem(run, RunItemAction.Removed, link?.Id, run.Chain!.Action.Id, sourceKey, eventStart, Now));
+        Count(run, RunItemAction.Removed);
+        await RemoveRetryItemAsync(run, sourceKey);
+        await SaveAsync(run);
+        await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
+        return true;
+    }
+
+    private async Task<bool> RecordFailureAsync(RunState run, PlannedItem item, string nodeId, RetryOperation operation, string errorCode, Link? active, DateTime? eventStart, CancellationToken cancellationToken, MirrorEvent? mirror = null)
+    {
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        var now = Now;
+        var code = RunValues.Code(errorCode);
+        var sourceKey = item.Source.SourceKey;
+        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
+        {
+            retry.RecordFailure(operation, code, eventStart, now);
+        }
+        else
+        {
+            _retryItems.Add(RetryItem.Create(Guid.NewGuid(), run.FlowId, sourceKey, operation, code, eventStart, now));
+        }
+
+        var runItem = NewItem(run, RunItemAction.Failed, active?.Id, nodeId, sourceKey, eventStart, now);
+        runItem.ErrorCode = code;
+        runItem.Title = _recordsContent ? mirror?.RecordedTitle : null;
+        _runs.AddItem(runItem);
+        run.Tally(nodeId).Counts.Failed++;
+        run.Total.Failed++;
+        await SaveAsync(run);
+        await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
+        return true;
+    }
+
+    // Filtered out by a processor, with no mirror to remove: recorded at the processor that filtered it.
+    private async Task<bool> RecordSkippedAsync(RunState run, string nodeId, string sourceKey, DateTime eventStart, CancellationToken cancellationToken)
+    {
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        _runs.AddItem(NewItem(run, RunItemAction.Skipped, null, nodeId, sourceKey, eventStart, Now));
+        run.Tally(nodeId).Counts.Skipped++;
+        run.Total.Skipped++;
+        await SaveAsync(run);
+        await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
+        return true;
+    }
+
+    private async Task RemoveRetryItemAsync(RunState run, string sourceKey)
+    {
+        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
+        {
+            _retryItems.Remove(retry);
+        }
+    }
+
+    // One transaction per item; the run's row goes with its first item. Not cancelled: what the target holds now must
+    // reach the link store.
+    private async Task SaveAsync(RunState run)
+    {
+        if (!run.RunSaved)
+        {
+            _runs.Add(run.Run);
+        }
+
+        await _unitOfWork.SaveChangesAsync(CancellationToken.None);
+        run.RunSaved = true;
+        _unitOfWork.DiscardChanges();
+    }
+
+    private static RunItem NewItem(RunState run, RunItemAction action, Guid? linkId, string nodeId, string sourceKey, DateTime? eventStart, DateTime now) =>
+        new(Guid.NewGuid(), run.Run.Id, run.NextItemPosition++, now, action, linkId, nodeId, RunValues.SourceKeyHash(sourceKey)) { EventStartUtc = eventStart };
+
+    private static void Count(RunState run, RunItemAction action)
+    {
+        var counts = run.Tally(run.Chain!.Action.Id).Counts;
+        switch (action)
+        {
+            case RunItemAction.Created:
+                counts.Created++;
+                run.Total.Created++;
+                break;
+            case RunItemAction.Updated:
+                counts.Updated++;
+                run.Total.Updated++;
+                break;
+            case RunItemAction.Recreated:
+                counts.Recreated++;
+                run.Total.Recreated++;
+                break;
+            case RunItemAction.Removed:
+                counts.Removed++;
+                run.Total.Removed++;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(action), action, "Not an action of a write.");
+        }
+    }
+
+    // A creation records every field with an empty before; an update or a recreation the fields that differ from what an
+    // earlier item of the link recorded last. Title and location only when the shape gives them (the detail level) and
+    // the title retention is not 0 (REQ-059).
+    private IEnumerable<RunItemField> ChangedFields(MirrorEvent mirror, IReadOnlyDictionary<RunItemFieldName, string?>? earlier)
+    {
+        var current = new List<(RunItemFieldName Field, string Value)>
+        {
+            (RunItemFieldName.Time, Interval(mirror.Start, mirror.End)),
+        };
+        if (_recordsContent && mirror.RecordedTitle is { } title)
+        {
+            current.Add((RunItemFieldName.Title, title));
+        }
+
+        if (_recordsContent && mirror.RecordedLocation is { } location)
+        {
+            current.Add((RunItemFieldName.Location, location));
+        }
+
+        current.Add((RunItemFieldName.ResponseState, RunValues.Name(mirror.ResponseState)));
+        foreach (var (field, value) in current)
+        {
+            string? before = null;
+            if (earlier is not null && earlier.TryGetValue(field, out before) && before == value)
+            {
+                continue;
+            }
+
+            yield return new RunItemField(field, before, value);
+        }
+    }
+
+    private static string Interval(MirrorTime start, MirrorTime end) => $"{Format(start)}/{Format(end)}";
+
+    private static string Format(MirrorTime time) =>
+        time.Utc is { } utc
+            ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            : time.Date!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private DateTime Now => _timeProvider.GetUtcNow().UtcDateTime;
+}

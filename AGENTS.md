@@ -442,6 +442,46 @@ catalogue and the endpoints.
   `UseRequestBodyLimit()` enforces on any server, the in-memory test server
   included.
 
+## Runs
+
+`src/CretFlow.Api/Runs` holds the run executor, the link store (`Link`,
+`ILinkRepository`), the retry set (`RetryItem`, `IRetryItemRepository`) and
+the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
+`IRunRepository`).
+
+- `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
+  through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
+  `ShapeStep`, `GuardStep`, `ApplyStep`, `FinishStep`. A new step is a class
+  implementing `IRunStep` and one line in that list. Once a step ends the run
+  (a stop, a failed read), only `FinishStep` still runs. It is not called
+  from HTTP; the caller creates a scope and passes the application's stopping
+  token.
+- It runs only while this instance holds the instance lease and only one run
+  per flow at a time (`RunProgress`, which also holds each active run's
+  counts). Before every write, to the target or to the database, the lease
+  must still be held; once the token is cancelled no new item starts, but a
+  write already sent is awaited and saved.
+- Transactions follow the architecture's delivery semantics: per applied item
+  the link, the run item and the removal from the retry set in one
+  `SaveChangesAsync`; a failed item in the retry set with its run item; the
+  cursor, the run summary and the next due time at the end, only when every
+  item is in one of those two states. An upsert whose content hash equals its
+  active link's makes no action call and records nothing.
+- A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
+  except `ThrottleBudgetSpent`; the cursor stays. The flow is read again,
+  fresh, at the end, so a disable during the run is kept and not paused.
+- Nothing of an event's content is stored outside run items: links hold ids,
+  hashes, times, states and the mark; run items hold the title and, as changed
+  fields, title and location only when the shape records them and the title
+  retention is not 0. Logs carry ids, counts, codes and durations.
+- Tests in `tests/CretFlow.Api.Tests/Runs` use `RunWorld`: the application
+  with the synthetic nodes (`ScriptedTrigger` reading `SyntheticSource`,
+  `PassThroughProcessor`, `RecordingAction` writing `SyntheticTarget`), a
+  `FakeTimeProvider` and the run hooks (`IRunHooks`, a no-op in production).
+  `ProcessKill.At(world, hook, occurrence)` copies the data directory with the
+  online backup at that hook and aborts the run; `world.RestartOn(copy)`
+  starts a fresh application on the copy with the same fakes.
+
 ## Resources
 
 A `.resx` file carries only the `resmimetype` and `version` headers and its

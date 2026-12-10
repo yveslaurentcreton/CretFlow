@@ -4,6 +4,7 @@ using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
 using CretFlow.Api.Settings;
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Microsoft365;
@@ -61,6 +62,7 @@ internal static partial class HostSetup
         builder.Services.AddMicrosoft365Connector();
         builder.Services.AddGoogleConnector();
         builder.Services.AddFlows();
+        builder.Services.AddRuns();
         builder.Services.AddSettings();
         return builder;
     }
