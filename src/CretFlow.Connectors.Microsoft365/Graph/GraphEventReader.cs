@@ -142,10 +142,10 @@ internal static class GraphEventReader
         return value;
     }
 
-    // False for a link member that is present but not an absolute http or https address; true with null when it is
-    // absent. The scheme check keeps a path such as "/v1.0/..." unreadable on every platform: on Linux and macOS .NET
-    // reads it as an absolute file address.
-    private static bool TryLink(JsonElement root, string name, out Uri? link)
+    // False for a link member that is present but not an absolute http or https address (GraphLink.TryCreate; a path
+    // such as "/v1.0/..." is unreadable on every platform, although Linux and macOS read it as a file address); true
+    // with null when it is absent.
+    private static bool TryLink(JsonElement root, string name, out GraphLink? link)
     {
         link = null;
         if (!root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
@@ -153,15 +153,7 @@ internal static class GraphEventReader
             return true;
         }
 
-        if (value.ValueKind != JsonValueKind.String
-            || !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var address)
-            || (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp))
-        {
-            return false;
-        }
-
-        link = address;
-        return true;
+        return value.ValueKind == JsonValueKind.String && GraphLink.TryCreate(value.GetString(), out link);
     }
 
     private static JsonElement? ObjectMember(JsonElement item, string name) =>
@@ -179,6 +171,6 @@ internal static class GraphEventReader
         } : null;
 }
 
-internal sealed record DeltaPage(IReadOnlyList<GraphEvent> Events, IReadOnlyList<string> RemovedIds, Uri? NextLink, Uri? DeltaLink);
+internal sealed record DeltaPage(IReadOnlyList<GraphEvent> Events, IReadOnlyList<string> RemovedIds, GraphLink? NextLink, GraphLink? DeltaLink);
 
-internal sealed record InstancesPage(IReadOnlyList<GraphEvent> Events, Uri? NextLink);
+internal sealed record InstancesPage(IReadOnlyList<GraphEvent> Events, GraphLink? NextLink);

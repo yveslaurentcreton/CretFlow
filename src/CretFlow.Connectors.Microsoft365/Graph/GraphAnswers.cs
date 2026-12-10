@@ -9,7 +9,7 @@ public abstract record GraphDeltaAnswer
     }
 
     // One page: never both links, and always one of them.
-    public sealed record Page(IReadOnlyList<GraphEvent> Events, IReadOnlyList<string> RemovedIds, Uri? NextLink, Uri? DeltaLink) : GraphDeltaAnswer
+    public sealed record Page(IReadOnlyList<GraphEvent> Events, IReadOnlyList<string> RemovedIds, GraphLink? NextLink, GraphLink? DeltaLink) : GraphDeltaAnswer
     {
         public override string ToString() => $"{nameof(Page)} {{ Events = {Events.Count}, RemovedIds = {RemovedIds.Count}, HasNextLink = {NextLink is not null}, HasDeltaLink = {DeltaLink is not null} }}";
     }
@@ -65,7 +65,7 @@ public abstract record GraphInstancesAnswer
     {
     }
 
-    public sealed record Page(IReadOnlyList<GraphEvent> Events, Uri? NextLink) : GraphInstancesAnswer
+    public sealed record Page(IReadOnlyList<GraphEvent> Events, GraphLink? NextLink) : GraphInstancesAnswer
     {
         public override string ToString() => $"{nameof(Page)} {{ Events = {Events.Count}, HasNextLink = {NextLink is not null} }}";
     }

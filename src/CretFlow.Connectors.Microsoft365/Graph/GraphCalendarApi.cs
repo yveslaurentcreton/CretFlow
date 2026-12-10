@@ -23,10 +23,11 @@ public static class GraphCalendarApi
             || (response.StatusCode == HttpStatusCode.ServiceUnavailable && response.Headers.RetryAfter is not null);
 
     // A next, delta or instances link is followed only over HTTPS to Graph itself, so the access token goes nowhere else.
-    public static bool IsGraphLink(Uri link) =>
-        link.IsAbsoluteUri
-            && link.Scheme == Uri.UriSchemeHttps
-            && link.IsDefaultPort
-            && link.UserInfo.Length == 0
-            && string.Equals(link.IdnHost, Host, StringComparison.OrdinalIgnoreCase);
+    public static bool IsGraphLink(GraphLink link) =>
+        link.Address is var address
+            && address.IsAbsoluteUri
+            && address.Scheme == Uri.UriSchemeHttps
+            && address.IsDefaultPort
+            && address.UserInfo.Length == 0
+            && string.Equals(address.IdnHost, Host, StringComparison.OrdinalIgnoreCase);
 }

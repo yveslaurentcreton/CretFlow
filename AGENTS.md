@@ -408,7 +408,10 @@ endpoints under `/api/connections`.
   request carries `Prefer: IdType="ImmutableId"` and
   `Prefer: outlook.timezone="UTC"` and no `$select`; a next or delta link is
   followed only over HTTPS on `graph.microsoft.com`, and no redirect is
-  followed. Answers are closed sets
+  followed. A link reaches the caller as a `GraphLink`, whose `Value` is the
+  address exactly as Graph sent it: store that string, give it back through
+  `GraphLink.TryCreate`, and never print the link (its `ToString` does not).
+  Answers are closed sets
   (`GraphDeltaAnswer`, `GraphEventAnswer`, `GraphInstancesAnswer`), and
   reading one never throws. The resilience handler repeats a 5xx or a timeout,
   never a 429 or a 503 with `Retry-After`: those come back as `Throttled`, and

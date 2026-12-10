@@ -16,7 +16,7 @@ public interface IGraphCalendarClient
 
     // A next or delta link as Graph gave it. Any link that is not HTTPS on graph.microsoft.com is SyncStateRejected
     // without a request.
-    Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, Uri nextOrDeltaLink, CancellationToken cancellationToken);
+    Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, GraphLink nextOrDeltaLink, CancellationToken cancellationToken);
 
     // GET /v1.0/me/events/{id}.
     Task<GraphEventAnswer> GetEventAsync(string accessToken, Guid connectionId, string eventId, CancellationToken cancellationToken);
@@ -29,7 +29,7 @@ public interface IGraphCalendarClient
         string seriesMasterId,
         DateTime windowStartUtc,
         DateTime windowEndUtc,
-        Uri? nextLink,
+        GraphLink? nextLink,
         CancellationToken cancellationToken);
 }
 
@@ -52,14 +52,14 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         return DeltaAnswer(reply, isFirstRequest: true);
     }
 
-    public async Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, Uri nextOrDeltaLink, CancellationToken cancellationToken)
+    public async Task<GraphDeltaAnswer> FollowAsync(string accessToken, Guid connectionId, GraphLink nextOrDeltaLink, CancellationToken cancellationToken)
     {
         if (!GraphCalendarApi.IsGraphLink(nextOrDeltaLink))
         {
             return new GraphDeltaAnswer.SyncStateRejected(0, LinkRefused);
         }
 
-        var reply = await SendAsync(accessToken, connectionId, nextOrDeltaLink, isDelta: true, cancellationToken);
+        var reply = await SendAsync(accessToken, connectionId, nextOrDeltaLink.Address, isDelta: true, cancellationToken);
         return DeltaAnswer(reply, isFirstRequest: false);
     }
 
@@ -87,7 +87,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
         string seriesMasterId,
         DateTime windowStartUtc,
         DateTime windowEndUtc,
-        Uri? nextLink,
+        GraphLink? nextLink,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(seriesMasterId);
@@ -96,7 +96,7 @@ public sealed class GraphCalendarClient(HttpClient httpClient, GraphMailboxGate 
             return new GraphInstancesAnswer.Refused(0, LinkRefused);
         }
 
-        var address = nextLink ?? new Uri(
+        var address = nextLink?.Address ?? new Uri(
             $"v1.0/me/events/{Uri.EscapeDataString(seriesMasterId)}/instances?{Window(windowStartUtc, windowEndUtc)}&$top={GraphCalendarApi.PageSize}",
             UriKind.Relative);
         var reply = await SendAsync(accessToken, connectionId, address, isDelta: false, cancellationToken);

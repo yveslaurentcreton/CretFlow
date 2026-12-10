@@ -254,7 +254,7 @@ public sealed class GraphCalendarTests : IDisposable
         await client.ListInstancesAsync(AccessToken, ConnectionId, series, WindowStart, WindowEnd, nextLink: null, TestContext.Current.CancellationToken);
 
         // Assert
-        var deltaToken = round.DeltaLink!.Query[(round.DeltaLink.Query.IndexOf('=', StringComparison.Ordinal) + 1)..];
+        var deltaToken = round.DeltaLink!.Value[(round.DeltaLink.Value.IndexOf('=', StringComparison.Ordinal) + 1)..];
         string[] values = [single, series, deltaToken, "Contoso review", "Fabrikam weekly", "Northwind Traders office", "Agenda for Fabrikam", AccessToken, "/me/events/", "calendarView"];
         Assert.All(application.Logs.Entries, entry => Assert.All(values, value => Assert.DoesNotContain(value, entry.Message, StringComparison.Ordinal)));
     }

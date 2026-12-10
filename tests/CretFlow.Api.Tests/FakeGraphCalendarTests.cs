@@ -421,7 +421,7 @@ public sealed class FakeGraphCalendarTests
         // Act
         var gone = await client.FollowAsync(AccessToken, ConnectionId, round.DeltaLink, TestContext.Current.CancellationToken);
         var notFound = await client.FollowAsync(AccessToken, ConnectionId, round.DeltaLink, TestContext.Current.CancellationToken);
-        var unknown = await client.FollowAsync(AccessToken, ConnectionId, new Uri($"{FakeGraphCalendar.BaseUrl}me/calendarView/delta?$deltatoken=state-999999"), TestContext.Current.CancellationToken);
+        var unknown = await client.FollowAsync(AccessToken, ConnectionId, Link($"{FakeGraphCalendar.BaseUrl}me/calendarView/delta?$deltatoken=state-999999"), TestContext.Current.CancellationToken);
         var stillValid = await client.FollowAsync(AccessToken, ConnectionId, round.DeltaLink, TestContext.Current.CancellationToken);
 
         // Assert
@@ -587,6 +587,8 @@ public sealed class FakeGraphCalendarTests
         Assert.Equal("Contoso review", graphEvent.Subject);
     }
 
+    private static GraphLink Link(string value) => GraphLink.TryCreate(value, out var link) ? link : throw new ArgumentException("Not a link.", nameof(value));
+
     private GraphCalendarClient Client() =>
         new(new HttpClient(_graph.CreateHandler()) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
 
@@ -616,7 +618,7 @@ public sealed class FakeGraphCalendarTests
         }
     }
 
-    private async Task<Round> FollowAsync(Uri deltaLink)
+    private async Task<Round> FollowAsync(GraphLink deltaLink)
     {
         var client = Client();
         var pages = new List<GraphDeltaAnswer.Page>();
@@ -638,7 +640,7 @@ public sealed class FakeGraphCalendarTests
     {
         var client = Client();
         var events = new List<GraphEvent>();
-        Uri? nextLink = null;
+        GraphLink? nextLink = null;
         do
         {
             var page = Assert.IsType<GraphInstancesAnswer.Page>(await client.ListInstancesAsync(AccessToken, ConnectionId, seriesId, WindowStart, WindowEnd, nextLink, TestContext.Current.CancellationToken));
@@ -650,7 +652,7 @@ public sealed class FakeGraphCalendarTests
         return events;
     }
 
-    private sealed record Round(IReadOnlyList<GraphDeltaAnswer.Page> Pages, Uri DeltaLink)
+    private sealed record Round(IReadOnlyList<GraphDeltaAnswer.Page> Pages, GraphLink DeltaLink)
     {
         public IReadOnlyList<GraphEvent> Events => [.. Pages.SelectMany(page => page.Events)];
 

@@ -28,7 +28,7 @@ public sealed class GraphCalendarClientTests
 
         // Assert
         var page = Assert.IsType<GraphDeltaAnswer.Page>(answer);
-        Assert.Equal(new Uri("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1"), page.DeltaLink);
+        Assert.Equal("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1", page.DeltaLink?.Value);
         var request = Assert.Single(_requests);
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2026-12-03T00%3A00%3A00Z&endDateTime=2027-04-09T00%3A00%3A00Z", request.Uri);
@@ -148,7 +148,7 @@ public sealed class GraphCalendarClientTests
         var client = Client(response);
 
         // Act
-        var answer = await client.FollowAsync(AccessToken, ConnectionId, new Uri("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1"), TestContext.Current.CancellationToken);
+        var answer = await client.FollowAsync(AccessToken, ConnectionId, Link("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1"), TestContext.Current.CancellationToken);
 
         // Assert
         Assert.IsType(expected, answer);
@@ -164,7 +164,7 @@ public sealed class GraphCalendarClientTests
             Json(HttpStatusCode.Gone, ""),
             Json(HttpStatusCode.BadRequest, """{"error":{"code":"syncStateNotFound"}}"""),
             Json(HttpStatusCode.Forbidden, """{"error":{"code":"synthetic-unreadable-value with spaces"}}"""));
-        var link = new Uri("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
+        var link = Link("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
 
         // Act
         var gone = await client.FollowAsync(AccessToken, ConnectionId, link, TestContext.Current.CancellationToken);
@@ -201,7 +201,7 @@ public sealed class GraphCalendarClientTests
     {
         // Arrange
         var client = new GraphCalendarClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.RequestTimeout, ""))) { BaseAddress = GraphCalendarApi.BaseAddress }, new GraphMailboxGate());
-        var link = new Uri("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
+        var link = Link("https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=state-1");
 
         // Act
         var round = await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken);
@@ -309,7 +309,7 @@ public sealed class GraphCalendarClientTests
     {
         // Arrange
         var client = Client();
-        var link = withUserInfo ? new UriBuilder(address) { UserName = "alex" }.Uri : new Uri(address);
+        var link = Link(withUserInfo ? new UriBuilder(address) { UserName = "alex" }.Uri.AbsoluteUri : address);
 
         // Act
         var delta = await client.FollowAsync(AccessToken, ConnectionId, link, TestContext.Current.CancellationToken);
@@ -415,6 +415,33 @@ public sealed class GraphCalendarClientTests
         Assert.IsAssignableFrom<OperationCanceledException>(cancelled);
     }
 
+    // The string a caller stores is the link as Graph sent it: escaped characters (%7E included, which a plain Uri
+    // would unescape) and a literal + survive the answer, the store and FollowAsync byte for byte, and the carrier's
+    // ToString shows none of it.
+    [Fact]
+    public async Task DeltaLink_TokenWithEscapes_SurvivesTheStoreAndFollowAsyncByteForByte()
+    {
+        // Arrange
+        const string Sent = "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=synthetic%2Btoken%2Fpart%3D%3D+more%7Eend";
+        var body = $$"""{"value":[],"@odata.deltaLink":"{{Sent}}"}""";
+        var client = Client(Json(HttpStatusCode.OK, body), Json(HttpStatusCode.OK, body));
+
+        // Act
+        var link = Assert.IsType<GraphDeltaAnswer.Page>(await client.StartRoundAsync(AccessToken, ConnectionId, WindowStart, WindowEnd, TestContext.Current.CancellationToken)).DeltaLink!;
+        var stored = link.Value;
+        var restored = GraphLink.TryCreate(stored, out var read) ? read : null;
+        var followed = await client.FollowAsync(AccessToken, ConnectionId, restored!, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(Sent, stored);
+        Assert.Equal(link, restored);
+        Assert.IsType<GraphDeltaAnswer.Page>(followed);
+        Assert.Equal(Sent, _requests[1].Uri);
+        Assert.Equal(Sent[Sent.IndexOf("/v1.0", StringComparison.Ordinal)..], _requests[1].PathAndQuery);
+        Assert.DoesNotContain("deltatoken", link.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("deltatoken", followed.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ToString_EventAndPages_ShowNoCalendarContentAndNoLink()
     {
@@ -431,7 +458,7 @@ public sealed class GraphCalendarClientTests
             BodyContent = $"{Marker}-body",
             OnlineMeetingJoinUrl = $"https://teams.example.com/{Marker}",
         };
-        var link = new Uri($"https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken={Marker}");
+        var link = Link($"https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken={Marker}");
 
         // Act
         string[] texts =
@@ -446,6 +473,8 @@ public sealed class GraphCalendarClientTests
         Assert.All(texts, text => Assert.DoesNotContain(Marker, text, StringComparison.Ordinal));
     }
 
+    private static GraphLink Link(string value) => GraphLink.TryCreate(value, out var link) ? link : throw new ArgumentException("Not a link.", nameof(value));
+
     private GraphCalendarClient Client(params HttpResponseMessage[] responses)
     {
         var queue = new Queue<HttpResponseMessage>(responses);
@@ -459,7 +488,7 @@ public sealed class GraphCalendarClientTests
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string body) =>
         new(statusCode) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    private sealed record RecordedRequest(HttpMethod Method, string Uri, string? Authorization, IReadOnlyList<string> Prefer);
+    private sealed record RecordedRequest(HttpMethod Method, string Uri, string PathAndQuery, string? Authorization, IReadOnlyList<string> Prefer);
 
     private sealed class Stub(List<RecordedRequest> requests, Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
@@ -469,7 +498,7 @@ public sealed class GraphCalendarClientTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var prefer = request.Headers.TryGetValues("Prefer", out var values) ? values.ToList() : [];
-            _recorded.Add(new RecordedRequest(request.Method, request.RequestUri!.AbsoluteUri, request.Headers.Authorization?.ToString(), prefer));
+            _recorded.Add(new RecordedRequest(request.Method, request.RequestUri!.AbsoluteUri, request.RequestUri.PathAndQuery, request.Headers.Authorization?.ToString(), prefer));
             return Task.FromResult(_answer(request));
         }
     }
