@@ -26,6 +26,13 @@ internal sealed record ListConnectionsResponse(IReadOnlyList<ListConnectionsResp
 
         public required DateOnly? SecretExpiresOn { get; init; }
 
+        // secretExpiresSoon or secretExpired by today's UTC date (REQ-012), else null.
+        public required string? Warning { get; init; }
+
+        // unknown for a secret that can have an expiry date but has none, else null. Named secretExpiry in the API.
+        [System.Text.Json.Serialization.JsonPropertyName("secretExpiry")]
+        public required string? ExpiryDateStatus { get; init; }
+
         public required IReadOnlyList<string> GrantedScopes { get; init; }
 
         public required IReadOnlyList<string> RequiredScopes { get; init; }
@@ -66,6 +73,13 @@ internal sealed record GetConnectionResponse
 
     public required DateOnly? SecretExpiresOn { get; init; }
 
+    // secretExpiresSoon or secretExpired by today's UTC date (REQ-012), else null.
+    public required string? Warning { get; init; }
+
+    // unknown for a secret that can have an expiry date but has none, else null. Named secretExpiry in the API.
+    [System.Text.Json.Serialization.JsonPropertyName("secretExpiry")]
+    public required string? ExpiryDateStatus { get; init; }
+
     public required IReadOnlyList<string> GrantedScopes { get; init; }
 
     public required IReadOnlyList<string> RequiredScopes { get; init; }
@@ -104,6 +118,13 @@ internal sealed record CreateConnectionResponse
     public required bool SecretSet { get; init; }
 
     public required DateOnly? SecretExpiresOn { get; init; }
+
+    // secretExpiresSoon or secretExpired by today's UTC date (REQ-012), else null.
+    public required string? Warning { get; init; }
+
+    // unknown for a secret that can have an expiry date but has none, else null. Named secretExpiry in the API.
+    [System.Text.Json.Serialization.JsonPropertyName("secretExpiry")]
+    public required string? ExpiryDateStatus { get; init; }
 
     public required IReadOnlyList<string> GrantedScopes { get; init; }
 

@@ -4,15 +4,20 @@ using Microsoft.Extensions.Options;
 
 namespace CretFlow.Api.Connections;
 
-// Saves the app details of a new connection, which stays Pending until its first authorization.
+// Saves the app details of a new connection, which stays Pending until its first authorization. A secret that expires
+// within 30 days raises its expiry item in the same save (REQ-012).
 internal sealed partial class CreateConnection(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
     AuthorizationProfiles profiles,
     ICredentialProtector protector,
+    ConnectionAttention attention,
+    TimeProvider timeProvider,
     IOptions<CretFlowOptions> options,
     ILogger<CreateConnection> logger)
 {
+    private readonly ConnectionAttention _attention = attention;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IConnectionRepository _connections = connections;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly AuthorizationProfiles _profiles = profiles;
@@ -46,6 +51,7 @@ internal sealed partial class CreateConnection(
         var appDetails = new ConnectionAppDetails(valid.Settings, protectedSecret, request.SecretExpiresOn);
         var connection = Connection.Create(Guid.NewGuid(), request.Provider, request.Label, appDetails, profile.GetRequiredScopes(valid.Settings));
         _connections.Add(connection);
+        await _attention.CheckSecretAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         LogCreated(_logger, connection.Id, connection.Provider);
         return new CreateConnectionOutcome.Created(connection);

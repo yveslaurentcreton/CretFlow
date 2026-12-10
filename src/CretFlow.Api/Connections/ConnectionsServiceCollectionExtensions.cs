@@ -19,6 +19,7 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<ReplaceConnectionSecret>();
         services.AddScoped<RemoveConnection>();
         services.AddScoped<CheckStoredCredentials>();
+        services.AddScoped<CheckSecretExpiry>();
         services.AddScoped<StartAuthorization>();
         services.AddScoped<CompleteAuthorization>();
         services.AddScoped<GetAuthorization>();
@@ -44,6 +45,7 @@ internal static class ConnectionsServiceCollectionExtensions
 
         // After the database start and the instance lease (AddData), before the application takes requests.
         services.AddHostedService<StoredCredentialsCheck>();
+        services.AddHostedService<SecretExpiryCheck>();
         services.AddHostedService<OldAuthorizationsCleanup>();
         return services;
     }

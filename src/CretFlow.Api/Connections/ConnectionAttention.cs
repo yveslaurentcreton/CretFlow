@@ -14,7 +14,7 @@ internal sealed class ConnectionAttention(AttentionItems items)
     private readonly AttentionItems _items = items;
 
     // The connection was just set aside; failure is what the refresh learned, if a refresh set it aside.
-    public Task NeedsReauthorizationAsync(Connection connection, RefreshFailure? failure, DateTime now, CancellationToken cancellationToken)
+    public Task<bool> NeedsReauthorizationAsync(Connection connection, RefreshFailure? failure, DateTime now, CancellationToken cancellationToken)
     {
         var details = new AttentionDetails
         {
@@ -34,11 +34,12 @@ internal sealed class ConnectionAttention(AttentionItems items)
     public Task<bool> StillNeedsReauthorizationAsync(Connection connection, DateTime now, CancellationToken cancellationToken) =>
         _items.SeeAgainAsync(AttentionKinds.ConnectionReauthorizationRequired, Subject(connection), now, cancellationToken);
 
-    public Task ConnectedAsync(Connection connection, DateTime now, CancellationToken cancellationToken) =>
+    public Task<bool> ConnectedAsync(Connection connection, DateTime now, CancellationToken cancellationToken) =>
         _items.ResolveAsync(AttentionKinds.ConnectionReauthorizationRequired, Subject(connection), now, cancellationToken);
 
-    // REQ-012: from 30 days before the secret's expiry date until a later date or none is entered.
-    public Task CheckSecretAsync(Connection connection, DateTime now, CancellationToken cancellationToken)
+    // REQ-012: from 30 days before the secret's expiry date until a later date or none is entered. True when it opened
+    // or resolved the item.
+    public Task<bool> CheckSecretAsync(Connection connection, DateTime now, CancellationToken cancellationToken)
     {
         if (connection.SecretWarningOn(DateOnly.FromDateTime(now)) is not { } warning)
         {

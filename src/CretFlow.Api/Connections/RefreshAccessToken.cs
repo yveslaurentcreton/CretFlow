@@ -11,7 +11,9 @@ namespace CretFlow.Api.Connections;
 // other failure leaves the connection as it is (REQ-010). Every save runs under the
 // connection's version check: one that loses to another writer of the connection, such as a re-authorization, discards
 // what this refresh learned, so the outcome is TemporarilyUnavailable and the next refresh uses what that writer
-// stored.
+// stored. The one refresh directly after the secret of a connection rejected for its client was replaced is the only
+// one sent for a connection that needs re-authorization: success connects it again and resolves its item, a failure for
+// good keeps it set aside with what the provider answered now.
 internal sealed partial class RefreshAccessToken(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
@@ -47,6 +49,22 @@ internal sealed partial class RefreshAccessToken(
             return new TokenRefreshOutcome.ReauthorizationRequired(reason);
         }
 
+        return await RefreshAsync(connection, storedRefreshToken, cancellationToken);
+    }
+
+    // The connection is the one whose secret this unit of work just replaced and saved.
+    public async Task<TokenRefreshOutcome> RefreshAfterSecretReplacedAsync(Connection connection, CancellationToken cancellationToken)
+    {
+        if (!connection.AwaitsRefreshAfterSecretReplaced || connection.RefreshToken is not { } storedRefreshToken)
+        {
+            return new TokenRefreshOutcome.TemporarilyUnavailable("the connection does not wait for a refresh after its secret was replaced");
+        }
+
+        return await RefreshAsync(connection, storedRefreshToken, cancellationToken);
+    }
+
+    private async Task<TokenRefreshOutcome> RefreshAsync(Connection connection, ProtectedCredential storedRefreshToken, CancellationToken cancellationToken)
+    {
         if (_profiles.Find(connection.Provider) is not { } profile)
         {
             return new TokenRefreshOutcome.TemporarilyUnavailable("no authorization profile for the provider");
@@ -132,11 +150,17 @@ internal sealed partial class RefreshAccessToken(
         }
 
         var now = _timeProvider.GetUtcNow();
+        var wasSetAside = connection.State is ConnectionState.ReauthorizationRequired;
         var newRefreshToken = response.RefreshToken is { Length: > 0 } rotated ? _protector.Protect(CredentialKind.RefreshToken, rotated) : (ProtectedCredential?)null;
         var grantExpiresAt = accepted.GrantLifetime is { } lifetime ? (now + lifetime).UtcDateTime : (DateTime?)null;
         if (connection.RecordRefresh(newRefreshToken, accepted.GrantedScopes, now.UtcDateTime, grantExpiresAt) is ConnectionChange.Refused)
         {
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
+        }
+
+        if (wasSetAside)
+        {
+            await _attention.ConnectedAsync(connection, now.UtcDateTime, cancellationToken);
         }
 
         try
@@ -145,11 +169,17 @@ internal sealed partial class RefreshAccessToken(
         }
         catch (ConcurrentUpdateException)
         {
+            _unitOfWork.DiscardChanges();
             LogLostToAnotherWriter(_logger, connection.Id);
             return new TokenRefreshOutcome.TemporarilyUnavailable("the connection changed during the refresh");
         }
 
         LogRefreshed(_logger, connection.Id, newRefreshToken is not null);
+        if (wasSetAside)
+        {
+            LogConnectedAfterSecretReplaced(_logger, connection.Id);
+        }
+
         return new TokenRefreshOutcome.Refreshed(CachedAccessToken.From(response, now), connection.Version);
     }
 
@@ -206,6 +236,9 @@ internal sealed partial class RefreshAccessToken(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The access token of connection {ConnectionId} was refreshed; a new refresh token was stored: {Rotated}")]
     private static partial void LogRefreshed(ILogger logger, Guid connectionId, bool rotated);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connection {ConnectionId} is connected again: the refresh after its secret was replaced succeeded")]
+    private static partial void LogConnectedAfterSecretReplaced(ILogger logger, Guid connectionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The refresh of connection {ConnectionId} was discarded: the connection changed while the token endpoint answered or before its outcome was saved")]
     private static partial void LogLostToAnotherWriter(ILogger logger, Guid connectionId);

@@ -14,6 +14,10 @@ internal interface IConnectionRepository
 
     void Add(Connection connection);
 
+    // Saves the connection under its version check although nothing of it changed, for a change that depends on what
+    // was read of it: the save then loses to another writer that changed it since.
+    void MarkChanged(Connection connection);
+
     // Removes the connection with its calendars and pending authorizations.
     void Remove(Connection connection);
 }
