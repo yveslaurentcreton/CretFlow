@@ -178,6 +178,20 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   opens that connection's re-authorization asking for `Calendars.Read`; the
   sign-in starts only when the owner continues, and no other value is taken
   from the address.
+- The activity screen (`src/screens/activity/`, `/activity`) reads the
+  history through `src/api/runs.ts`: the runs a page of 50 at a time ("Older
+  runs"), with quiet hours that a page end cut joined again (`appendPage`) and
+  quiet hours of one flow in a row shown as one line (`foldQuiet`); a run's
+  items on "Show items" (`GET /api/runs/{id}`), at most 50 rendered at once;
+  the search by title; and one appointment's history in a side panel. The
+  sentences come from `describeItem(item, timeZone)` in `describe.ts`, from the
+  action and the changed fields, in the browser's time zone. `after: null` on
+  a title or location is "not kept", `beforeKept: false` "earlier value not
+  kept", never empty. The address holds only ids and the outcome word
+  (`?flow=`, `?outcome=failed`, `?run=`, `?link=`): titles and locations, and
+  the search text, stay out of the address, the console and the browser's
+  storage. The first page is read again while only it is shown (5 seconds
+  while a run is under way, else 30).
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,

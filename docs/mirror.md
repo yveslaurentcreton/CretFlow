@@ -1,10 +1,11 @@
 # The calendar mirror
 
-The calendar mirror is not released yet, and its screens are still being
-built. This page describes what a mirror will show of each appointment and how
-it reaches Google, as the current development version does it. Its other parts
-(the target check against manual changes in Google, pauses and deletion)
-follow.
+The calendar mirror is not released yet. This page describes, in the words of
+the screens, what a mirror shows of each appointment, what CretFlow reads and
+writes, what it keeps, and where you see what it did, as the current
+development version does it. The guard against mass removals, pauses and the
+stop marker, deleting a flow and the check against changes you make in Google
+are still being built; their sections follow with them.
 
 ## What a mirror shows
 
@@ -41,6 +42,10 @@ Each mark can be changed in the flow's settings, for example to `(?)`.
 | Title, time and location (default) | the subject, with its mark | the location | the join link, the organizer, the number of attendees and the "Open in Outlook" link |
 | Full | the subject, with its mark | the location | as above, followed by the appointment's text |
 
+- "Full" needs the `Calendars.Read` permission on the Microsoft 365
+  connection; the other levels need only `Calendars.ReadBasic`. A flow is not
+  saved at "Full" until its connection is re-authorized for that permission
+  ([Setting up Microsoft 365](microsoft365-setup.md)).
 - When an online meeting has no location, its join link is the location.
 - The number of attendees reads "4 attendees"; it is left out when the
   organizer has hidden the attendee list. Names and addresses of attendees are
@@ -127,6 +132,20 @@ account, as the current development version reads them:
   When Google's daily usage limit is reached, or the target calendar is gone,
   or the Google connection needs re-authorization, the flow pauses.
 
+## What CretFlow connects to
+
+CretFlow sends requests only to these hosts, so you can restrict outbound
+traffic to them ([Outbound connections](outbound-hosts.md)):
+
+| Host | For |
+| --- | --- |
+| `login.microsoftonline.com` | Microsoft 365 sign-in and tokens |
+| `graph.microsoft.com` | reading the Microsoft 365 calendar |
+| `oauth2.googleapis.com` | Google tokens |
+| `accounts.google.com` | Google sign-in, reached by your browser only |
+| `www.googleapis.com` | writing the Google calendar |
+| the OTLP endpoint, when you configure one | logs, traces and metrics |
+
 ## What CretFlow keeps
 
 A mirror is written only when what it shows, or your answer to the
@@ -146,3 +165,39 @@ backup was taken. A backup taken after the job holds nothing that the job
 removed. A backup taken before it keeps the subjects and locations it held
 until that backup is removed: a daily backup after seven days, a backup from
 before a schema upgrade, or a copy you made elsewhere, only when you remove it.
+
+## Seeing what CretFlow did
+
+**Activity** in the sidebar lists every run of every flow, newest first and
+grouped by day, in your browser's time zone. Each run shows when it started,
+its flow, why it ran ("Scheduled", "Run now", "Re-baseline", "Re-baseline:
+delta state rejected" when Microsoft 365 no longer knew where the last read
+ended, "Retry"), how it ended and what it changed, such as "2 created, 1
+updated, 1 failed". Checks that changed nothing are folded: the hours of one
+flow in a row become one line, for example "90 quiet checks between 07:00 and
+09:58".
+
+- **Show items** opens a run's items under it, each as a sentence: "Weekly
+  sync created", "Weekly sync moved from 10:00 to 11:00", "Weekly sync renamed
+  to Weekly sync and demo", "Weekly sync: response accepted, unanswered mark
+  removed", "Weekly sync removed", "Weekly sync retired: left the window",
+  "Weekly sync recreated after it was deleted in Google". An update also lists
+  each changed field as before and after. An item without a title, because
+  the flow is at "Busy only" or the title retention has passed, reads "An
+  event", for example "An event moved from 10:00 to 11:00".
+- A **failed** item says what went wrong in plain words and gives its code,
+  such as `google.403.rateLimitExceeded`; CretFlow tries it again at the next
+  run. A run that could not read the calendar at all says so, and changed
+  nothing.
+- **History** on an item opens that appointment's history: whether it is
+  mirrored, retired or removed, and every change CretFlow recorded for it
+  across runs, newest first, each with a link to its run.
+- The filters show one flow, or only what failed. **Older runs** loads the
+  next part of the list. The flow page links to its flow's activity.
+- **Search by title** finds the appointments whose title the history still
+  keeps, within the title retention.
+
+A title or location that is no longer kept is shown as "not kept", never as
+empty; a change whose earlier value is no longer kept says "earlier value not
+kept". Titles and locations appear on this screen only: they are not put in
+the page's address or stored in your browser.
