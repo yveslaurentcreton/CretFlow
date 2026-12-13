@@ -6,7 +6,8 @@ namespace CretFlow.Api.Runs;
 
 // Records the end of the run in one transaction: the new cursor (only when every item is applied or in the retry set),
 // the run with its counts per node, and the flow's last run and next due time, with jitter (DueTimes) and from the
-// interval of the flow's current definition. A stop pauses the flow for its reason,
+// interval of the flow's current definition. A held run keeps the cursor and pauses the flow for its held removals
+// (HeldRemovalsRecord). A stop pauses the flow for its reason,
 // except a spent throttle budget; a flow that is no longer active (the owner disabled it during the run) is not paused,
 // since Flow.Pause allows only an active flow. The flow is read fresh, so a change the owner saved during the run is
 // kept; a save that loses to another writer once is tried again on fresh data, and one that loses twice ends the run
@@ -17,6 +18,7 @@ internal sealed partial class FinishStep(
     IUnitOfWork unitOfWork,
     InstanceLeaseHolder lease,
     IRunHooks hooks,
+    HeldRemovalsRecord heldRemovals,
     TimeProvider timeProvider,
     ILogger<FinishStep> logger,
     FlowFailureAttention attention) : IRunStep
@@ -28,6 +30,7 @@ internal sealed partial class FinishStep(
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly InstanceLeaseHolder _lease = lease;
     private readonly IRunHooks _hooks = hooks;
+    private readonly HeldRemovalsRecord _heldRemovals = heldRemovals;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<FinishStep> _logger = logger;
     private readonly FlowFailureAttention _attention = attention;
@@ -64,6 +67,8 @@ internal sealed partial class FinishStep(
                     flow.Pause(pause, now);
                     await _attention.PausedAsync(flow.Id, pause, now, CancellationToken.None);
                 }
+
+                await _heldRemovals.RecordAsync(run, flow, movesCursor, now);
 
                 // From the definition saved now, which the owner may have changed during the run.
                 flow.RecordRun(now, movesCursor, DueTimes.Next(now, DueTimes.IntervalOf(() => flow.Definition), Random.Shared));
@@ -120,6 +125,7 @@ internal sealed partial class FinishStep(
     private static RunOutcome Outcome(RunState run) => run.End switch
     {
         RunEnd.Failed => RunOutcome.Failed,
+        RunEnd.Held => RunOutcome.Held,
         RunEnd.Stopped when run.StopReason is StopReason.ThrottleBudgetSpent => RunOutcome.Throttled,
         RunEnd.Stopped => RunOutcome.Paused,
         _ when run.Total.Failed > 0 => RunOutcome.FailedItems,

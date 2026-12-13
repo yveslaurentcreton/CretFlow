@@ -26,9 +26,10 @@ defaults:
   needs the `Calendars.Read` permission on the Microsoft 365 connection.
 - **Google calendar**: reminders, and the marker event that says when the flow
   stopped mirroring, with its delay (5 to 1,440 minutes).
-- **Safety**: the mass-deletion guard. A re-baseline that would remove more
-  mirrored events than both the percentage and the number pauses the flow and
-  asks you first.
+- **Safety**: the mass-deletion guard (1 to 10,000 events, 1 to 100 percent).
+  A run that would remove more mirrored events than both the number and the
+  percentage of the mirrored events in the window applies nothing, pauses the
+  flow and asks you first.
 
 **Create flow** creates the flow disabled and opens its page.
 
@@ -68,7 +69,8 @@ the settings, which **Save** stores as a new version.
   here, the action: **Re-authorize** for a connection that must be signed in
   again, or **Choose a calendar** for a missing target calendar. Removals held
   by the mass-deletion guard and the Google usage limit have no action on this
-  page yet.
+  page yet; the API already answers "Remove them" and "Keep them" for held
+  removals (see [What CretFlow reads](mirror.md#what-cretflow-reads)).
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which

@@ -110,6 +110,12 @@ internal sealed class Flow
         ClearPause();
     }
 
+    // The owner chose "Remove them" for removals the guard held: the next run applies them whatever their count, while
+    // other removals still count (REQ-028). The run clears it once it moved the cursor, or when it held again.
+    public void WaiveGuardForNextRun() => GuardWaivedForNextRun = true;
+
+    public void ClearGuardWaiver() => GuardWaivedForNextRun = false;
+
     // Remove: from any state but Deleting, the mirrors are removed before the flow is deleted. Keep: only a disabled
     // flow, or one whose removal is stuck, and the caller then deletes the flow; an active or paused flow is disabled
     // first.
@@ -177,7 +183,8 @@ internal sealed class Flow
         NextDueAt = nextDueAt;
     }
 
-    // The owner wants the next run now: after a resume, or to try abandoned items again.
+    // The owner wants the next run now: after a resume, after a decision on held removals, or to try abandoned items
+    // again.
     public void MakeDue(DateTime now) => NextDueAt = now;
 
     // Stores the trigger's new cursor once every item of its batch is applied or in the retry set. After a

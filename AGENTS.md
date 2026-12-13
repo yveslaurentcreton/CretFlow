@@ -632,7 +632,9 @@ catalogue and the endpoints.
 - Endpoints under `/api/flows` ("Run now" included, see Runs) are mapped on
   the group that `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
   `FlowsInstanceNotActiveTests` fails for an endpoint without it.
-  `GET /api/node-types` reads nothing stored and is outside the gate.
+  `GET /api/node-types` reads nothing stored and is outside the gate; beside
+  the node types it answers `flowSettings`, the declaration of the flow's own
+  settings (the guard's range and defaults).
 - `CalendarMirrorTemplate` (`calendarMirror`) builds a new flow: its settings
   are one object of every setting with a default of the three nodes, by the
   name its node declares, and the flow's `guard`; the action's calendar is
@@ -730,7 +732,8 @@ catalogue and the endpoints.
 
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
   through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
-  `RetryStep`, `ShapeStep`, `GuardStep`, `ApplyStep`, `FinishStep`. A new step is a class
+  `RetryStep`, `ShapeStep`, `ReconcileStep`, `GuardStep`, `ApplyStep`,
+  `FinishStep`. A new step is a class
   implementing `IRunStep` and one line in that list. Once a step ends the run
   (a stop, a failed read), only `FinishStep` still runs. It is not called
   from HTTP; the caller creates a scope and passes the application's stopping
@@ -776,6 +779,35 @@ catalogue and the endpoints.
   item. `POST /api/flows/{id}/retry-items/retry` resets every abandoned item
   to attempt 0, due now, resolves the item and makes an active flow due now
   (`204`, `404`; a flow being deleted `409` `flowDeleting`).
+- The source-side reconcile and the mass-deletion guard (REQ-027, REQ-028):
+  for a snapshot, `ReconcileStep` splits the active links the snapshot lacks
+  by the batch's window (ended before it: retire; inside: candidate; at or
+  after its end: left alone) and writes nothing. `GuardStep` counts confirmed
+  removals and filtered-out upserts with an active link plus the candidates;
+  the threshold is the larger of the flow's `guard.minimum` and
+  `guard.percent` of the active links overlapping the window, rounded up
+  (`GuardStep.Threshold`). Above it the run is held (`RunEnd.Held`), unless
+  `Flow.GuardWaivedForNextRun` is set and the removals other than those whose
+  links are still marked held are within the threshold (the waiver approves
+  what the owner saw, nothing more; a waived run held again clears it):
+  nothing is applied, and `FinishStep` records the outcome `held` with note `removalsHeld`, keeps the cursor and, through
+  `HeldRemovalsRecord`, pauses the flow (`removalsHeld`), sets
+  `Link.HeldForRemovalAt` on exactly the counted links and raises one
+  `flow.removalsHeld` item (subject `flow`, details `count` and `threshold`)
+  in the same save. Otherwise `ReconcileConfirmation` saves the retirements
+  (run item `retired`) and reads each candidate with `ReadOneAsync`; what it
+  answers joins the batch after its other items (a removal, an upsert that is
+  shaped and applied, an unreadable item), and an exception is that item's
+  failure, coded `reconcile.{exception type}`. A run that moves the cursor
+  releases every hold, resolves the item and clears a waiver it used.
+  `POST /api/flows/{id}/held-removals/remove` (waives the guard for the held
+  removals until a run moved the cursor) and `.../keep` (retires the held
+  links) resume the flow, resolve the item and make the flow due now: `204`, `404`, or `409` `nothingHeld` when
+  the flow is not paused for held removals. The attention list adds
+  `heldRemovals` to an open item: the held links grouped by series id (single
+  events last, under `seriesId: null`), each with its start and the title its
+  run items last recorded within the title retention; the item stores no
+  title.
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
   except `ThrottleBudgetSpent`; the cursor stays. A pause for `GoogleQuota`
   raises `flow.googleUsageLimit` (provider code `quotaExceeded`) in the same

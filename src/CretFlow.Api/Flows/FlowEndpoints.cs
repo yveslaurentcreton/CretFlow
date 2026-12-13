@@ -20,6 +20,7 @@ internal static class FlowEndpoints
         flows.MapPut("/{id:guid}/definition", SaveDefinitionAsync);
         flows.MapGet("/{id:guid}/versions", ListVersionsAsync);
         flows.MapRunNow();
+        flows.MapHeldRemovals();
         flows.MapRetrySet();
         flows.MapFlowDeletion();
         endpoints.MapFlowManagementEndpoints(flows);
@@ -32,7 +33,8 @@ internal static class FlowEndpoints
             ConnectionApiValues.Of(type.Kind),
             type.ConnectionProvider,
             type.SettingsSchema,
-            type.DefaultSettings))]));
+            type.DefaultSettings))],
+            new ListNodeTypesResponse.Settings(FlowSettings.Declaration.Schema, FlowSettings.Declaration.Defaults)));
 
     private static async Task<Results<Ok<GetFlowResponse>, NotFound>> GetAsync(Guid id, GetFlow getFlow, CancellationToken cancellationToken)
     {

@@ -68,9 +68,18 @@ internal sealed class Link
         LastSyncAt = now;
     }
 
-    // The mirror stays on the target and is no longer followed, such as an event that left the window on the past
-    // side (S-025).
-    public void Retire() => State = LinkState.Retired;
+    // The mirror stays on the target and is no longer followed: an event that left the window on the past side, or a
+    // held removal the owner chose to keep (S-025).
+    public void Retire()
+    {
+        State = LinkState.Retired;
+        HeldForRemovalAt = null;
+    }
+
+    // The mass-deletion guard held this link's removal (REQ-028).
+    public void Hold(DateTime now) => HeldForRemovalAt = now;
+
+    public void ReleaseHold() => HeldForRemovalAt = null;
 
     public LinkEntry ToEntry() => new()
     {
@@ -90,3 +99,7 @@ internal enum LinkState
     Active,
     Retired,
 }
+
+// What the reconcile and the guard need of an active link: no content, as the link holds none. IsHeld: an earlier run's
+// guard held its removal, and the owner has not decided otherwise yet.
+internal sealed record ActiveLink(Guid Id, string SourceKey, DateTime StartUtc, DateTime EndUtc, string? SeriesId, bool IsHeld);
