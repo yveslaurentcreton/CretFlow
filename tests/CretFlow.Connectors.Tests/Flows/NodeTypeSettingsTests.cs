@@ -13,7 +13,7 @@ namespace CretFlow.Connectors.Tests.Flows;
 public sealed class NodeTypeSettingsTests
 {
     private static readonly Microsoft365CalendarChangesNodeType Trigger = new(new GraphCalendarClient(new HttpClient(), new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance));
-    private static readonly GoogleCalendarMirrorNodeType Action = new();
+    private static readonly GoogleCalendarMirrorNodeType Action = GoogleMirrorScriptedTests.Action(new ScriptedGoogleEvents());
 
     [Fact]
     public void Validate_TriggerDefaults_HasNoProblem()
