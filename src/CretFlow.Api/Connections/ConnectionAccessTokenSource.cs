@@ -42,6 +42,12 @@ internal sealed partial class ConnectionAccessTokenSource(
         return refresh.WaitAsync(cancellationToken);
     }
 
+    public Task<AccessTokenResult> GetFreshAccessTokenAsync(Guid connectionId, string refusedAccessToken, CancellationToken cancellationToken)
+    {
+        _accessTokens.Forget(connectionId, refusedAccessToken);
+        return GetAccessTokenAsync(connectionId, cancellationToken);
+    }
+
     private AccessTokenResult.Issued? FreshToken(Guid connectionId) =>
         _accessTokens.Find(connectionId) is { } cached && cached.ExpiresAt - _timeProvider.GetUtcNow() > RefreshMargin
             ? new AccessTokenResult.Issued(cached.AccessToken, cached.ExpiresAt)

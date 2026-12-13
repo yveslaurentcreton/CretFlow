@@ -21,9 +21,12 @@ internal sealed class RunWorld : IDisposable
 
     private readonly List<TestDirectory> _directories = [];
     private readonly ConcurrentQueue<RunHook> _hooks = new();
+    private readonly Func<CretFlowApplication, CretFlowApplication> _configure;
 
-    public RunWorld()
+    // configure adds what a test's real nodes need, such as a provider's fake, to every application of the world.
+    public RunWorld(Func<CretFlowApplication, CretFlowApplication>? configure = null)
     {
+        _configure = configure ?? (application => application);
         Directory = new TestDirectory();
         _directories.Add(Directory);
         Application = StartApplication(Directory);
@@ -71,7 +74,7 @@ internal sealed class RunWorld : IDisposable
 
     public CretFlowApplication StartApplication(TestDirectory directory)
     {
-        var application = new CretFlowApplication(directory)
+        var application = _configure(new CretFlowApplication(directory))
             .WithSyntheticProfiles()
             .WithTimeProvider(Clock)
             .WithoutPeriodicServices(typeof(InstanceLeaseService))

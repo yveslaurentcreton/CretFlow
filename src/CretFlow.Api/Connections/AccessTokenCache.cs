@@ -44,6 +44,18 @@ internal sealed class AccessTokenCache
         }
     }
 
+    // Drops the token only when it is the one given, so a newer token another caller got meanwhile stays.
+    public void Forget(Guid connectionId, string accessToken)
+    {
+        lock (_lock)
+        {
+            if (_tokens.TryGetValue(connectionId, out var cached) && string.Equals(cached.Token.AccessToken, accessToken, StringComparison.Ordinal))
+            {
+                _tokens.Remove(connectionId);
+            }
+        }
+    }
+
     // The connection's version after the save that set it aside.
     public void Revoke(Guid connectionId, long connectionVersion)
     {
