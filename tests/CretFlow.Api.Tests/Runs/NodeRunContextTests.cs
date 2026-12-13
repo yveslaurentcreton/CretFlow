@@ -51,5 +51,7 @@ public sealed class NodeRunContextTests
     private sealed class NoTokens : IAccessTokenSource
     {
         public Task<AccessTokenResult> GetAccessTokenAsync(Guid connectionId, CancellationToken cancellationToken) => throw new InvalidOperationException("No test asks for a token.");
+
+        public Task<AccessTokenResult> GetFreshAccessTokenAsync(Guid connectionId, string refusedAccessToken, CancellationToken cancellationToken) => throw new InvalidOperationException("No test asks for a token.");
     }
 }

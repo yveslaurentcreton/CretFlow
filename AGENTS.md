@@ -181,7 +181,10 @@ At start the API backs the database up into `backups/` and then applies
 pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
 separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
-file in a temporary directory per test (`CretFlowApplication`).
+file in a temporary directory per test (`CretFlowApplication`). Such an
+application stops only when its test disposes it: it does not listen to the
+process's stop signals, so a kill of a test run ends the whole run instead of
+failing the requests that happen to be in flight.
 
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run
@@ -192,6 +195,11 @@ into their bounded waits or SQLite's busy timeout ("database is locked"); set
 ```sh
 CRETFLOW_TEST_DIR=/dev/shm dotnet test
 ```
+
+A test that searches the bytes on disk (the database, its `-wal` file and
+the rest of the data directory) reads them with `DataFiles.Read`, which holds
+a read transaction while it lists and reads, so no checkpoint deletes or
+empties a listed file in between.
 
 ## Access
 
@@ -461,7 +469,9 @@ endpoints under `/api/connections`.
   content; ids in the path are allowed (REQ-060). API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
   mailbox of single events and series, the three `SeriesShape`s, a series
   master listed after or (`SeriesMasterFirst`) before its occurrences, scripted
-  faults, the `Prefer` and `$select` checks, and a 400 for any delta query
+  faults (a `408` among them), single events listed without their details
+  (`ListsSinglesWithoutDetails`), delta links with escapes that must come back
+  unchanged (`DeltaTokenDecoration`), the `Prefer` and `$select` checks, and a 400 for any delta query
   option but the window, `$deltatoken` and `$skiptoken`, as Graph answers.
 
 ## Flows
@@ -490,6 +500,38 @@ catalogue and the endpoints.
   (`ShapeFixtures`). `ShapeContentHashTests` pins one hash: a change of the
   canonical form writes every mirror once more, so change the pin only with
   such a note in the change.
+- `microsoft365.calendar.changes` (`src/CretFlow.Connectors.Microsoft365/Flows`)
+  is the trigger over `IGraphCalendarClient`. `Microsoft365CalendarRead` does
+  one read: a snapshot (a new round for the window from today in UTC) when the
+  run asks a re-baseline, without a cursor, with a cursor it cannot read
+  (`deltaRejected`) or one whose window the settings no longer give
+  (`Microsoft365Cursor.Fits`); otherwise it follows the stored delta link, and
+  a `SyncStateRejected` there continues in the same read with a snapshot
+  (`deltaRejected`). A refused new round, `Unavailable` (408 included) on a
+  page or a series, and a token that is temporarily unavailable fail the run
+  with the cursor unchanged. The cursor (`Microsoft365Cursor`, JSON) holds
+  `GraphLink.Value` and the round's window; never build a link through `Uri`.
+  A series master, an item with a `seriesMasterId` or a removal notice for the
+  series id of active links touches a series, which is read once through
+  `ListInstancesAsync`; its occurrences replace what the delta carried, and in
+  an ordinary read every active link the answer lacks is confirmed. A removal
+  notice for a linked id is confirmed with `GetEventAsync`: only `404` or a
+  cancelled event is a removal, any failure a `SourceUnreadable` with a
+  `graph.{status}[.{code}]` or `graph.unavailable` code; a notice for anything
+  else is dropped. A cancelled event is always a removal, and so is an event
+  read by id that is now a series master (a single event made recurring keeps
+  its id; a linked master id in the delta is confirmed). A single event listed
+  without its details is read in full the same way, but a `404` there is
+  `SourceUnreadable` (`graph.404`), since Graph has just listed it; the retry
+  reads it again by id. Throttling waits through `WaitForThrottleAsync`, at
+  least 1 s per throttled answer (a wait beyond the budget stops the run with
+  `ThrottleBudgetSpent` at once); a `401` asks
+  `IAccessTokenSource.GetFreshAccessTokenAsync` once. The client logs its own
+  failures; the node logs nothing. `ApplyStep` stores the upsert's series id on
+  the link (the action cannot know it). Tests in
+  `tests/CretFlow.Api.Tests/Microsoft365` run the real node in `RunWorld`
+  (`TriggerWorld`: `FakeGraphCalendar`, `FakeTokenEndpoint`, a connected
+  connection, the pass-through processor and the recording action).
 - `FlowDefinitionValidator` checks a definition as a whole and returns one
   problem per issue; a valid one whose Microsoft 365 connection lacks the
   calendar scope the shape's detail level needs is

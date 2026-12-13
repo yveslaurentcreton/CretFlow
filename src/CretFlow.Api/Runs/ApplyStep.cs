@@ -147,19 +147,24 @@ internal sealed partial class ApplyStep(
                 return await SaveRemovalAsync(run, item.Source.SourceKey, link, eventStart, cancellationToken);
             case ApplyOutcome.Created { Link: var entry }:
                 await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
-                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Created, entry, mirror, link, eventStart, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Created, Sourced(entry, item), mirror, link, eventStart, cancellationToken);
             case ApplyOutcome.Updated { Link: var entry }:
                 await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
-                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Updated, entry, mirror, link, eventStart, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Updated, Sourced(entry, item), mirror, link, eventStart, cancellationToken);
             case ApplyOutcome.Recreated { Link: var entry }:
                 await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
-                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Recreated, entry, mirror, link, eventStart, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, RunItemAction.Recreated, Sourced(entry, item), mirror, link, eventStart, cancellationToken);
             case ApplyOutcome.Unchanged { Link: var entry }:
-                return await SaveWriteAsync(run, item.Source.SourceKey, null, entry, mirror, link, eventStart, cancellationToken);
+                return await SaveWriteAsync(run, item.Source.SourceKey, null, Sourced(entry, item), mirror, link, eventStart, cancellationToken);
             default:
                 throw new InvalidOperationException($"The action answered {outcome.GetType().Name}, which the run does not know.");
         }
     }
+
+    // The series of the source event is the source's fact, which the action cannot know: the link keeps the one of the
+    // upsert it applied, for the trigger's series reads (INodeRunContext.ActiveSourceKeysOfSeriesAsync).
+    private static LinkEntry Sourced(LinkEntry entry, PlannedItem item) =>
+        item.Source is SourceUpsert upsert ? entry with { SeriesId = upsert.Event.SeriesId } : entry;
 
     // A write the target accepted (action set), or an item the target already held as it should (action null: the link
     // is refreshed, nothing is recorded).

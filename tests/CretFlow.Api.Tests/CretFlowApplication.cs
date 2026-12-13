@@ -133,6 +133,7 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
         {
             // No test reaches a real host: an outbound request without a fake fails, unless it stays on this machine.
             services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new OfflineHandler()));
+            services.AddSingleton<IHostLifetime, TestLifetime>();
             foreach (var change in _serviceChanges)
             {
                 change(services);
@@ -146,6 +147,16 @@ internal sealed partial class CretFlowApplication(TestDirectory directory) : Web
             request.RequestUri?.IsLoopback == true
                 ? base.SendAsync(request, cancellationToken)
                 : throw new InvalidOperationException($"A test sent a request to {request.RequestUri?.IdnHost} without a fake to answer it.");
+    }
+
+    // The application stops when its test disposes it, never on a stop signal to the test process. The console
+    // lifetime would stop every application that runs at that moment, and the in-memory server, unlike Kestrel, does
+    // not wait for the requests in flight: a request halfway would find its services disposed and answer 500.
+    private sealed class TestLifetime : IHostLifetime
+    {
+        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     [GeneratedRegex("[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}")]
