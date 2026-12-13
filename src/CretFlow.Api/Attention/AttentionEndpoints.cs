@@ -55,6 +55,7 @@ internal static class AttentionEndpoints
                 ? new ListAttentionItemsResponse.ProviderExplanation(explanation, description.ExplanationAction, description.GuideSection)
                 : null,
             Action = details.Action is { } action ? new ListAttentionItemsResponse.ItemAction(action, item.SubjectKind == AttentionSubjectKinds.Connection ? item.SubjectId : null) : null,
+            FailedItems = described.Description?.FailedItems?.Select(failed => new ListAttentionItemsResponse.FailedItem(failed.ErrorCode, failed.EventStartUtc)).ToList(),
         };
     }
 }
@@ -81,6 +82,9 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
         public required ProviderExplanation? Explanation { get; init; }
 
         public required ItemAction? Action { get; init; }
+
+        // For flow.itemFailed while it is open: each abandoned item, built from the retry set when the list is read.
+        public IReadOnlyList<FailedItem>? FailedItems { get; init; }
     }
 
     internal sealed record Subject(string Kind, Guid Id, string? Label);
@@ -103,6 +107,8 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
 
         public int? Count { get; init; }
     }
+
+    internal sealed record FailedItem(string ErrorCode, DateTime? EventStartUtc);
 
     internal sealed record ProviderExplanation(string Text, string? Action, string? GuideSection);
 

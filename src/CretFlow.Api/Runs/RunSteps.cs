@@ -16,6 +16,7 @@ internal static class RunSteps
     [
         typeof(LoadFlowStep),
         typeof(ReadStep),
+        typeof(RetryStep),
         typeof(ShapeStep),
         typeof(GuardStep),
         typeof(ApplyStep),

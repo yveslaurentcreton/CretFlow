@@ -35,8 +35,12 @@ internal enum AttentionItemState
 internal sealed record DescribedAttentionItem(AttentionItem Item, AttentionItemDescription? Description);
 
 // SubjectName is null for a subject that no longer exists. Explanation, ExplanationAction and GuideSection explain the
-// provider's code where the part knows it.
-internal sealed record AttentionItemDescription(string? SubjectName, string? Explanation, string? ExplanationAction, string? GuideSection);
+// provider's code where the part knows it. FailedItems lists a flow's abandoned items while its flow.itemFailed is open.
+internal sealed record AttentionItemDescription(string? SubjectName, string? Explanation, string? ExplanationAction, string? GuideSection, IReadOnlyList<AbandonedItem>? FailedItems = null);
+
+// One abandoned item of a flow: the code of its last failure (a step and a type, or a provider's code; never content)
+// and the start of its event when a run knew it.
+internal sealed record AbandonedItem(string ErrorCode, DateTime? EventStartUtc);
 
 // A part that raises items about its subjects describes them for the list; the Attention part does not know them.
 internal interface IAttentionSubjects
