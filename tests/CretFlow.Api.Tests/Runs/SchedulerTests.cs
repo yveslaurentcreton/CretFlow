@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Globalization;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Flows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace CretFlow.Api.Tests.Runs;
 
@@ -174,10 +178,14 @@ public sealed class SchedulerTests : IDisposable
         }
     }
 
-    // REQ-044, first and third scenarios, the flows half. The first application is killed: it stops without releasing
-    // its lease, which expires two minutes after its last renewal.
+    // REQ-044, first and third scenarios, the flows half. The first application is killed just after a renewal: it stops
+    // without releasing its lease, which expires InstanceLeaseHolder.Duration (2 minutes) later. The time is measured
+    // from that expiry, not from the kill. A waiting instance tries to take the lease every RenewalInterval (30 seconds)
+    // and the scheduler checks every Period (5 seconds), so the first run starts at most 35 seconds after the expiry, and
+    // at most 2 minutes 35 seconds after a kill. The test allows one check more, since the fake clock does not wait for
+    // the lease's write, which runs on a thread of its own.
     [Fact]
-    public async Task Schedule_SecondApplicationWithoutTheLease_StartsNoRunUntilTheFirstsLeaseExpiresThenRunsFromTheStoredCursor()
+    public async Task Schedule_SecondApplicationWithoutTheLease_StartsNoRunUntilTheFirstsLeaseExpiresThenRunsFromTheStoredCursorWithinFortySecondsOfTheExpiry()
     {
         // Arrange
         var flowId = await _world.ActiveFlowAsync();
@@ -217,7 +225,7 @@ public sealed class SchedulerTests : IDisposable
         // Assert
         Assert.Equal(1, readsWhileTheFirstHolds);
         Assert.NotNull(readAt);
-        Assert.InRange(readAt.Value, expiresAt, expiresAt + TimeSpan.FromMinutes(2));
+        Assert.InRange(readAt.Value, expiresAt, expiresAt + InstanceLeaseHolder.RenewalInterval + (2 * FlowScheduler.Period));
         Assert.Equal("cursor-1", _world.Source.Reads[1].CursorJson);
         await using var scope = second.Services.CreateAsyncScope();
         var flow = await scope.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, TestContext.Current.CancellationToken);
@@ -324,6 +332,133 @@ public sealed class SchedulerTests : IDisposable
         Assert.Empty(_world.Source.Reads);
     }
 
+    // More due flows than slots: the flow due longest gets a slot first, a flow that never ran before all of them, so a
+    // flow that keeps finding the slots full is not passed over for ever.
+    [Fact]
+    public async Task Schedule_MoreDueFlowsThanSlots_StartsTheFlowsDueLongestFirst()
+    {
+        // Arrange: the flow created first is due last, so the order of the table is not the order of the due times.
+        var now = _world.Clock.GetUtcNow().UtcDateTime;
+        var dueLast = await DueFlowAsync("Contoso mirror", now.AddSeconds(-10));
+        var dueEarlier = new[]
+        {
+            await DueFlowAsync("Fabrikam mirror", now.AddSeconds(-40)),
+            await DueFlowAsync("Northwind Traders mirror", now.AddSeconds(-30)),
+            await DueFlowAsync("Contoso review", now.AddSeconds(-20)),
+            await _world.ActiveFlowAsync("Fabrikam review"),
+        };
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Source.DuringRead = _ => held.Task;
+
+        // Act
+        await _world.TickAsync();
+        await Eventually.WaitUntilAsync("four runs reading", () => _world.Source.Reads.Count == RunSlots.Capacity);
+        var progress = _world.Application.Services.GetRequiredService<RunProgress>();
+        var active = (Last: progress.IsActive(dueLast), Earlier: dueEarlier.Count(progress.IsActive));
+        held.SetResult();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal((false, 4), active);
+    }
+
+    // A run that ends between the check's read of the due flows and the start it hands to the slots must not start
+    // again at once: the check read the due time from before that run's end.
+    [Fact]
+    public async Task Schedule_RunEndsBetweenTheCheckAndItsStart_StartsNoSecondRunOfThatFlow()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Source.DuringRead = _ => held.Task;
+        await _world.TickAsync();
+        await Eventually.WaitUntilAsync("the first run's read", () => _world.Source.Reads.Count == 1);
+        var services = _world.Application.Services;
+        var interceptor = new AfterQuery(async () =>
+        {
+            // The due flows are read; the run under way now ends and records its next due time.
+            held.SetResult();
+            await _world.RunsEndedAsync();
+        });
+        var options = new DbContextOptionsBuilder<CretFlowDbContext>()
+            .UseSqlite(services.GetRequiredService<IOptions<DataOptions>>().Value.ConnectionString())
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var database = new CretFlowDbContext(options);
+        var check = new ScheduleDueFlows(database, services.GetRequiredService<InstanceLeaseHolder>(), _world.Slots, _world.Clock);
+
+        // Act
+        _world.Clock.Advance(FlowScheduler.Period);
+        await check.ExecuteAsync(TestContext.Current.CancellationToken);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.True(interceptor.Ran);
+        Assert.Single(_world.Source.Reads);
+        Assert.Single(await _world.RunsAsync(flowId));
+        Assert.True((await _world.FlowAsync(flowId)).NextDueAt > _world.Clock.GetUtcNow().UtcDateTime);
+    }
+
+    // A run that throws past the executor records no end and leaves the due time in the past. The flow is held back for
+    // an interval rather than run again at every check, which would read from the provider every 5 seconds.
+    [Fact]
+    public async Task Schedule_RunThatThrowsPastTheExecutor_IsTriedAgainAfterAnIntervalNotAtEachCheck()
+    {
+        // Arrange
+        const string Message = "Cannot record the Contoso board meeting";
+        await _world.ActiveFlowAsync();
+        _world.AtHook = (hook, _) => hook is RunHook.AfterBatchRead ? throw new InvalidOperationException(Message) : Task.CompletedTask;
+
+        // Act
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        for (var tick = 0; tick < 17; tick++)
+        {
+            await _world.TicksAsync(1);
+            await _world.RunsEndedAsync();
+        }
+
+        var readsWithinTheShortestInterval = _world.Source.Reads.Count;
+        for (var tick = 0; tick < 14; tick++)
+        {
+            await _world.TicksAsync(1);
+            await _world.RunsEndedAsync();
+        }
+
+        // Assert: 85 seconds held back, and tried again by 155 seconds.
+        Assert.Equal(1, readsWithinTheShortestInterval);
+        Assert.Equal(2, _world.Source.Reads.Count);
+        var entries = _world.Application.Logs.Entries;
+        Assert.Contains(entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Message.Contains(Message, StringComparison.Ordinal) || entry.Exception is InvalidOperationException);
+    }
+
+    // "Run now" is the owner's own request: a flow held back after a run that threw runs at once.
+    [Fact]
+    public async Task RunNow_FlowHeldBackAfterARunThatThrew_StartsAtOnce()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.AtHook = (hook, _) => hook is RunHook.AfterBatchRead && _world.Source.Reads.Count == 1 ? throw new InvalidOperationException() : Task.CompletedTask;
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+
+        // Act
+        var started = _world.Slots.TryStart(flowId, RunReason.RunNow);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.IsType<RunSlotStart.Started>(started);
+        Assert.Equal(2, _world.Source.Reads.Count);
+    }
+
+    private async Task<Guid> DueFlowAsync(string name, DateTime dueAt)
+    {
+        var flowId = await _world.ActiveFlowAsync(name);
+        await _world.ChangeFlowAsync(flowId, flow => flow.RecordRun(dueAt.AddMinutes(-2), true, dueAt));
+        return flowId;
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;
@@ -333,6 +468,98 @@ public sealed class SchedulerTests : IDisposable
         }
         while (value > current && Interlocked.CompareExchange(ref target, value, current) != current);
     }
+
+    // Runs the given work once, after the first query whose rows have been read.
+    private sealed class AfterQuery(Func<Task> work) : DbCommandInterceptor
+    {
+        private Func<Task>? _work = work;
+
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            if (Interlocked.Exchange(ref _work, null) is { } work)
+            {
+                await work();
+                Ran = true;
+            }
+
+            return result;
+        }
+    }
+}
+
+// The scheduler's own service, built by hand on the world's clock: what it does with a check that fails and with a stop
+// whose time runs out.
+public sealed class FlowSchedulerServiceTests : IDisposable
+{
+    private readonly RunWorld _world = new();
+
+    public void Dispose() => _world.Dispose();
+
+    // An exception that escapes a hosted service's ExecuteAsync stops the whole host by default.
+    [Fact]
+    public async Task Tick_CheckThrowsAnUnexpectedException_LogsItsTypeAndChecksAgainAtTheNextTick()
+    {
+        // Arrange
+        const string Message = "Cannot check the Contoso flows";
+        var checks = 0;
+        await using var failing = new ServiceCollection()
+            .AddScoped<ScheduleDueFlows>(_ =>
+            {
+                Interlocked.Increment(ref checks);
+                throw new InvalidOperationException(Message);
+            })
+            .BuildServiceProvider();
+        using var scheduler = Scheduler(failing);
+        await scheduler.StartAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        _world.Clock.Advance(FlowScheduler.Period);
+        await Eventually.WaitUntilAsync("the first check", () => Volatile.Read(ref checks) == 1);
+        _world.Clock.Advance(FlowScheduler.Period);
+        await Eventually.WaitUntilAsync("the second check", () => Volatile.Read(ref checks) == 2);
+        var running = !scheduler.ExecuteTask!.IsCompleted;
+        await scheduler.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(running);
+        var entries = _world.Application.Logs.Entries;
+        Assert.Contains(entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Message.Contains(Message, StringComparison.Ordinal) || entry.Exception is InvalidOperationException);
+    }
+
+    // The host gives its hosted services a shutdown timeout. A run that outlasts it does not make the stop fail: the
+    // other services still stop, and the lease's still releases the lease.
+    [Fact]
+    public async Task Stop_ShutdownTimeoutEndsWhileARunIsUnderWay_EndsWithoutAnExceptionAndLogsIt()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Source.DuringRead = _ => held.Task;
+        using var scheduler = Scheduler(_world.Application.Services);
+        await scheduler.StartAsync(TestContext.Current.CancellationToken);
+        Assert.IsType<RunSlotStart.Started>(_world.Slots.TryStart(flowId, RunReason.Schedule));
+        await Eventually.WaitUntilAsync("the run's read", () => _world.Source.Reads.Count == 1);
+        using var timedOut = new CancellationTokenSource();
+        await timedOut.CancelAsync();
+
+        // Act
+        var failure = await Record.ExceptionAsync(() => scheduler.StopAsync(timedOut.Token));
+        held.SetResult();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Null(failure);
+        Assert.Contains(_world.Application.Logs.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Category == typeof(FlowScheduler).FullName);
+    }
+
+    private FlowScheduler Scheduler(IServiceProvider scopes) => new(
+        scopes.GetRequiredService<IServiceScopeFactory>(),
+        _world.Slots,
+        _world.Clock,
+        _world.Application.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FlowScheduler>>());
 }
 
 // The scheduler's own service while the host stops: it waits for the runs it started (decided after the review of
