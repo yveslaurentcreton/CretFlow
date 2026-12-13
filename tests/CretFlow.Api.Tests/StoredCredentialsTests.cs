@@ -46,9 +46,10 @@ public sealed class StoredCredentialsTests : IDisposable
         // Act
         using var backup = await browser.SendAsync(HttpMethod.Post, "/api/settings/backups");
         var backupFile = (await backup.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("fileName").GetString()!;
-        var database = ReadShared(_directory.DatabasePath);
-        var wal = ReadShared(_directory.DatabasePath + "-wal");
-        var backupBytes = ReadShared(Path.Combine(_directory.BackupsDirectory, backupFile));
+        var files = DataFiles.Read(_directory, "cretflow.db*", SearchOption.TopDirectoryOnly);
+        var database = files.Single(file => file.Name == "cretflow.db").Content;
+        var wal = files.SingleOrDefault(file => file.Name == "cretflow.db-wal")?.Content ?? [];
+        var backupBytes = OpenFile.ReadAllBytes(Path.Combine(_directory.BackupsDirectory, backupFile));
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, backup.StatusCode);
@@ -231,9 +232,6 @@ public sealed class StoredCredentialsTests : IDisposable
             connection => connection.GetProperty("label").GetString()!,
             connection => (connection.GetProperty("state").GetString(), connection.GetProperty("reason").GetString()));
     }
-
-    // SQLite holds the files open while the application runs; a write-ahead log may not exist yet.
-    private static byte[] ReadShared(string path) => File.Exists(path) ? OpenFile.ReadAllBytes(path) : [];
 
     private static bool Contains(byte[] content, string value) =>
         content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(value)) >= 0 || content.AsSpan().IndexOf(Encoding.Unicode.GetBytes(value)) >= 0;

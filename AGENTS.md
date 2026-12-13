@@ -193,6 +193,11 @@ into their bounded waits or SQLite's busy timeout ("database is locked"); set
 CRETFLOW_TEST_DIR=/dev/shm dotnet test
 ```
 
+A test that searches the bytes on disk (the database, its `-wal` file and
+the rest of the data directory) reads them with `DataFiles.Read`, which holds
+a read transaction while it lists and reads, so no checkpoint deletes or
+empties a listed file in between.
+
 ## Access
 
 `src/CretFlow.Api/Access` holds the single owner account on ASP.NET Core
