@@ -178,6 +178,8 @@ Until that sign-in succeeds, the flow keeps running with its previous
 settings, and a sign-in that does not grant Calendars.Read changes nothing.
 After it, the connection asks for Calendars.Read in place of
 Calendars.ReadBasic.
+A connection goes back to Calendars.ReadBasic only when no flow on it uses
+the detail level “Full” any more.
 
 A new registration may already list `User.Read`. CretFlow does not ask for it;
 you can leave it or remove it.

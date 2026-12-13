@@ -130,7 +130,8 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         Assert.Equal(FullScope, QueryHelpers.ParseQuery(withNewDetails.AuthorizationUrl.Query)["scope"]);
     }
 
-    // Back to basic: the narrower scope is asked for, and it replaces Calendars.Read once granted.
+    // Back to basic while no flow on the connection reads at "full": the narrower scope is asked for, and it replaces
+    // Calendars.Read once granted.
     [Fact]
     public async Task Reauthorization_WithCalendarDetailBasic_ReplacesCalendarsReadWithCalendarsReadBasic()
     {
@@ -138,6 +139,7 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         using var application = Application();
         using var browser = await Browser.WithOwnerAsync(application);
         var connectionId = await ConnectedWebAsync(browser, new { redirectChoice = "public", calendarDetail = "full" });
+        await FlowSeed.FlowAsync(application, FlowSeed.Definition(connectionId, await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam")));
 
         // Act
         var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId, new { redirectChoice = "public", calendarDetail = "basic" });
@@ -147,6 +149,34 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         // Assert
         Assert.Equal(BasicScope, QueryHelpers.ParseQuery(started.AuthorizationUrl.Query)["scope"]);
         Assert.Equal(BasicRequired, Scopes(connection, "requiredScopes"));
+    }
+
+    // Back to basic while a flow at "full" reads the connection would leave that flow without Calendars.Read: refused
+    // naming the flow, and nothing is started or changed.
+    [Fact]
+    public async Task Reauthorization_WithCalendarDetailBasic_WhileAFlowAtFullReadsTheConnection_IsRefusedNamingTheFlow()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedWebAsync(browser, new { redirectChoice = "public", calendarDetail = "full" });
+        var definition = FlowSeed.Definition(connectionId, await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam"));
+        FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full";
+        var flowId = await FlowSeed.FlowAsync(application, definition);
+        var pendingBefore = SqliteFile.Scalar(_directory.DatabasePath, "SELECT COUNT(*) FROM PendingAuthorizations");
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/connections/{connectionId}/authorization", new { redirectChoice = "public", calendarDetail = "basic" });
+        var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await FlowManagementSeed.JsonAsync(response);
+        Assert.Equal("fullDetailInUse", problem.GetProperty("reason").GetString());
+        var user = Assert.Single(problem.GetProperty("flows").EnumerateArray());
+        Assert.Equal((flowId, "Contoso mirror"), (user.GetProperty("id").GetGuid(), user.GetProperty("name").GetString()));
+        Assert.Equal(pendingBefore, SqliteFile.Scalar(_directory.DatabasePath, "SELECT COUNT(*) FROM PendingAuthorizations"));
+        Assert.Equal(FullRequired, Scopes(connection, "requiredScopes"));
     }
 
     [Fact]

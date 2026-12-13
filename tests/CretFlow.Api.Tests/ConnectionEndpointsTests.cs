@@ -456,5 +456,11 @@ public sealed class ConnectionEndpointsTests : IDisposable
 
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<ConnectionUser>>> ListUsersAsync(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<ConnectionUser>>>(connectionIds.ToDictionary(id => id, IReadOnlyList<ConnectionUser> (_) => [new ConnectionUser(Guid.Empty, "Contoso mirror")]));
+
+        public Task<ConnectionUser?> FindSourceReaderAsync(Guid connectionId, Guid? exceptFlowId, CancellationToken cancellationToken) =>
+            Task.FromResult<ConnectionUser?>(new ConnectionUser(Guid.Empty, "Contoso mirror"));
+
+        public Task<IReadOnlyList<ConnectionUser>> ListFullDetailReadersAsync(Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ConnectionUser>>([]);
     }
 }

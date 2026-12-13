@@ -7,8 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Api.Tests.Flows;
 
-// The earlier versions of a flow: listed newest first in pages, and kept up to a fixed number per flow (found in the
-// review of S-020).
+// The earlier versions of a flow (found in the review of S-020): listed newest first in pages, and all kept; their
+// retention by age is S-028's.
 public sealed class FlowVersionHistoryTests : IDisposable
 {
     private readonly TestDirectory _directory = new();
@@ -59,26 +59,29 @@ public sealed class FlowVersionHistoryTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, status);
     }
 
-    // The retention rule: a save that keeps one more earlier version than allowed removes the oldest in the same save.
+    // No count limits the earlier versions: S-028's retention removes an earlier version only 180 days after the version
+    // that replaced it was saved, so that no stored run names a version that is gone.
     [Fact]
-    public async Task SaveDefinition_FlowWithTheMostEarlierVersionsKept_RemovesTheOldestInTheSameSave()
+    public async Task SaveDefinition_FlowWithMoreEarlierVersionsThanTheLargestPage_KeepsEveryOne()
     {
         // Arrange
         using var application = Application();
         using var browser = await Browser.WithOwnerAsync(application);
         var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
-        await SaveVersionsAsync(application, flowId, definition, count: FlowVersionHistory.KeptVersions);
-        Assert.Equal(Enumerable.Range(1, FlowVersionHistory.KeptVersions).Select(version => (long)version), await StoredVersionsAsync(application, flowId));
+        await SaveVersionsAsync(application, flowId, definition, count: ManyVersions);
         FlowSeed.NodeSettings(definition, "source")["daysAhead"] = 365;
 
         // Act
-        using var response = await browser.SendAsync(HttpMethod.Put, $"/api/flows/{flowId}/definition", new { definition, expectedVersion = FlowVersionHistory.KeptVersions + 1 });
+        using var response = await browser.SendAsync(HttpMethod.Put, $"/api/flows/{flowId}/definition", new { definition, expectedVersion = ManyVersions + 1 });
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(FlowVersionHistory.KeptVersions + 2, (await FlowManagementSeed.JsonAsync(response)).GetProperty("version").GetInt64());
-        Assert.Equal(Enumerable.Range(2, FlowVersionHistory.KeptVersions).Select(version => (long)version), await StoredVersionsAsync(application, flowId));
+        Assert.Equal(ManyVersions + 2, (await FlowManagementSeed.JsonAsync(response)).GetProperty("version").GetInt64());
+        Assert.Equal(Enumerable.Range(1, ManyVersions + 1).Select(version => (long)version), await StoredVersionsAsync(application, flowId));
     }
+
+    // More than the largest page holds.
+    private const int ManyVersions = 101;
 
     private static List<long> Versions(System.Text.Json.JsonElement page) =>
         [.. page.GetProperty("versions").EnumerateArray().Select(version => version.GetProperty("version").GetInt64())];

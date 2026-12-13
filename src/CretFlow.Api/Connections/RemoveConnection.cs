@@ -4,10 +4,12 @@ namespace CretFlow.Api.Connections;
 
 // Its open attention items are resolved in the same save. A save that loses to another writer of the connection is
 // tried once more on fresh data, since the owner asked for
-// the removal whatever changed; a second loss answers Conflict.
+// the removal whatever changed; a second loss answers Conflict. The check that no flow uses the connection and the
+// removal are one step under the ConnectionUseGate, so a flow created or saved meanwhile cannot take the connection.
 internal sealed partial class RemoveConnection(
     IConnectionRepository connections,
     IConnectionUsage usage,
+    ConnectionUseGate gate,
     IUnitOfWork unitOfWork,
     AccessTokenCache accessTokens,
     ConnectionAttention attention,
@@ -16,13 +18,17 @@ internal sealed partial class RemoveConnection(
 {
     private readonly IConnectionRepository _connections = connections;
     private readonly IConnectionUsage _usage = usage;
+    private readonly ConnectionUseGate _gate = gate;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly AccessTokenCache _accessTokens = accessTokens;
     private readonly ConnectionAttention _attention = attention;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<RemoveConnection> _logger = logger;
 
-    public async Task<RemoveConnectionOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken)
+    public Task<RemoveConnectionOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken) =>
+        _gate.RunAsync(() => RemoveTwiceAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<RemoveConnectionOutcome> RemoveTwiceAsync(Guid id, CancellationToken cancellationToken)
     {
         try
         {

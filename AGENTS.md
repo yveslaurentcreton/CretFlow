@@ -273,6 +273,8 @@ endpoints under `/api/connections`.
 - Connection responses carry `usedBy`, the flows that use the connection
   (`IConnectionUsage`, answered by the Flows part's `FlowConnectionUsage` from
   the connections named in each flow's definition); one in use is not removed.
+  Creating a flow, saving a definition and removing a connection check how
+  the connections are used and write under `ConnectionUseGate`, one at a time.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
   entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
@@ -309,7 +311,9 @@ endpoints under `/api/connections`.
   connection's current one) goes to `IAuthorizationProfile.GetRequiredScopes`,
   for which Microsoft 365 requires `Calendars.Read` in place of
   `Calendars.ReadBasic` at `full`, and a change of the required scopes makes
-  a `ConnectionReconfiguration` applied only when the sign-in succeeds. Their secret is an
+  a `ConnectionReconfiguration` applied only when the sign-in succeeds;
+  `basic` while a flow at detail level `full` reads the connection is `409`
+  `fullDetailInUse` with those `flows`. Their secret is an
   intention (`ReconfiguredSecret`: new, none or keep); keep means the secret
   and expiry date stored when the authorization completes, never a copy. `CompleteAuthorization`
   is the completion for the redirect endpoint (`/oauth/callback` and
@@ -491,8 +495,9 @@ catalogue and the endpoints.
   calendar scope the shape's detail level needs is
   `ReauthorizationRequired`. Saving answers `400` with `problems` (field,
   code, message, node id), `409` with `reason` `versionChanged`,
-  `reauthorizationRequired` (with `connectionId` and `scopes`), `flowChanged`
-  or `illegalTransition`.
+  `reauthorizationRequired` (with `connectionId` and `scopes`), `sourceInUse`
+  (a trigger moved onto a source that another flow reads, with `flowId` and
+  `flowName`), `flowChanged` or `illegalTransition`.
 - `Flow`'s states change only through its methods; a transition the state
   diagram does not allow throws `FlowTransitionException`, which the flows
   group answers with `409`. `Flow.Version` is a concurrency token that the
@@ -511,7 +516,7 @@ catalogue and the endpoints.
   disabled flow at version 1 from the defaults and the optional `settings`
   overrides (`400` with `settings.<field>` problems; `409` `sourceInUse`,
   `connectionNeedsReauthorization` or `reauthorizationRequired`; `400`
-  `noTargetCalendar`). Creations run one at a time (`FlowCreationGate`).
+  `noTargetCalendar`), under `ConnectionUseGate`.
 - `GET /api/flows` (`ListFlows`) answers every flow with the fields of the
   overview's cards: counts of active links in the trigger's window around now,
   `late` for an active flow whose last success is older than three intervals,
@@ -524,9 +529,8 @@ catalogue and the endpoints.
   gated groups of their own (`FlowManagementRoutes`), which
   `FlowsInstanceNotActiveTests` covers with the flows group.
 - `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
-  newest first, 50 a page (at most 100), with `nextBefore`. A flow keeps its
-  100 most recent earlier versions (`FlowVersionHistory.KeptVersions`); the
-  save that adds one more removes the oldest in the same transaction.
+  newest first, 50 a page (at most 100), with `nextBefore`. No count limits
+  the earlier versions; S-028's retention removes them by age.
 - The flows group reads at most 256 KB of a request body
   (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
   The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and

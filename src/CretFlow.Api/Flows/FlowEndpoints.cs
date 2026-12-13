@@ -67,7 +67,8 @@ internal static class FlowEndpoints
                     ["connectionId"] = reauthorization.ConnectionId,
                     ["scopes"] = reauthorization.Scopes,
                 }),
-            SaveFlowDefinitionOutcome.Conflict => TypedResults.Problem(
+            SaveFlowDefinitionOutcome.SourceInUse inUse => FlowManagementRoutes.SourceInUse(inUse.FlowId, inUse.FlowName),
+            SaveFlowDefinitionOutcome.Conflict =>TypedResults.Problem(
                 title: "The flow changed while this request ran. Reload it and try again.",
                 statusCode: StatusCodes.Status409Conflict,
                 extensions: new Dictionary<string, object?> { ["reason"] = "flowChanged" }),

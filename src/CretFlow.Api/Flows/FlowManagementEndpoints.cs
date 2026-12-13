@@ -39,7 +39,6 @@ internal static class FlowManagementRoutes
         services.AddScoped<DisableFlow>();
         services.AddScoped<GetFlowDefaults>();
         services.AddScoped<ChangeFlowDefaults>();
-        services.AddSingleton<FlowCreationGate>();
         services.AddSingleton<IValidator<CreateFlowRequest>, CreateFlowRequestValidator>();
         return services;
     }
@@ -115,10 +114,7 @@ internal static class FlowManagementRoutes
                 title: "The Google connection has no target calendar. Choose one on the connection first.",
                 statusCode: StatusCodes.Status400BadRequest,
                 extensions: new Dictionary<string, object?> { ["reason"] = "noTargetCalendar", ["connectionId"] = missing.ConnectionId }),
-            CreateFlowOutcome.SourceInUse inUse => TypedResults.Problem(
-                title: $"The flow {inUse.FlowName} already mirrors this Microsoft 365 connection.",
-                statusCode: StatusCodes.Status409Conflict,
-                extensions: new Dictionary<string, object?> { ["reason"] = "sourceInUse", ["flowId"] = inUse.FlowId, ["flowName"] = inUse.FlowName }),
+            CreateFlowOutcome.SourceInUse inUse => SourceInUse(inUse.FlowId, inUse.FlowName),
             CreateFlowOutcome.SettingsInvalid settings => Problems(settings.Problems.Select(problem => (problem.Field, problem.Code, problem.Message)), "The flow's settings are not valid."),
             CreateFlowOutcome.ReauthorizationRequired reauthorization => ReauthorizationRequired(reauthorization.ConnectionId, reauthorization.Scopes),
             _ => throw new System.Diagnostics.UnreachableException(),
@@ -161,6 +157,12 @@ internal static class FlowManagementRoutes
             ChangeFlowDefaultsOutcome.Invalid invalid => Problems(invalid.Problems.Select(problem => (problem.Field, problem.Code, problem.Message)), "The flow defaults are not valid."),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
+
+    // One source connection feeds one flow (REQ-015), on creation and on a saved definition alike.
+    internal static ProblemHttpResult SourceInUse(Guid flowId, string flowName) => TypedResults.Problem(
+        title: $"The flow {flowName} already mirrors this Microsoft 365 connection.",
+        statusCode: StatusCodes.Status409Conflict,
+        extensions: new Dictionary<string, object?> { ["reason"] = "sourceInUse", ["flowId"] = flowId, ["flowName"] = flowName });
 
     private static ProblemHttpResult ReauthorizationRequired(Guid connectionId, IReadOnlyList<string> scopes) => TypedResults.Problem(
         title: "The connection must be authorized again with more permissions before the flow can use these settings.",

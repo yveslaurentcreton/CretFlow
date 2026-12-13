@@ -12,6 +12,7 @@ namespace CretFlow.Api.Connections;
 internal sealed partial class StartAuthorization(
     IConnectionRepository connections,
     IPendingAuthorizationRepository pendingAuthorizations,
+    IConnectionUsage usage,
     IUnitOfWork unitOfWork,
     AuthorizationProfiles profiles,
     ICredentialProtector protector,
@@ -28,6 +29,7 @@ internal sealed partial class StartAuthorization(
 
     private readonly IConnectionRepository _connections = connections;
     private readonly IPendingAuthorizationRepository _pendingAuthorizations = pendingAuthorizations;
+    private readonly IConnectionUsage _usage = usage;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly AuthorizationProfiles _profiles = profiles;
     private readonly ICredentialProtector _protector = protector;
@@ -76,6 +78,16 @@ internal sealed partial class StartAuthorization(
         // that the grant does not hold.
         var calendarDetail = ConnectionApiValues.Parse<CalendarDetail>(request.CalendarDetail) ?? CurrentCalendarDetail(profile, connection);
         var newRequiredScopes = profile.GetRequiredScopes(settings, calendarDetail);
+
+        // Narrowed to basic, a flow that reads the connection at "full" would lose the scope it needs (REQ-007): the
+        // owner changes that flow first.
+        if (calendarDetail is CalendarDetail.Basic
+            && !newRequiredScopes.SetEquals(profile.GetRequiredScopes(settings, CalendarDetail.Full))
+            && await _usage.ListFullDetailReadersAsync(connection.Id, cancellationToken) is [_, ..] readers)
+        {
+            return new StartAuthorizationOutcome.FullDetailInUse(readers);
+        }
+
         var reconfiguration = IsReconfiguration(connection, request, settings) || !newRequiredScopes.SetEquals(connection.RequiredScopes)
             ? new ConnectionReconfiguration(settings, Secret(details), newRequiredScopes)
             : null;
@@ -297,4 +309,7 @@ internal abstract record StartAuthorizationOutcome
     public sealed record NotFound : StartAuthorizationOutcome;
 
     public sealed record Invalid(Dictionary<string, string[]> Errors) : StartAuthorizationOutcome;
+
+    // A narrowing to the detail level "basic" while these flows read the connection at "full".
+    public sealed record FullDetailInUse(IReadOnlyList<ConnectionUser> Flows) : StartAuthorizationOutcome;
 }

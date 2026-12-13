@@ -1,27 +1,37 @@
+using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
+using CretFlow.Connectors.Flows;
 
 namespace CretFlow.Api.Flows;
 
 // Saves a definition that the owner edited from the given version (REQ-016). An invalid definition, a version that
 // changed meanwhile and a connection that lacks a scope each leave the stored definition and version as they are. A
 // save that loses to another writer of the flow, such as a run that recorded itself, is tried once more on fresh data;
-// a second loss answers Conflict.
+// a second loss answers Conflict. A trigger moved onto a source connection that another flow reads is refused, as on
+// creation (REQ-015); the check and the save are one step under the ConnectionUseGate.
 internal sealed partial class SaveFlowDefinition(
     IFlowRepository flows,
     FlowDefinitionValidator validator,
-    FlowVersionHistory history,
+    NodeTypeCatalogue catalogue,
+    IConnectionUsage usage,
+    ConnectionUseGate gate,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<SaveFlowDefinition> logger)
 {
     private readonly IFlowRepository _flows = flows;
     private readonly FlowDefinitionValidator _validator = validator;
-    private readonly FlowVersionHistory _history = history;
+    private readonly NodeTypeCatalogue _catalogue = catalogue;
+    private readonly IConnectionUsage _usage = usage;
+    private readonly ConnectionUseGate _gate = gate;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<SaveFlowDefinition> _logger = logger;
 
-    public async Task<SaveFlowDefinitionOutcome> ExecuteAsync(Guid id, FlowDefinition definition, long expectedVersion, CancellationToken cancellationToken)
+    public Task<SaveFlowDefinitionOutcome> ExecuteAsync(Guid id, FlowDefinition definition, long expectedVersion, CancellationToken cancellationToken) =>
+        _gate.RunAsync(() => SaveTwiceAsync(id, definition, expectedVersion, cancellationToken), cancellationToken);
+
+    private async Task<SaveFlowDefinitionOutcome> SaveTwiceAsync(Guid id, FlowDefinition definition, long expectedVersion, CancellationToken cancellationToken)
     {
         try
         {
@@ -62,6 +72,11 @@ internal sealed partial class SaveFlowDefinition(
             return new SaveFlowDefinitionOutcome.VersionChanged(flow.DefinitionVersion);
         }
 
+        if (SourceOf(definition) is { } sourceId && await _usage.FindSourceReaderAsync(sourceId, id, cancellationToken) is { } reader)
+        {
+            return new SaveFlowDefinitionOutcome.SourceInUse(reader.Id, reader.Name);
+        }
+
         if (validation is FlowDefinitionValidation.ReauthorizationRequired reauthorization)
         {
             return new SaveFlowDefinitionOutcome.ReauthorizationRequired(reauthorization.ConnectionId, reauthorization.Scopes);
@@ -71,13 +86,16 @@ internal sealed partial class SaveFlowDefinition(
         if (earlier is not null)
         {
             _flows.AddVersion(earlier);
-            await _history.TrimAsync(id, earlier.Version, cancellationToken);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         LogSaved(_logger, id, flow.DefinitionVersion);
         return new SaveFlowDefinitionOutcome.Saved(flow.DefinitionVersion);
     }
+
+    // The connection of the valid definition's one trigger, if it has one.
+    private Guid? SourceOf(FlowDefinition definition) =>
+        definition.Nodes.FirstOrDefault(node => _catalogue.Find(node.Type)?.Kind is NodeKind.Trigger)?.ConnectionId;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId} saved its definition at version {DefinitionVersion}")]
     private static partial void LogSaved(ILogger logger, Guid flowId, long definitionVersion);
@@ -98,6 +116,9 @@ internal abstract record SaveFlowDefinitionOutcome
     public sealed record VersionChanged(long StoredVersion) : SaveFlowDefinitionOutcome;
 
     public sealed record ReauthorizationRequired(Guid ConnectionId, IReadOnlyList<string> Scopes) : SaveFlowDefinitionOutcome;
+
+    // Another flow already reads the definition's source connection.
+    public sealed record SourceInUse(Guid FlowId, string FlowName) : SaveFlowDefinitionOutcome;
 
     // Another writer saved the flow twice while the definition was saved.
     public sealed record Conflict : SaveFlowDefinitionOutcome;

@@ -27,7 +27,7 @@ internal static partial class AuthorizationRoutes
         return endpoints;
     }
 
-    private static async Task<Results<Ok<StartAuthorizationResponse>, ValidationProblem, NotFound>> StartAsync(
+    private static async Task<Results<Ok<StartAuthorizationResponse>, ValidationProblem, NotFound, ProblemHttpResult>> StartAsync(
         Guid id,
         StartAuthorizationRequest request,
         IValidator<StartAuthorizationRequest> validator,
@@ -56,6 +56,15 @@ internal static partial class AuthorizationRoutes
                 return TypedResults.NotFound();
             case StartAuthorizationOutcome.Invalid refused:
                 return TypedResults.ValidationProblem(refused.Errors);
+            case StartAuthorizationOutcome.FullDetailInUse inUse:
+                return TypedResults.Problem(
+                    title: "Flows on this connection mirror with the detail level Full, which needs Calendars.Read. Change them first.",
+                    statusCode: StatusCodes.Status409Conflict,
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["reason"] = "fullDetailInUse",
+                        ["flows"] = inUse.Flows.Select(flow => new { id = flow.Id, name = flow.Name }).ToList(),
+                    });
             default:
                 throw new System.Diagnostics.UnreachableException();
         }

@@ -3,13 +3,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Flows;
 
-// The earlier versions of a flow (REQ-016), found unbounded in the review of S-020. They are read newest first in pages,
-// and a flow keeps its 100 most recent ones: the save that keeps one more removes the oldest, in the same transaction.
-// A run records only its version's number, so a run older than the oldest kept version names a definition that is no
-// longer listed.
+// The earlier versions of a flow (REQ-016), found unbounded in the review of S-020, read newest first in pages. No count
+// limits them: S-028's retention removes an earlier version 180 days after the version that replaced it was saved, so
+// that no stored run names a version that is gone.
 internal sealed class FlowVersionHistory(CretFlowDbContext database)
 {
-    public const int KeptVersions = 100;
     public const int DefaultPageSize = 50;
     public const int MaximumPageSize = 100;
 
@@ -29,15 +27,6 @@ internal sealed class FlowVersionHistory(CretFlowDbContext database)
         return versions.Count > limit
             ? new FlowVersionPage(versions[..limit], versions[limit - 1].Version)
             : new FlowVersionPage(versions, Next: null);
-    }
-
-    // Marks for removal every earlier version beyond the kept ones, given the newest earlier version, which the save
-    // adds; the caller's save removes them.
-    public async Task TrimAsync(Guid flowId, long newestEarlierVersion, CancellationToken cancellationToken)
-    {
-        var oldestKept = newestEarlierVersion - KeptVersions + 1;
-        var beyond = await _database.FlowVersions.Where(version => version.FlowId == flowId && version.Version < oldestKept).ToListAsync(cancellationToken);
-        _database.FlowVersions.RemoveRange(beyond);
     }
 }
 

@@ -9,6 +9,7 @@ internal static class ConnectionsServiceCollectionExtensions
     {
         services.AddSingleton<ICredentialProtector, DataProtectionCredentialProtector>();
         services.AddSingleton<AuthorizationProfiles>();
+        services.AddSingleton<ConnectionUseGate>();
         services.AddScoped<IConnectionRepository, ConnectionRepository>();
         services.AddScoped<IPendingAuthorizationRepository, PendingAuthorizationRepository>();
         services.AddScoped<ListConnections>();

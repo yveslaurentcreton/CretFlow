@@ -10,16 +10,16 @@ namespace CretFlow.Api.Flows;
 // Creates a disabled flow from the calendar mirror template (REQ-015): the settings start from the flow defaults with
 // the owner's overrides, the action's calendar is the target connection's target calendar, and the definition is
 // checked as every saved definition is. One source connection feeds one flow, because the trigger reads only its
-// default calendar (REQ-019); creations run one at a time, so two of them cannot both take the same source.
+// default calendar (REQ-019). The checks and the save are one step under the ConnectionUseGate, so neither another
+// creation, a saved definition nor the removal of a connection lands between them.
 internal sealed partial class CreateFlow(
     IConnectionRepository connections,
     IFlowRepository flows,
     IFlowDefaultsRepository defaults,
-    CretFlowDbContext database,
+    IConnectionUsage usage,
     CalendarMirrorTemplate template,
-    NodeTypeCatalogue catalogue,
     FlowDefinitionValidator validator,
-    FlowCreationGate gate,
+    ConnectionUseGate gate,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<CreateFlow> logger)
@@ -29,27 +29,16 @@ internal sealed partial class CreateFlow(
     private readonly IConnectionRepository _connections = connections;
     private readonly IFlowRepository _flows = flows;
     private readonly IFlowDefaultsRepository _defaults = defaults;
-    private readonly CretFlowDbContext _database = database;
+    private readonly IConnectionUsage _usage = usage;
     private readonly CalendarMirrorTemplate _template = template;
-    private readonly NodeTypeCatalogue _catalogue = catalogue;
     private readonly FlowDefinitionValidator _validator = validator;
-    private readonly FlowCreationGate _gate = gate;
+    private readonly ConnectionUseGate _gate = gate;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<CreateFlow> _logger = logger;
 
-    public async Task<CreateFlowOutcome> ExecuteAsync(CreateFlowCommand command, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            return await CreateAsync(command, cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    public Task<CreateFlowOutcome> ExecuteAsync(CreateFlowCommand command, CancellationToken cancellationToken) =>
+        _gate.RunAsync(() => CreateAsync(command, cancellationToken), cancellationToken);
 
     private async Task<CreateFlowOutcome> CreateAsync(CreateFlowCommand command, CancellationToken cancellationToken)
     {
@@ -81,7 +70,7 @@ internal sealed partial class CreateFlow(
             return new CreateFlowOutcome.NoTargetCalendar(target.Id);
         }
 
-        if (await FindFlowReadingAsync(source!.Id, cancellationToken) is { } user)
+        if (await _usage.FindSourceReaderAsync(source!.Id, exceptFlowId: null, cancellationToken) is { } user)
         {
             return new CreateFlowOutcome.SourceInUse(user.Id, user.Name);
         }
@@ -117,20 +106,6 @@ internal sealed partial class CreateFlow(
         return new CreateFlowOutcome.Created(flow);
     }
 
-    // The flow whose trigger reads the connection, if any, in any state.
-    private async Task<ConnectionUser?> FindFlowReadingAsync(Guid connectionId, CancellationToken cancellationToken)
-    {
-        var stored = await _database.Flows.AsNoTracking()
-            .Select(flow => new { flow.Id, flow.Name, flow.DefinitionJson })
-            .ToListAsync(cancellationToken);
-        return stored
-            .Where(flow => FlowDefinition.FromJson(flow.DefinitionJson).Nodes.Any(node =>
-                node.ConnectionId == connectionId && _catalogue.Find(node.Type)?.Kind is NodeKind.Trigger))
-            .OrderBy(flow => flow.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(flow => new ConnectionUser(flow.Id, flow.Name))
-            .FirstOrDefault();
-    }
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId} created from the calendar mirror template")]
     private static partial void LogCreated(ILogger logger, Guid flowId);
 }
@@ -159,16 +134,4 @@ internal abstract record CreateFlowOutcome
     public sealed record SettingsInvalid(IReadOnlyList<FlowDefinitionProblem> Problems) : CreateFlowOutcome;
 
     public sealed record ReauthorizationRequired(Guid ConnectionId, IReadOnlyList<string> Scopes) : CreateFlowOutcome;
-}
-
-// One creation at a time on this instance, the only one that works on flows (REQ-044).
-internal sealed class FlowCreationGate : IDisposable
-{
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-    public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
-
-    public void Release() => _semaphore.Release();
-
-    public void Dispose() => _semaphore.Dispose();
 }
