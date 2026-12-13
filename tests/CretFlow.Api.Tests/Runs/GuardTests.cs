@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
@@ -272,6 +273,66 @@ public sealed class GuardTests : IDisposable
         var items = await _world.ItemsAsync(result.RunId);
         Assert.Equal(1, items.Count(item => item.Action == RunItemAction.Retired));
         Assert.Equal(2, items.Count(item => item.Action == RunItemAction.Removed));
+    }
+
+    // REQ-028: the threshold is 25 percent of the active links inside the window (here 100 of 140; 40 lie beyond its
+    // end), and only a count above it holds: 25 missing pass, 26 are held.
+    [Theory]
+    [InlineData(25, false)]
+    [InlineData(26, true)]
+    public async Task Rebaseline_MissingLinksAtAndAboveTheThresholdOfTheLinksInsideTheWindow_PassOrAreHeld(int missing, bool held)
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var events = Hundred();
+        var beyond = Enumerable.Range(0, 40).Select(index => SyntheticSource.Upsert($"beyond-{index:000}", $"Fabrikam review {index}", SyntheticSource.Window.EndUtc.AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, [.. events, .. beyond]);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[missing..]);
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(held ? RunOutcome.Held : RunOutcome.Succeeded, result.Outcome);
+        Assert.Equal(held ? 0 : missing, _confirmations.Asked.Count);
+    }
+
+    // The list shows a held event's title only while the title retention keeps it (REQ-059); the item stores none.
+    [Fact]
+    public async Task AttentionList_HeldRemovalsPastTheTitleRetention_ShowTheirStartsWithoutTitles()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var events = Hundred()[..30];
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled);
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        var within = await HeldTitlesAsync(browser);
+
+        // Act
+        _world.Clock.Advance(TimeSpan.FromDays(31));
+        await _world.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, await browser.SignInAsync());
+        var past = await HeldTitlesAsync(browser);
+
+        // Assert
+        Assert.Equal(30, within.Count);
+        Assert.All(within, title => Assert.StartsWith("Contoso review", title, StringComparison.Ordinal));
+        Assert.Equal(30, past.Count);
+        Assert.All(past, Assert.Null);
+        var item = Assert.Single(await _world.ReadAsync(database => Task.FromResult(database.AttentionItems.ToList())));
+        Assert.DoesNotContain("Contoso", JsonSerializer.Serialize(item.Details), StringComparison.Ordinal);
+    }
+
+    private static async Task<List<string?>> HeldTitlesAsync(Browser browser)
+    {
+        using var response = await browser.SendAsync(HttpMethod.Get, "/api/attention?state=open");
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var item = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+        return [.. item.GetProperty("heldRemovals").EnumerateArray().SelectMany(group => group.GetProperty("events").EnumerateArray()).Select(held => held.GetProperty("title").GetString())];
     }
 
     private static SourceUpsert[] Hundred() =>
