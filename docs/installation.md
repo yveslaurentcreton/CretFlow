@@ -129,7 +129,13 @@ docker compose start
 
 A stop lets a flow's run that is under way finish the write it has already
 sent to the calendar and record it; the run then ends early, and the next run
-continues from where it stopped.
+continues from where it stopped. CretFlow waits up to 30 seconds for that, and
+`compose.yaml` gives the container 40 seconds (`stop_grace_period`) before
+Docker kills it. Docker's own default is 10 seconds, so when you start the
+container with plain `docker run` instead of Compose, add
+`--stop-timeout 40`. A container that is killed anyway loses no change: the
+next run reads the same changes again and sends each write whose result was
+not recorded once more, to the same mirror.
 
 `docker compose down` removes the container but keeps the volumes.
 `docker compose down --volumes` also deletes the volumes, and with them the

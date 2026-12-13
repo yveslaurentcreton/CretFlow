@@ -593,7 +593,10 @@ catalogue and the endpoints.
   Each run executes in a scope of its own with the application's stopping
   token. The scheduler is registered after the lease's service, so the host
   stops it first, and its `StopAsync` waits for the runs under way, up to the
-  host's shutdown timeout (logged, not thrown, when it ends). A failed check,
+  host's shutdown timeout, .NET's default of 30 seconds (logged, not thrown,
+  when it ends). `compose.yaml` therefore sets `stop_grace_period: 40s` and
+  `docs/installation.md` asks plain `docker run` for `--stop-timeout 40`;
+  `ContainerStopTests` keeps both above the host's timeout. A failed check,
   whatever its exception, is logged by its type and made again at the next
   tick; the scheduler never ends on it. Flows due longest go first (a flow
   without `NextDueAt` before all others). A check skips a flow whose run ended
