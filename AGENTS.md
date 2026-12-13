@@ -205,6 +205,13 @@ application stops only when its test disposes it: it does not listen to the
 process's stop signals, so a kill of a test run ends the whole run instead of
 failing the requests that happen to be in flight.
 
+Every connection to the database is opened through `DatabaseConnection`:
+`UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
+raw connection such as the online backup. Both turn on `secure_delete`, so
+SQLite overwrites what it deletes; `DatabaseConnectionTests` fails when code
+in `src/` names `SqliteConnection`, `SqliteFactory` or `UseSqlite` anywhere
+else.
+
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run
 into their bounded waits or SQLite's busy timeout ("database is locked"); set
@@ -720,6 +727,34 @@ catalogue and the endpoints.
   that keeps its periodic services, an active flow gets a run within 5
   seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`
   or `WithoutPeriodicServices`).
+- The activity history is read by `ReadActivityHistory` and served by
+  `ActivityHistoryEndpoints`, outside the instance lease since it only reads:
+  `GET /api/runs?flowId=&outcome=&before=&limit=` (newest first, at most 100
+  entries; a run, or `kind: "quiet"` for the succeeded runs of one flow and
+  UTC hour that changed, skipped and failed nothing; `next` is the `before` of
+  the next page), `GET /api/runs/{id}`, `GET /api/runs/search?q=` (titles,
+  within the retention) and `GET /api/links/{linkId}/history` (state `active`,
+  `retired` or `removed` in `linkState`). A run without an outcome is `interrupted`, or
+  `running` while its flow's run is in progress. No sentence is returned: the
+  frontend builds it from the action and the changed fields. A title, and the
+  title and location values of changed fields, are returned only within the
+  title retention (`FlowDefaults.TitleRetentionDays`), even before the daily
+  job has cleared them.
+- `ActivityRetentionService` (daily, under the lease) runs
+  `ApplyActivityRetention`: it clears titles and title and location values of
+  items older than the title retention, deletes runs older than 180 days with
+  their nodes, items and fields (the foreign keys cascade), and deletes an
+  earlier flow version 180 days after the version that replaced it was saved.
+  It ends with a truncating checkpoint of the write-ahead log, as a best
+  effort: a reader that holds an older snapshot only defers it to the next
+  day. A changed field's `BeforeKept` (`beforeKept` in the API) is false when
+  the value before the change was not kept (cleared, past the retention, never
+  stored, or its items deleted); `ApplyStep` then records the field without
+  claiming a change, and later changes are recorded from it.
+  Tests age stored runs (`ShapedFlow.AgeRunAsync`) instead of moving the fake
+  clock by months, which would fire the lease's renewal for every 30 seconds
+  of it. `ShapedFlow` runs the synthetic trigger and action around the real
+  `calendar.shape`.
 
 ## Resources
 

@@ -824,6 +824,9 @@ namespace CretFlow.Api.Data.Migrations
                     b.Property<string>("Before")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("BeforeKept")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("RunItemId", "Field");
 
                     b.ToTable("RunItemFields", (string)null);
