@@ -212,6 +212,29 @@ public sealed class TriggerFailureTests
     }
 
     [Fact]
+    public async Task DeltaLink_401AgainWithTheFreshToken_FailsTheRunAfterOneRefreshWithoutAPause()
+    {
+        // Arrange
+        using var world = await TriggerWorld.StartAsync();
+        world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync(RunOutcome.Succeeded);
+        var cursor = await world.CursorAsync();
+        var tokenRequests = world.Tokens.RequestCount;
+        world.Graph.FailNext(GraphFault.Unauthorized, GraphCall.Delta, times: 3);
+
+        // Act
+        Run? run = null;
+        var graphRequests = await world.GraphRequestsDuringAsync(async () => run = await world.RunExpectingAsync(RunOutcome.Failed));
+
+        // Assert
+        Assert.Equal(tokenRequests + 1, world.Tokens.RequestCount);
+        Assert.Equal([401, 401], graphRequests.Select(request => request.Status));
+        Assert.Equal("graph.401", run!.Note);
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Active, cursor), (flow.State, flow.CursorJson));
+    }
+
+    [Fact]
     public async Task Throttled_RetryAfterLongerThanTheBudget_StopsWithoutWaitingAndKeepsTheCursor()
     {
         // Arrange
