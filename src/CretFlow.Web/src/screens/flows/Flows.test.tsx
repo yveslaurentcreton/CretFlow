@@ -1541,6 +1541,24 @@ describe('Deleting a flow', () => {
     expect(window.location.pathname).toBe('/flows');
   });
 
+  // S-050 with S-052: the header keeps the menu with Delete and the facts keep the link to the flow's activity; while
+  // the flow is being deleted the menu goes and the link stays, since its runs stay in the activity.
+  it('page_MenuAndActivityLink_BothShownAndOnlyTheLinkWhileDeleting', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+    const page = await renderAt(`/flows/${flowId}`);
+    const before = [page.querySelector('[aria-haspopup="menu"]') !== null, page.querySelector('.flow-facts-link')?.getAttribute('href')];
+    act(() => root?.unmount());
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25 }));
+
+    // Act
+    const deleting = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    expect(before).toEqual([true, `/activity?flow=${flowId}`]);
+    expect([deleting.querySelector('[aria-haspopup="menu"]') !== null, deleting.querySelector('.flow-facts-link')?.getAttribute('href')]).toEqual([false, `/activity?flow=${flowId}`]);
+  });
+
   it('needsAttention_StoppedRemoval_CountsAndARemovalUnderWayDoesNot', () => {
     // Act
     const stopped = needsAttention(summary({ state: 'deleting', deletionStuck: true }));

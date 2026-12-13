@@ -436,6 +436,41 @@ public sealed class FlowDeletionRunTests : IDisposable
         Assert.False(await _world.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == flowId)));
     }
 
+    // S-050 with S-052: the removal claims the flow without a run, so the activity shows none of the flow's runs as
+    // running while it goes on (an interrupted one stays interrupted), and once the flow is gone its runs are still
+    // listed with its name, as they ended.
+    [Fact]
+    public async Task Activity_FlowBeingDeletedAndGone_ShowsNoRunAsRunningAndKeepsTheRunsAsTheyEnded()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(2);
+        await using (var scope = _world.Application.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().Runs.Add(Run.Start(Guid.NewGuid(), flowId, "Contoso mirror", 1, RunReason.Schedule, _world.Clock.GetUtcNow().UtcDateTime));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        List<string>? during = null;
+        _world.Target.Script = async (request, number) =>
+        {
+            if (number == 4)
+            {
+                during = await OutcomesAsync(flowId);
+            }
+
+            return null;
+        };
+
+        // Act
+        Assert.Equal(DeletionRunEnd.Deleted, await RemoveMirrorsAsync(flowId));
+        var after = await OutcomesAsync(flowId);
+
+        // Assert
+        Assert.Equal(["interrupted", "succeeded"], during);
+        Assert.Equal(["interrupted", "succeeded"], after);
+    }
+
     // A stuck removal starts again only by the owner's retry, also when the deletion run is asked to start.
     [Fact]
     public async Task Remove_StuckRemovalStartedDirectly_DoesNotStartAndSendsNothing()
@@ -544,6 +579,16 @@ public sealed class FlowDeletionRunTests : IDisposable
     {
         await using var scope = _world.Application.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<DeletionRun>().ExecuteAsync(flowId, TestContext.Current.CancellationToken);
+    }
+
+    // The outcomes the activity history lists for the flow's runs, newest first, each with the flow's name.
+    private async Task<List<string>> OutcomesAsync(Guid flowId)
+    {
+        await using var scope = _world.Application.Services.CreateAsyncScope();
+        var listed = await scope.ServiceProvider.GetRequiredService<ReadActivityHistory>().ListAsync(flowId, outcome: null, before: null, pageSize: 50, TestContext.Current.CancellationToken);
+        var runs = listed.Entries.OfType<RunEntry>().ToList();
+        Assert.All(runs, run => Assert.Equal("Contoso mirror", run.FlowName));
+        return [.. runs.Select(run => run.Outcome)];
     }
 
     private Task<List<AttentionItem>> OpenItemsAsync(Guid flowId) =>
