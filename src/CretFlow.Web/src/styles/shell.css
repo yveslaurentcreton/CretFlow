@@ -39,3 +39,19 @@
 
 .foot-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--cf-warn-soft); border: 1px solid var(--cf-warn-line); color: var(--cf-warn); font-size: var(--cf-text-xs); font-weight: 650; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Below 760 px the sidebar becomes a bar of icons above the page, so a screen keeps the whole width. Each link keeps its
+   name for assistive technology. */
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sidebar { flex-direction: row; align-items: center; gap: var(--cf-space-2); padding: var(--cf-space-2) var(--cf-space-3); border-right: 0; border-bottom: 1px solid var(--cf-line); overflow-x: auto; }
+  .brand { padding: 0 var(--cf-space-2) 0 0; }
+  .brand b, .nav-label, .sidebar-foot { display: none; }
+  .nav { flex-direction: row; gap: 2px; }
+  .nav a { padding: 7px var(--cf-space-2); gap: 4px; }
+  .nav a > span:not(.nav-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .topbar { padding: 0 var(--cf-space-4); }
+  .health { display: none; }
+  .page { padding: var(--cf-space-5) var(--cf-space-4) var(--cf-space-6); }
+  .page-head { flex-wrap: wrap; }
+}

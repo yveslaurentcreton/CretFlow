@@ -29,4 +29,6 @@ heading.
 - [Setting up Google](google-setup.md): the Google Cloud project, the
   consent screen and the OAuth client, the calendar access, and every error
   code.
+- [Flows](flows.md): creating a flow from the template, the flows list, the
+  states, and the flow page with "Run now".
 - [The calendar mirror](mirror.md)

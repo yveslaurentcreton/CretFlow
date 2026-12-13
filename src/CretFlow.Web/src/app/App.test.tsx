@@ -112,15 +112,15 @@ describe('App', () => {
     serverAnswers({ status: 200, body: owner });
 
     // Act
-    const page = await renderAt('/flows');
+    const page = await renderAt('/activity');
 
     // Assert
-    expect(currentNavLink(page)).toBe('Flows');
-    expect(page.querySelector('.topbar strong')?.textContent).toBe('Flows');
+    expect(currentNavLink(page)).toBe('Activity');
+    expect(page.querySelector('.topbar strong')?.textContent).toBe('Activity');
     expect(page.querySelector('.empty h2')?.textContent).toBe('Nothing here yet');
     expect(page.querySelector('.avatar')?.textContent).toBe('AE');
     expect(page.querySelector('.foot-url')?.textContent).toBe('cretflow.example.com');
-    expect(document.title).toBe('CretFlow · Flows');
+    expect(document.title).toBe('CretFlow · Activity');
   });
 
   it('render_SessionAtRoot_ShowsTheEmptyOverview', async () => {

@@ -854,6 +854,46 @@ describe('Re-authorize', () => {
   });
 });
 
+describe('Re-authorize from a flow', () => {
+  it('address_ReauthorizeWithFullDetail_OpensTheReauthorizationAndAsksForCalendarsRead', async () => {
+    // Arrange
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [connection()] } },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: setup },
+      [`POST /api/connections/${fabrikamId}/authorization`]: { status: 200, body: started },
+    });
+
+    // Act
+    await renderAt(`/connections/${fabrikamId}?reauthorize=1&calendarDetail=full`);
+    const opened = dialog().textContent;
+    await submitDetails();
+
+    // Assert
+    expect(window.location.search).toBe('');
+    expect(opened).toContain('This re-authorization asks for Calendars.Read');
+    expect(calls(`POST /api/connections/${fabrikamId}/authorization`)).toEqual([{ redirectChoice: 'public', calendarDetail: 'full' }]);
+  });
+
+  it('reauthorize_FullDetailInUse_NamesTheFlows', async () => {
+    // Arrange
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [connection()] } },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: setup },
+      [`POST /api/connections/${fabrikamId}/authorization`]: {
+        status: 409,
+        body: { reason: 'fullDetailInUse', flows: [{ id: '00000000-0000-0000-0000-000000000041', name: 'Fabrikam mirror' }] },
+      },
+    });
+
+    // Act
+    await renderAt(`/connections/${fabrikamId}?reauthorize=1&calendarDetail=basic`);
+    await submitDetails();
+
+    // Assert
+    expect(dialog().textContent).toContain('Flows mirror this connection with the detail level Full, which needs Calendars.Read: Fabrikam mirror. Change their detail level first.');
+  });
+});
+
 describe('Small dialogs', () => {
   it('updateSecret_Saved_SendsOnceNeverPrefillsAndTheWarningGoes', async () => {
     // Arrange

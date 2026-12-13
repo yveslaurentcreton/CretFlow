@@ -11,6 +11,7 @@ import {
   type ApiAnswer,
   type AuthorizationRequest,
   type AuthorizationState,
+  type CalendarDetail,
   type Connection,
   type GoogleSetup,
   type Microsoft365Setup,
@@ -43,7 +44,7 @@ import {
 
 export type WizardStart =
   | { kind: 'add' }
-  | { kind: 'reauthorize'; connection: Connection }
+  | { kind: 'reauthorize'; connection: Connection; calendarDetail?: CalendarDetail }
   | { kind: 'outcome'; connectionId: string; authorizationId: string };
 
 type WizardProps = {
@@ -357,6 +358,17 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
         return;
       }
 
+      if (answer.kind === 'conflict') {
+        // Flows that mirror the connection at the detail level Full keep it from going back to Calendars.ReadBasic.
+        setStep(2);
+        setFormError(
+          answer.problem.reason === 'fullDetailInUse'
+            ? t('flows.fullDetailInUse', { flows: answer.problem.flows.map((flow) => flow.name).join(', ') })
+            : (answer.problem.title ?? t('connections.wizard.refused')),
+        );
+        return;
+      }
+
       handleCommon(answer, () => void run(() => later.current.beginSignIn(target, request)));
     },
     [focusFirstInBody, handleCommon, run, showProblem],
@@ -440,6 +452,10 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
 
     const newSecret = secret !== null && secret !== createdSecret.current ? secret : null;
     const request: AuthorizationRequest = { redirectChoice };
+    if (start.kind === 'reauthorize' && start.calendarDetail !== undefined) {
+      request.calendarDetail = start.calendarDetail;
+    }
+
     if (settingsChanged(shown, connection.providerSettings, values)) {
       request.providerSettings = settingsOf(shown, values, redirectChoice);
     }
@@ -659,6 +675,12 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
     };
     content = (
       <form id={formId} onSubmit={submitDetails} noValidate>
+        {start.kind === 'reauthorize' && start.calendarDetail === 'full' && shown === 'microsoft365' ? (
+          <div className="banner info notice-block">
+            <Icon name="info" />
+            <div className="grow">{t('connections.wizard.calendarRead')}</div>
+          </div>
+        ) : null}
         {shown === 'google' ? (
           <GoogleDetails formId={formId} mode={mode} values={values} errors={errors} formError={formError} setup={googleSetup} onChange={onChange} onRetrySetup={() => retrySetup(shown)} busy={busy} />
         ) : (
