@@ -816,6 +816,17 @@ describe('Flow page', () => {
     expect(field(page, 'Days ahead').value).toBe('120');
   });
 
+  it('render_FlowPage_LinksToTheFlowsActivity', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+
+    // Act
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    expect(page.querySelector('.flow-facts-link')?.getAttribute('href')).toBe(`/activity?flow=${flowId}`);
+  });
+
   it('runNow_RunInProgress_SaysSoAndSendsNoRequest', async () => {
     // Arrange
     flowServer(flow(), summary({ running: true, progress: { read: 10, applied: 4, total: 10 } }), { [`POST /api/flows/${flowId}/run`]: { status: 202, body: { startedAt: '2026-12-10T10:00:00Z' } } });

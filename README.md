@@ -11,8 +11,8 @@ CretFlow is in early development. There is no release yet, and no published
 image: [Installation](docs/installation.md#the-image) builds the image from
 this repository. The current version runs as a container with its owner
 account, sign-in, connections to Microsoft 365 and Google, and flows that
-mirror a Microsoft 365 calendar into a Google calendar. CretFlow records the
-activity of every flow, but the **Activity** page has no content yet.
+mirror a Microsoft 365 calendar into a Google calendar. The **Activity** page
+shows every run and what it changed in Google.
 
 - [Documentation](docs/README.md): installation with Docker Compose,
   configuration, backup, restore and upgrade

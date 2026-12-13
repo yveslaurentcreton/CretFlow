@@ -44,7 +44,7 @@ internal sealed class LoadFlowStep(
             return;
         }
 
-        run.Run = Run.Start(Guid.NewGuid(), flow.Id, flow.Name, flow.DefinitionVersion, run.RequestedReason, run.StartedAt);
+        run.Run = Run.Start(run.RunId, flow.Id, flow.Name, flow.DefinitionVersion, run.RequestedReason, run.StartedAt);
         run.CursorJson = flow.CursorJson;
         run.NextRebaselineAt = flow.NextRebaselineAt;
         run.Context = new NodeRunContext(flow.Id, _tokens, _timeProvider, _links, _progress, run.Stopping);
