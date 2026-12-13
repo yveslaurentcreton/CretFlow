@@ -122,19 +122,31 @@ public sealed class LinkHistoryTests : IDisposable
             null,
             "cursor-1",
             SyntheticSource.Upsert("event-1", "Contoso 100% review", RunWorld.At(14, 10)),
-            SyntheticSource.Upsert("event-2", "Contoso 1000 review", RunWorld.At(15, 10)));
+            SyntheticSource.Upsert("event-2", "Contoso 1000 review", RunWorld.At(15, 10)),
+            SyntheticSource.Upsert("event-3", "Fabrikam a_b plan", RunWorld.At(16, 10)),
+            SyntheticSource.Upsert("event-4", "Fabrikam axb plan", RunWorld.At(17, 10)),
+            SyntheticSource.Upsert("event-5", @"Northwind c\d plan", RunWorld.At(18, 10)),
+            SyntheticSource.Upsert("event-6", @"Northwind c\\d plan", RunWorld.At(19, 10)));
         await _world.RunAsync(flowId);
         using var browser = await Browser.WithOwnerAsync(_world.Application);
 
         // Act
-        var found = await HistoryApi.GetAsync(browser, "/api/runs/search?q=" + Uri.EscapeDataString("100%"));
+        var percent = await HistoryApi.GetAsync(browser, "/api/runs/search?q=" + Uri.EscapeDataString("100%"));
+        var underscore = await HistoryApi.GetAsync(browser, "/api/runs/search?q=" + Uri.EscapeDataString("a_b"));
+        var backslash = await HistoryApi.GetAsync(browser, "/api/runs/search?q=" + Uri.EscapeDataString(@"c\d"));
         var blank = await browser.StatusAsync(HttpMethod.Get, "/api/runs/search?q=%20");
+        var longest = await browser.StatusAsync(HttpMethod.Get, "/api/runs/search?q=" + new string('a', 200));
+        var tooLong = await browser.StatusAsync(HttpMethod.Get, "/api/runs/search?q=" + new string('a', 201));
 
         // Assert
-        var match = Assert.Single(found.GetProperty("items").EnumerateArray());
-        Assert.Equal("Contoso 100% review", match.GetProperty("item").GetProperty("title").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, blank);
+        Assert.Equal(["Contoso 100% review"], Titles(percent));
+        Assert.Equal(["Fabrikam a_b plan"], Titles(underscore));
+        Assert.Equal([@"Northwind c\d plan"], Titles(backslash));
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.OK, HttpStatusCode.BadRequest), (blank, longest, tooLong));
     }
+
+    private static List<string?> Titles(JsonElement found) =>
+        [.. found.GetProperty("items").EnumerateArray().Select(match => match.GetProperty("item").GetProperty("title").GetString())];
 
     private static List<(string?, string?, string?)> Fields(JsonElement item) =>
         [.. item.GetProperty("fields").EnumerateArray().Select(field => (field.GetProperty("field").GetString(), field.GetProperty("before").GetString(), field.GetProperty("after").GetString()))];

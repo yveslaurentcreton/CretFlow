@@ -3,6 +3,7 @@ using System.Text.Json;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Flows;
+using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Tests.Runs;
 
@@ -167,11 +168,105 @@ public sealed class ActivityHistoryTests : IDisposable
         Assert.Equal(JsonValueKind.Null, third.GetProperty("next").ValueKind);
     }
 
+    // A quiet hour on a full page takes in the rest of that hour's quiet runs read before the next new entry, so the
+    // next page starts after them and loses or repeats none.
+    [Fact]
+    public async Task List_QuietRunsOfAnHourAtTheEndOfAFullPage_JoinTheirEntryAndTheNextPageStartsAfterThem()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso weekly sync", RunWorld.At(14, 10)));
+        var first = (await _world.RunAsync(flowId)).RunId();
+        for (var run = 0; run < 3; run++)
+        {
+            await _world.RunAsync(flowId);
+        }
+
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert("event-2", "Contoso planning", RunWorld.At(15, 10)));
+        var second = (await _world.RunAsync(flowId)).RunId();
+        await _world.RunAsync(flowId);
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+
+        // Act
+        var page = await HistoryApi.GetAsync(browser, "/api/runs?limit=2");
+        var next = await HistoryApi.GetAsync(browser, $"/api/runs?limit=2&before={Uri.EscapeDataString(page.GetProperty("next").GetString()!)}");
+
+        // Assert
+        var entries = page.GetProperty("entries");
+        Assert.Equal(["quiet", "run"], HistoryApi.Strings(entries, "kind"));
+        Assert.Equal((4, "2026-12-10T09:00:05Z"), (entries[0].GetProperty("runs").GetInt32(), entries[0].GetProperty("lastRunAt").GetString()));
+        Assert.Equal(second, entries[1].GetProperty("id").GetGuid());
+        Assert.Equal("2026-12-10T09:00:01Z", page.GetProperty("next").GetString());
+        Assert.Equal(first, Assert.Single(next.GetProperty("entries").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, next.GetProperty("next").ValueKind);
+    }
+
+    // Runs that started at the same instant as the page's last one are taken into that page, since the cursor is a time
+    // and the next page starts strictly before it.
+    [Fact]
+    public async Task List_RunsStartedAtTheSameInstantAtThePageEnd_AreAllOnThatPage()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var runs = new List<Guid>();
+        for (var number = 1; number <= 3; number++)
+        {
+            var cursor = number == 1 ? null : $"cursor-{number - 1}";
+            _world.Source.Batch(cursor, $"cursor-{number}", SyntheticSource.Upsert($"event-{number}", "Contoso weekly sync", RunWorld.At(14, 10)));
+            runs.Add((await _world.RunAsync(flowId)).RunId());
+        }
+
+        var startedAt = RunWorld.Start.UtcDateTime.AddMinutes(5);
+        await _world.ReadAsync(database => database.Runs.ExecuteUpdateAsync(setters => setters.SetProperty(run => run.StartedAt, startedAt), TestContext.Current.CancellationToken));
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+
+        // Act
+        var page = await HistoryApi.GetAsync(browser, "/api/runs?limit=1");
+
+        // Assert
+        Assert.Equal(runs.Order(), page.GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("id").GetGuid()).Order());
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("next").ValueKind);
+    }
+
+    // The cursor is any time in ISO 8601: an offset counts, a time before every run gives an empty last page, one after
+    // all of them the first page.
+    [Theory]
+    [InlineData("2026-12-10T10:00:01+01:00", 1)]
+    [InlineData("2026-12-10T09:00:00.5Z", 1)]
+    [InlineData("0001-01-01T00:00:00Z", 0)]
+    [InlineData("9999-12-31T23:59:59Z", 2)]
+    public async Task List_BeforeAnyTime_ListsTheRunsThatStartedBeforeIt(string before, int expected)
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso weekly sync", RunWorld.At(14, 10)));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert("event-2", "Contoso planning", RunWorld.At(15, 10)));
+        var first = (await _world.RunAsync(flowId)).RunId();
+        await _world.RunAsync(flowId);
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+
+        // Act
+        var page = await HistoryApi.GetAsync(browser, "/api/runs?before=" + Uri.EscapeDataString(before));
+
+        // Assert
+        var entries = page.GetProperty("entries");
+        Assert.Equal(expected, entries.GetArrayLength());
+        if (expected == 1)
+        {
+            Assert.Equal(first, entries[0].GetProperty("id").GetGuid());
+        }
+
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("next").ValueKind);
+    }
+
     [Theory]
     [InlineData("?limit=0", "limit")]
     [InlineData("?limit=101", "limit")]
     [InlineData("?outcome=broken", "outcome")]
     [InlineData("?before=yesterday", "before")]
+    [InlineData("?before=0001-01-01T00:00:00%2B01:00", "before")]
+    [InlineData("?before=9999-12-31T23:59:59-01:00", "before")]
+    [InlineData("?outcome=Failed", "outcome")]
     public async Task List_InvalidQuery_Answers400NamingTheParameter(string query, string parameter)
     {
         // Arrange
