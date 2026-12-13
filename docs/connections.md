@@ -121,7 +121,8 @@ The menu of a connection holds **Rename** and **Remove**.
 - **Remove** deletes the stored tokens and the client secret of the
   connection. The app registration or OAuth client at the provider stays as
   it is, and so do the calendars at Google; delete them there when you no
-  longer need them.
+  longer need them. A connection that a flow uses cannot be removed: the
+  list shows the flows that use it, and you remove those first.
 
 ## One instance at a time
 

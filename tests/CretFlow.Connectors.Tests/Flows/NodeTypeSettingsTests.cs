@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using CretFlow.Connectors.Flows;
 using CretFlow.Connectors.Google.Flows;
 using CretFlow.Connectors.Microsoft365.Flows;
+using CretFlow.Connectors.Microsoft365.Graph;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CretFlow.Connectors.Tests.Flows;
 
@@ -10,7 +12,7 @@ namespace CretFlow.Connectors.Tests.Flows;
 // REQ-019, REQ-020, REQ-078).
 public sealed class NodeTypeSettingsTests
 {
-    private static readonly Microsoft365CalendarChangesNodeType Trigger = new();
+    private static readonly Microsoft365CalendarChangesNodeType Trigger = new(new GraphCalendarClient(new HttpClient(), new GraphMailboxGate(), NullLogger<GraphCalendarClient>.Instance));
     private static readonly GoogleCalendarMirrorNodeType Action = new();
 
     [Fact]

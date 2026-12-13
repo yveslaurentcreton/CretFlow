@@ -51,11 +51,12 @@ public sealed class RunPrivacyTests : IDisposable
 
         // Assert
         Assert.Contains(_world.Target.Requests, request => request.Event?.Description?.Contains(Body, StringComparison.Ordinal) == true);
-        var files = Directory.GetFiles(_world.Directory.DataDirectory, "*", SearchOption.AllDirectories);
-        Assert.Contains(files, file => file.EndsWith("cretflow.db-wal", StringComparison.Ordinal) || file.EndsWith("cretflow.db", StringComparison.Ordinal));
+        var files = DataFiles.Read(_world.Directory);
+        Assert.Contains(files, file => file.Name == "cretflow.db");
+        Assert.Contains(files, file => Contains(file, Subject));
         foreach (var absent in (string[])[Body, Attendee, OtherAttendee, Organizer, JoinUrl])
         {
-            Assert.All(files, file => Assert.False(Contains(file, absent), $"{Path.GetFileName(file)} holds a fixture value it must not hold."));
+            Assert.All(files, file => Assert.False(Contains(file, absent), $"{file.Name} holds a fixture value it must not hold."));
         }
 
         string[] runItemColumns = ["RunItemFields.After", "RunItemFields.Before", "RunItems.Title"];
@@ -66,13 +67,7 @@ public sealed class RunPrivacyTests : IDisposable
         Assert.All(ContentColumns, column => Assert.False(SqliteFile.HasColumn(_world.Directory.DatabasePath, "Links", column)));
     }
 
-    private static bool Contains(string path, string text)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        return buffer.ToArray().AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
-    }
+    private static bool Contains(DataFile file, string text) => file.Content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
 
     // Every "table.column" of the database whose value contains the text, in ordinal order.
     private List<string> ColumnsHolding(string text)

@@ -14,26 +14,22 @@ namespace CretFlow.Api.Tests.Runs;
 // One test's application with the synthetic nodes, a fake clock and the run hooks, and what it needs to run a flow and
 // read what the run stored. The source, the target, the clock and the hooks are the fake provider objects: a restart
 // on a copy of the data directory keeps them. No periodic service runs except the lease's, whose timer only ticks when
-// the test moves the clock.
+// the test moves the clock, and those the test names (keepPeriodic, such as the scheduler); tests of the scheduler
+// otherwise check for due flows themselves (TickAsync).
 internal sealed class RunWorld : IDisposable
 {
     public static readonly DateTimeOffset Start = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
 
     private readonly List<TestDirectory> _directories = [];
     private readonly ConcurrentQueue<RunHook> _hooks = new();
-    private readonly Action<CretFlowApplication>? _configure;
+    private readonly Func<CretFlowApplication, CretFlowApplication> _configure;
     private readonly Type[] _keepPeriodic;
 
-    public RunWorld()
-        : this(null)
+    // configure adds what a test's real nodes need, such as a provider's fake, to every application of the world;
+    // keepPeriodic names periodic services that run beside the lease's, on the fake clock (the scheduler, for one).
+    public RunWorld(Func<CretFlowApplication, CretFlowApplication>? configure = null, params Type[] keepPeriodic)
     {
-    }
-
-    // configure changes the application before each start; keepPeriodic names periodic services that run beside the
-    // lease's, on the fake clock.
-    public RunWorld(Action<CretFlowApplication>? configure, params Type[] keepPeriodic)
-    {
-        _configure = configure;
+        _configure = configure ?? (application => application);
         _keepPeriodic = keepPeriodic;
         Directory = new TestDirectory();
         _directories.Add(Directory);
@@ -80,9 +76,17 @@ internal sealed class RunWorld : IDisposable
         Application = StartApplication(copy);
     }
 
+    // A stop and a start of the application on the same data directory, after a downtime.
+    public void Restart(TimeSpan downtime)
+    {
+        Application.Dispose();
+        Clock.Advance(downtime);
+        Application = StartApplication(Directory);
+    }
+
     public CretFlowApplication StartApplication(TestDirectory directory)
     {
-        var application = new CretFlowApplication(directory)
+        var application = _configure(new CretFlowApplication(directory))
             .WithSyntheticProfiles()
             .WithTimeProvider(Clock)
             .WithoutPeriodicServices([typeof(InstanceLeaseService), .. _keepPeriodic])
@@ -96,7 +100,6 @@ internal sealed class RunWorld : IDisposable
                 services.AddSingleton<IRunHooks>(provider => new Relay(this, provider));
                 services.AddScoped<IFlowRepository>(provider => new ObservedFlows(this, new FlowRepository(provider.GetRequiredService<CretFlowDbContext>())));
             });
-        _configure?.Invoke(application);
         application.Start();
         return application;
     }
@@ -146,6 +149,28 @@ internal sealed class RunWorld : IDisposable
         Clock.Advance(TimeSpan.FromSeconds(1));
         return result;
     }
+
+    // One check for due flows, as the scheduler makes every 5 seconds, on the given application or this world's.
+    public async Task TickAsync(CretFlowApplication? application = null)
+    {
+        await using var scope = (application ?? Application).Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ScheduleDueFlows>().ExecuteAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Moves the clock by the scheduler's period and checks for due flows, as often as asked.
+    public async Task TicksAsync(int count, CretFlowApplication? application = null)
+    {
+        for (var tick = 0; tick < count; tick++)
+        {
+            Clock.Advance(FlowScheduler.Period);
+            await TickAsync(application);
+        }
+    }
+
+    public RunSlots Slots => Application.Services.GetRequiredService<RunSlots>();
+
+    // Waits until every run the slots started has ended.
+    public Task RunsEndedAsync() => Slots.WaitForRunsAsync(TestContext.Current.CancellationToken);
 
     public async Task<T> ReadAsync<T>(Func<CretFlowDbContext, Task<T>> read)
     {

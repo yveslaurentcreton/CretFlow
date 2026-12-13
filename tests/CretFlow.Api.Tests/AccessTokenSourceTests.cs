@@ -282,6 +282,91 @@ public sealed class AccessTokenSourceTests : IDisposable
         Assert.Equal(["synthetic-refresh-token-2", "synthetic-refresh-token-4"], refreshes.Select(request => request.Form["refresh_token"]));
     }
 
+    [Fact]
+    public async Task GetFreshAccessTokenAsync_RefusedTokenIsTheCachedOne_RefreshesOnceAndGivesANewToken()
+    {
+        // Arrange
+        using var application = Application();
+        var connectionId = await SeedAsync(application);
+        var source = application.Services.GetRequiredService<IAccessTokenSource>();
+        var refused = Assert.IsType<AccessTokenResult.Issued>(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
+
+        // Act
+        var fresh = await source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken);
+        var afterwards = await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        var freshToken = Assert.IsType<AccessTokenResult.Issued>(fresh).AccessToken;
+        Assert.NotEqual(refused.AccessToken, freshToken);
+        Assert.Equal(freshToken, Assert.IsType<AccessTokenResult.Issued>(afterwards).AccessToken);
+        Assert.Equal(2, _tokenEndpoint.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetFreshAccessTokenAsync_CacheHoldsANewerTokenThanTheRefusedOne_GivesItWithoutARefresh()
+    {
+        // Arrange
+        using var application = Application();
+        var connectionId = await SeedAsync(application);
+        var source = application.Services.GetRequiredService<IAccessTokenSource>();
+        var refused = Assert.IsType<AccessTokenResult.Issued>(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
+        var newer = Assert.IsType<AccessTokenResult.Issued>(await source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken));
+
+        // Act
+        // A second caller that was refused the same old token asks only now.
+        var late = await source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(newer.AccessToken, Assert.IsType<AccessTokenResult.Issued>(late).AccessToken);
+        Assert.Equal(2, _tokenEndpoint.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetFreshAccessTokenAsync_TwoCallersRefusedTheSameTokenAtTheSameMoment_CauseOneRefresh()
+    {
+        // Arrange
+        using var application = Application();
+        var connectionId = await SeedAsync(application);
+        var source = application.Services.GetRequiredService<IAccessTokenSource>();
+        var refused = Assert.IsType<AccessTokenResult.Issued>(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tokenEndpoint.Gate = gate;
+
+        // Act
+        var first = source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken);
+        await Eventually.WaitUntilAsync("the refresh at the token endpoint", () => _tokenEndpoint.RequestCount == 2);
+        var second = source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken);
+        gate.SetResult();
+        var results = await Task.WhenAll(first, second);
+
+        // Assert
+        Assert.Equal(2, _tokenEndpoint.RequestCount);
+        Assert.Equal(Assert.IsType<AccessTokenResult.Issued>(results[0]).AccessToken, Assert.IsType<AccessTokenResult.Issued>(results[1]).AccessToken);
+        Assert.NotEqual(refused.AccessToken, Assert.IsType<AccessTokenResult.Issued>(results[0]).AccessToken);
+    }
+
+    [Fact]
+    public async Task GetFreshAccessTokenAsync_RefreshThatFailsForGood_SetsTheConnectionAsideAsAnOrdinaryRefreshDoes()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await SeedAsync(application);
+        var source = application.Services.GetRequiredService<IAccessTokenSource>();
+        var refused = Assert.IsType<AccessTokenResult.Issued>(await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken));
+        _tokenEndpoint.AnswerNext(HttpStatusCode.BadRequest, "invalid_grant");
+
+        // Act
+        var result = await source.GetFreshAccessTokenAsync(connectionId, refused.AccessToken, TestContext.Current.CancellationToken);
+        var next = await source.GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(ReauthorizationReason.GrantRejected, Assert.IsType<AccessTokenResult.ReauthorizationRequired>(result).Reason);
+        Assert.IsType<AccessTokenResult.ReauthorizationRequired>(next);
+        Assert.Equal(2, _tokenEndpoint.RequestCount);
+        Assert.Equal("reauthorizationRequired", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
     private async Task<Guid> SeedAsync(CretFlowApplication application)
     {
         var connectionId = await ConnectionSeed.ConnectedAsync(application, Label, SeededRefreshToken, SeededSecret);

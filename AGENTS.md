@@ -181,7 +181,10 @@ At start the API backs the database up into `backups/` and then applies
 pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
 separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
-file in a temporary directory per test (`CretFlowApplication`).
+file in a temporary directory per test (`CretFlowApplication`). Such an
+application stops only when its test disposes it: it does not listen to the
+process's stop signals, so a kill of a test run ends the whole run instead of
+failing the requests that happen to be in flight.
 
 Every connection to the database is opened through `DatabaseConnection`:
 `UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
@@ -198,6 +201,11 @@ into their bounded waits or SQLite's busy timeout ("database is locked"); set
 ```sh
 CRETFLOW_TEST_DIR=/dev/shm dotnet test
 ```
+
+A test that searches the bytes on disk (the database, its `-wal` file and
+the rest of the data directory) reads them with `DataFiles.Read`, which holds
+a read transaction while it lists and reads, so no checkpoint deletes or
+empties a listed file in between.
 
 ## Access
 
@@ -276,6 +284,11 @@ endpoints under `/api/connections`.
   decrypt to `ReauthorizationRequired` with reason `keysMissing`, and connects
   one set aside for that reason again once they decrypt. It never deletes or
   overwrites a stored value.
+- Connection responses carry `usedBy`, the flows that use the connection
+  (`IConnectionUsage`, answered by the Flows part's `FlowConnectionUsage` from
+  the connections named in each flow's definition); one in use is not removed.
+  Creating a flow, saving a definition and removing a connection check how
+  the connections are used and write under `ConnectionUseGate`, one at a time.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
   entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
@@ -307,7 +320,14 @@ endpoints under `/api/connections`.
   (`POST /api/connections/{id}/authorization`) stores a pending authorization
   with the SHA-256 of a random `state` and of the browser binding cookie
   `CretFlow.Authorization`, and the PKCE verifier protected; app details given
-  for a re-authorization take effect only on success. Their secret is an
+  for a re-authorization take effect only on success, and so do new required
+  scopes: an optional `calendarDetail` (`basic`, `full`; without it the
+  connection's current one) goes to `IAuthorizationProfile.GetRequiredScopes`,
+  for which Microsoft 365 requires `Calendars.Read` in place of
+  `Calendars.ReadBasic` at `full`, and a change of the required scopes makes
+  a `ConnectionReconfiguration` applied only when the sign-in succeeds;
+  `basic` while a flow at detail level `full` reads the connection is `409`
+  `fullDetailInUse` with those `flows`. Their secret is an
   intention (`ReconfiguredSecret`: new, none or keep); keep means the secret
   and expiry date stored when the authorization completes, never a copy. `CompleteAuthorization`
   is the completion for the redirect endpoint (`/oauth/callback` and
@@ -455,7 +475,9 @@ endpoints under `/api/connections`.
   content; ids in the path are allowed (REQ-060). API tests answer it with `FakeGraphCalendar` (`WithGraphCalendar`): a
   mailbox of single events and series, the three `SeriesShape`s, a series
   master listed after or (`SeriesMasterFirst`) before its occurrences, scripted
-  faults, the `Prefer` and `$select` checks, and a 400 for any delta query
+  faults (a `408` among them), single events listed without their details
+  (`ListsSinglesWithoutDetails`), delta links with escapes that must come back
+  unchanged (`DeltaTokenDecoration`), the `Prefer` and `$select` checks, and a 400 for any delta query
   option but the window, `$deltatoken` and `$skiptoken`, as Graph answers.
 
 ## Flows
@@ -484,23 +506,79 @@ catalogue and the endpoints.
   (`ShapeFixtures`). `ShapeContentHashTests` pins one hash: a change of the
   canonical form writes every mirror once more, so change the pin only with
   such a note in the change.
+- `microsoft365.calendar.changes` (`src/CretFlow.Connectors.Microsoft365/Flows`)
+  is the trigger over `IGraphCalendarClient`. `Microsoft365CalendarRead` does
+  one read: a snapshot (a new round for the window from today in UTC) when the
+  run asks a re-baseline, without a cursor, with a cursor it cannot read
+  (`deltaRejected`) or one whose window the settings no longer give
+  (`Microsoft365Cursor.Fits`); otherwise it follows the stored delta link, and
+  a `SyncStateRejected` there continues in the same read with a snapshot
+  (`deltaRejected`). A refused new round, `Unavailable` (408 included) on a
+  page or a series, and a token that is temporarily unavailable fail the run
+  with the cursor unchanged. The cursor (`Microsoft365Cursor`, JSON) holds
+  `GraphLink.Value` and the round's window; never build a link through `Uri`.
+  A series master, an item with a `seriesMasterId` or a removal notice for the
+  series id of active links touches a series, which is read once through
+  `ListInstancesAsync`; its occurrences replace what the delta carried, and in
+  an ordinary read every active link the answer lacks is confirmed. A removal
+  notice for a linked id is confirmed with `GetEventAsync`: only `404` or a
+  cancelled event is a removal, any failure a `SourceUnreadable` with a
+  `graph.{status}[.{code}]` or `graph.unavailable` code; a notice for anything
+  else is dropped. A cancelled event is always a removal, and so is an event
+  read by id that is now a series master (a single event made recurring keeps
+  its id; a linked master id in the delta is confirmed). A single event listed
+  without its details is read in full the same way, but a `404` there is
+  `SourceUnreadable` (`graph.404`), since Graph has just listed it; the retry
+  reads it again by id. Throttling waits through `WaitForThrottleAsync`, at
+  least 1 s per throttled answer (a wait beyond the budget stops the run with
+  `ThrottleBudgetSpent` at once); a `401` asks
+  `IAccessTokenSource.GetFreshAccessTokenAsync` once. The client logs its own
+  failures; the node logs nothing. `ApplyStep` stores the upsert's series id on
+  the link (the action cannot know it). Tests in
+  `tests/CretFlow.Api.Tests/Microsoft365` run the real node in `RunWorld`
+  (`TriggerWorld`: `FakeGraphCalendar`, `FakeTokenEndpoint`, a connected
+  connection, the pass-through processor and the recording action).
 - `FlowDefinitionValidator` checks a definition as a whole and returns one
   problem per issue; a valid one whose Microsoft 365 connection lacks the
   calendar scope the shape's detail level needs is
   `ReauthorizationRequired`. Saving answers `400` with `problems` (field,
   code, message, node id), `409` with `reason` `versionChanged`,
-  `reauthorizationRequired` (with `connectionId` and `scopes`), `flowChanged`
-  or `illegalTransition`.
+  `reauthorizationRequired` (with `connectionId` and `scopes`), `sourceInUse`
+  (a trigger moved onto a source that another flow reads, with `flowId` and
+  `flowName`), `flowChanged` or `illegalTransition`.
 - `Flow`'s states change only through its methods; a transition the state
   diagram does not allow throws `FlowTransitionException`, which the flows
   group answers with `409`. `Flow.Version` is a concurrency token that the
   database context advances on every save of a changed flow, as for
   connections. A definition that differs only in node positions keeps its
   version.
-- Endpoints under `/api/flows` are mapped on the group that
-  `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
+- Endpoints under `/api/flows` ("Run now" included, see Runs) are mapped on
+  the group that `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
   `FlowsInstanceNotActiveTests` fails for an endpoint without it.
   `GET /api/node-types` reads nothing stored and is outside the gate.
+- `CalendarMirrorTemplate` (`calendarMirror`) builds a new flow: its settings
+  are one object of every setting with a default of the three nodes, by the
+  name its node declares, and the flow's `guard`; the action's calendar is
+  copied from the target connection. `GET /api/flow-templates` answers it
+  with the current defaults; `POST /api/flows` (`CreateFlow`) creates a
+  disabled flow at version 1 from the defaults and the optional `settings`
+  overrides (`400` with `settings.<field>` problems; `409` `sourceInUse`,
+  `connectionNeedsReauthorization` or `reauthorizationRequired`; `400`
+  `noTargetCalendar`), under `ConnectionUseGate`.
+- `GET /api/flows` (`ListFlows`) answers every flow with the fields of the
+  overview's cards: counts of active links in the trigger's window around now,
+  `late` for an active flow whose last success is older than three intervals,
+  `lastChangeAt` from the last applied run item, and `RunProgress`.
+  `POST /api/flows/{id}/enable` checks the stored definition with the
+  validator first; `.../disable` answers `204` too.
+- `GET` and `PUT /api/settings/flow-defaults` read and replace every default
+  and the title retention (0 to 365 days), checked by the node types' own
+  declarations; no existing flow changes. They and the templates sit on
+  gated groups of their own (`FlowManagementRoutes`), which
+  `FlowsInstanceNotActiveTests` covers with the flows group.
+- `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
+  newest first, 50 a page (at most 100), with `nextBefore`. No count limits
+  the earlier versions; S-028's retention removes them by age.
 - The flows group reads at most 256 KB of a request body
   (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
   The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and
@@ -509,10 +587,37 @@ catalogue and the endpoints.
 
 ## Runs
 
-`src/CretFlow.Api/Runs` holds the run executor, the link store (`Link`,
-`ILinkRepository`), the retry set (`RetryItem`, `IRetryItemRepository`) and
-the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
-`IRunRepository`).
+`src/CretFlow.Api/Runs` holds the scheduler, the run executor, the link store
+(`Link`, `ILinkRepository`), the retry set (`RetryItem`,
+`IRetryItemRepository`) and the run records (`Run`, `RunNode`, `RunItem`,
+`RunItemField`, `IRunRepository`).
+
+- `FlowScheduler` checks every 5 seconds (`ScheduleDueFlows`), while this
+  instance holds the instance lease, for active flows whose `NextDueAt` has
+  passed or is not set yet, and hands them to `RunSlots`: at most one run per
+  flow and 4 at once; a due flow without a free slot waits for the next check.
+  Each run executes in a scope of its own with the application's stopping
+  token. The scheduler is registered after the lease's service, so the host
+  stops it first, and its `StopAsync` waits for the runs under way, up to the
+  host's shutdown timeout, .NET's default of 30 seconds (logged, not thrown,
+  when it ends). `compose.yaml` therefore sets `stop_grace_period: 40s` and
+  `docs/installation.md` asks plain `docker run` for `--stop-timeout 40`;
+  `ContainerStopTests` keeps both above the host's timeout. A failed check,
+  whatever its exception, is logged by its type and made again at the next
+  tick; the scheduler never ends on it. Flows due longest go first (a flow
+  without `NextDueAt` before all others). A check skips a flow whose run ended
+  after the check read the due times (`RunSlots.Mark()`), and a flow whose run
+  threw past the executor is held back from the schedule for one default
+  interval with jitter ("Run now" is not held back).
+- `DueTimes` gives the next due time (the trigger's `intervalMinutes`, 2
+  minutes without one, with up to 25 percent jitter either way) and the next
+  re-baseline (24 hours, up to 2 hours either way), both from the end of the
+  run; the interval comes from the flow's definition as stored at the end, not
+  the one the run executed.
+- "Run now" is `POST /api/flows/{id}/run` (`RunFlowNow`, mapped by
+  `MapRunNow()` on the flows group): `202` with `startedAt`, `404`, or `409`
+  with `reason` `flowNotActive`, `runInProgress` or `noFreeSlot`; without the
+  lease the group's gate answers `503`.
 
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
   through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
@@ -534,6 +639,9 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   active link's makes no action call and records nothing. An item that needs
   no write (that upsert, a removal without an active link, an item filtered
   out without one) still deletes its key's retry item.
+- An exception the trigger throws while reading its batch fails the run with
+  the code `read.{exception type}` and leaves the cursor; nothing escapes
+  `ExecuteAsync` from a node.
 - An exception a processor or the action throws for one item fails that item,
   not the run: a failed run item and a retry item with the code
   `{step}.{exception type}` (`shape.ArgumentOutOfRangeException`,
@@ -554,7 +662,18 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   `FakeTimeProvider` and the run hooks (`IRunHooks`, a no-op in production).
   `ProcessKill.At(world, hook, occurrence)` copies the data directory with the
   online backup at that hook and aborts the run; `world.RestartOn(copy)`
-  starts a fresh application on the copy with the same fakes.
+  starts a fresh application on the copy with the same fakes, and
+  `world.Restart(downtime)` stops and starts it on the same directory.
+  `new RunWorld(configure, keepPeriodic)` adds what a test's real nodes need
+  to every application of the world (`configure`) and keeps periodic services
+  beside the lease's (`keepPeriodic`). The scheduler's timer is off unless a
+  test keeps it (`new RunWorld(keepPeriodic: typeof(FlowScheduler))`): tests check for due flows themselves with
+  `world.TicksAsync(count)`, one check per 5 seconds of the fake clock, and
+  wait for the runs with `world.RunsEndedAsync()`. The scheduler's timer runs
+  on the application's `TimeProvider`: in an application on the real clock
+  that keeps its periodic services, an active flow gets a run within 5
+  seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`
+  or `WithoutPeriodicServices`).
 - The activity history is read by `ReadActivityHistory` and served by
   `ActivityHistoryEndpoints`, outside the instance lease since it only reads:
   `GET /api/runs?flowId=&outcome=&before=&limit=` (newest first, at most 100

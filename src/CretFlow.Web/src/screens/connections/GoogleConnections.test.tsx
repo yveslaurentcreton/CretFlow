@@ -75,6 +75,7 @@ function google(overrides: Partial<Connection> = {}): Connection {
     grantExpiresAt: null,
     targetCalendarId: null,
     targetCalendarName: null,
+    usedBy: [],
     ...overrides,
   };
 }

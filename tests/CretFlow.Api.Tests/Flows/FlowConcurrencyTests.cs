@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Api.Tests.Flows;
@@ -19,8 +20,8 @@ public sealed class FlowConcurrencyTests : IDisposable
     [Fact]
     public async Task SaveChanges_TwoWritersOfOneFlowReadAtTheSameVersion_TheFirstSucceedsAndTheSecondThrows()
     {
-        // Arrange
-        using var application = new CretFlowApplication(_directory).WithSyntheticProfiles();
+        // Arrange: the flow is enabled on the real clock, so no scheduled run may save it beside the test.
+        using var application = new CretFlowApplication(_directory).WithSyntheticProfiles().WithoutHostedService<FlowScheduler>();
         using var browser = await Browser.WithOwnerAsync(application);
         var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
         await using var first = application.Services.CreateAsyncScope();

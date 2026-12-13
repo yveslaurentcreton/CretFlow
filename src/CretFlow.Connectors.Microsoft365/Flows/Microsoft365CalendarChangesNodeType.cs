@@ -1,13 +1,19 @@
 using System.Text.Json;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Flows;
+using CretFlow.Connectors.Microsoft365.Graph;
 
 namespace CretFlow.Connectors.Microsoft365.Flows;
 
 // The trigger of the calendar mirror: the changes of the default calendar of a Microsoft 365 account, inside a window
-// of days back and days ahead (REQ-019, REQ-020). Its run behaviour (ITriggerNode) is added to this class by S-045.
-public sealed class Microsoft365CalendarChangesNodeType : INodeType
+// of days back and days ahead (REQ-019, REQ-020), as batches of upserts, confirmed removals and unreadable items
+// (REQ-024). Its cursor (Microsoft365Cursor) is opaque to the kernel. A re-baseline, a missing cursor, one the trigger
+// cannot read or one read under other settings starts a new round; a rejected delta state starts one in the same read
+// (REQ-025, REQ-026).
+public sealed class Microsoft365CalendarChangesNodeType(IGraphCalendarClient graph) : ITriggerNode
 {
+    private readonly IGraphCalendarClient _graph = graph;
+
     public const string TypeKey = "microsoft365.calendar.changes";
 
     // REQ-019: the MVP reads only the default calendar, and the settings say so.
@@ -31,6 +37,43 @@ public sealed class Microsoft365CalendarChangesNodeType : INodeType
     public JsonElement DefaultSettings => Declaration.Defaults;
 
     public IReadOnlyList<NodeSettingsProblem> Validate(JsonElement settings) => Declaration.Validate(settings);
+
+    public Task<TriggerResult> ReadAsync(TriggerRequest request, INodeRunContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = Microsoft365CalendarChangesSettings.Read(request.Settings);
+        var read = new Microsoft365CalendarRead(_graph, context, request.ConnectionId);
+        if (request.CursorJson is null)
+        {
+            return read.SnapshotAsync(settings, SnapshotReason.NoCursor, cancellationToken);
+        }
+
+        if (request.ReadMode == ReadMode.Rebaseline)
+        {
+            return read.SnapshotAsync(settings, SnapshotReason.Scheduled, cancellationToken);
+        }
+
+        // A cursor this trigger did not write, or a link it cannot read, is a state Graph would reject.
+        if (Microsoft365Cursor.Read(request.CursorJson) is not { } cursor || !GraphLink.TryCreate(cursor.DeltaLink, out var deltaLink))
+        {
+            return read.SnapshotAsync(settings, SnapshotReason.DeltaRejected, cancellationToken);
+        }
+
+        if (!cursor.Fits(settings, context.Time.GetUtcNow().UtcDateTime.Date))
+        {
+            return read.SnapshotAsync(settings, SnapshotReason.Scheduled, cancellationToken);
+        }
+
+        return read.OrdinaryAsync(cursor, deltaLink, settings, cancellationToken);
+    }
+
+    public Task<SourceItem> ReadOneAsync(Guid connectionId, string sourceKey, INodeRunContext context, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sourceKey);
+        ArgumentNullException.ThrowIfNull(context);
+        return new Microsoft365CalendarRead(_graph, context, connectionId).ReadOneAsync(sourceKey, cancellationToken);
+    }
 }
 
 // The settings of a node that passed validation.

@@ -76,6 +76,31 @@ the title is "Busy" here too.
   update to anyone.
 - By default, a mirror has no reminder.
 
+## What CretFlow reads
+
+CretFlow reads the changes of the default calendar of the Microsoft 365
+account, as the current development version reads them:
+
+- Only the default calendar: appointments in its other calendars are never
+  read. An appointment moved to another folder of the mailbox keeps its mirror.
+- Only the window, by default from 7 days back to 120 days ahead (each from
+  midnight UTC). An appointment created beyond the window is mirrored once a
+  re-baseline brings it inside.
+- A recurring series is mirrored per occurrence: each occurrence and each
+  changed occurrence becomes its own event, the series itself never. A
+  cancelled or deleted occurrence, a series shortened with "this and
+  following", and a deleted series remove their mirrors. An appointment made
+  recurring loses its single mirror and gets one per occurrence.
+- Before a mirror is removed, CretFlow reads the appointment once more: a
+  meeting moved far ahead, outside the window, keeps its mirror at its new date.
+  When that read fails, nothing is removed and the appointment is tried again
+  later.
+- Once a day, after a restart that missed it, after a change of the window,
+  and when Microsoft 365 no longer knows where the last read ended, CretFlow
+  reads the whole window again (a re-baseline).
+- When Microsoft 365 asks CretFlow to slow down, it waits, at most 5 minutes in
+  one run, and continues at the next run where it stopped.
+
 ## What CretFlow keeps
 
 A mirror is written only when what it shows, or your answer to the
