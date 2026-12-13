@@ -8,6 +8,8 @@ setup code from the container log.
 
 - Docker Engine with the Compose plugin (`docker compose`). These steps were
   run with Docker 29.9 and Docker Compose 5.6.
+- While no image is published: Git and the Buildx plugin (`docker buildx`),
+  to build the image yourself; see [The image](#the-image).
 - A Linux machine on `amd64` (x86-64) or `arm64`. On Windows and macOS, run
   CretFlow in Docker Desktop or another runtime for Linux containers.
 - A local disk for the data; see [Keep the data on a local disk](#keep-the-data-on-a-local-disk).
@@ -19,15 +21,38 @@ for example `ghcr.io/yveslaurentcreton/cretflow:0.1.0`. One tag serves both
 `amd64` and `arm64`.
 
 The image is not published yet. It will be available with the first
-pre-release. Until then, build it from a clone of the repository, in the
-repository's root directory:
+pre-release. Until then, build it from a clone of the repository:
 
 ```sh
+git clone https://github.com/yveslaurentcreton/CretFlow.git
+cd CretFlow
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
 ```
 
 and use `image: cretflow:local` in `compose.yaml` instead of the published
-image.
+image. The build downloads the .NET SDK and Node.js build images first; the
+image it produces is about 200 MB. **Settings** shows the version
+`0.0.0-dev`.
+
+### Update a self-built image
+
+`docker compose pull` from [Upgrade](upgrade.md) does not apply to a
+self-built image: it fails with "pull access denied", because `cretflow:local`
+exists only on your machine. Build the image again from the newer code and
+start CretFlow with it, in the directory of the clone and then in the
+directory with `compose.yaml`:
+
+```sh
+git pull
+docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
+docker compose up -d --wait
+```
+
+The database upgrade and its backup happen at start as for a published
+version. When you later move to a published version, choose one that is not
+older than the code you built: an older version does not start on a database
+that newer code has upgraded
+([Go back to an earlier version](upgrade.md#go-back-to-an-earlier-version)).
 
 ## Start CretFlow
 
@@ -54,7 +79,11 @@ image.
    Among the JSON lines is one whose message starts with `Setup code:`,
    followed by four groups of four characters, for example
    `K7QF-2MXP-9RTD-4HWN`. (`docker compose logs cretflow` shows the same
-   log.)
+   log.) To see only that line:
+
+   ```sh
+   docker logs cretflow | grep -o 'Setup code: [A-Z0-9-]*-[A-Z0-9]*'
+   ```
 5. Open `http://localhost:8080`. CretFlow shows the first-start screen
    **Create the owner account**. Enter the setup code, your name, a user name
    and a password of at least 12 characters, and choose

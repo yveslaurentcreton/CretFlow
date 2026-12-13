@@ -10,7 +10,9 @@ CretFlow writes backups of its database into `/data/backups`:
 - before it upgrades the database schema
   (`cretflow-pre-migration-<time>.db`);
 - once a day while it runs (`cretflow-daily-<time>.db`); it keeps the seven
-  newest daily backups and removes older ones.
+  newest daily backups and removes older ones. The first one is written right
+  after the first start, before the owner account exists; restoring it brings
+  back the first-start screen. The next one follows a day later.
 
 `<time>` is the moment of the backup in UTC, for example
 `20261209T144302301Z`. Each backup is a complete SQLite database in one file,
@@ -34,8 +36,9 @@ docker compose cp cretflow:/keys cretflow-backup/
 This works while CretFlow runs and while it is stopped. It gives
 `cretflow-backup/backups/` with the database backups and
 `cretflow-backup/keys/` with the key ring. Store the key ring with care: it
-protects the sign-in sessions and, once connections exist, the stored
-credentials of your calendar accounts.
+protects the sign-in sessions and the stored credentials of your calendar
+accounts, and its files are not encrypted themselves. That is what the
+warning "No XML encryptor configured" in the log of the first start means.
 
 ## Restore a backup on the same machine
 
