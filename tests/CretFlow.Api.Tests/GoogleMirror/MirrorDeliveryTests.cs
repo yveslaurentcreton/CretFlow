@@ -273,6 +273,56 @@ public sealed class MirrorDeliveryTests
         Assert.Equal((FlowState.Paused, PauseReason.TargetCalendarMissing), (flow.State, flow.PauseReason));
     }
 
+    // REQ-014, third scenario: a deleted target calendar answers 404 to every request, a delete's too. The delete's 404 is
+    // not taken as "this mirror is gone": the calendar is read, the flow pauses, and no link is dropped.
+    [Fact]
+    public async Task Run_TargetCalendarDeletedThenSourceEventsDeleted_PausesTheFlowAndKeepsEveryLink()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var first = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        var second = world.Graph.Add("Fabrikam review", NextWeek.AddDays(1), TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var linksBefore = (await world.World.LinksAsync(world.FlowId)).Select(link => (link.SourceKey, link.TargetId, link.Generation, link.Etag)).Order().ToList();
+        var cursor = (await world.World.FlowAsync(world.FlowId)).CursorJson;
+        world.Google.Delete(MirrorWorld.CalendarId);
+        world.Graph.Delete(first);
+        world.Graph.Delete(second);
+
+        // Act
+        Run? run = null;
+        var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync(RunOutcome.Paused));
+
+        // Assert: one delete, the calendar read, and nothing more.
+        Assert.Equal(["DELETE", "GET"], MirrorWorld.Methods(requests));
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Paused, PauseReason.TargetCalendarMissing, cursor), (flow.State, flow.PauseReason, flow.CursorJson));
+        Assert.Equal(linksBefore, (await world.World.LinksAsync(world.FlowId)).Select(link => (link.SourceKey, link.TargetId, link.Generation, link.Etag)).Order().ToList());
+        Assert.DoesNotContain(await world.ItemsAsync(run!), item => item.Action == RunItemAction.Removed);
+    }
+
+    // The same for a changed source event: the update's 404 leads to an insert, which answers 404 too, and the link stays.
+    [Fact]
+    public async Task Run_TargetCalendarDeletedThenSourceChanged_PausesTheFlowAndKeepsTheLink()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var before = await world.LinkAsync(id);
+        world.Google.Delete(MirrorWorld.CalendarId);
+        world.Graph.Rename(id, "Contoso review, new agenda");
+
+        // Act
+        var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync(RunOutcome.Paused));
+
+        // Assert
+        Assert.Equal(["PUT", "POST"], MirrorWorld.Methods(requests));
+        Assert.Equal(PauseReason.TargetCalendarMissing, (await world.World.FlowAsync(world.FlowId)).PauseReason);
+        var after = await world.LinkAsync(id);
+        Assert.Equal((before.TargetId, before.Generation, before.Etag, before.ContentHash), (after.TargetId, after.Generation, after.Etag, after.ContentHash));
+    }
+
     // Added from S-023's review: Google renders HTML in a description, the shape gives plain text.
     [Fact]
     public async Task Run_DescriptionOrganizerAndJoinTextThatReadAsTags_AreSentEscapedWithTheirLineBreaksAndTheHashIsTheShapes()

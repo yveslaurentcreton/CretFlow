@@ -16,12 +16,15 @@ public sealed class GoogleMirrorScriptedTests
     private const string CalendarId = "synthetic-calendar-1";
     private const string SourceKey = "synthetic-source-1";
 
+    // GoogleMirrorApply.MaximumGenerationsTried, which is internal.
+    private const int MaximumGenerationsTried = 20;
+
     private static readonly Guid FlowId = new("00000000-0000-0000-0000-000000000047");
     private static readonly Guid ConnectionId = new("00000000-0000-0000-0000-000000000002");
     private static readonly DateTime NextWeek = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
 
     internal static GoogleCalendarMirrorNodeType Action(IGoogleCalendarEventsClient events, IGoogleCalendarListClient? calendars = null) =>
-        new(events, calendars ?? new ScriptedCalendars(), new CreatedAccess(), new GoogleWritePacer(TimeProvider.System));
+        new(events, calendars ?? new ScriptedCalendars(), new CreatedAccess(), new GoogleWritePacer(new SecondPerLook()));
 
     [Fact]
     public void ToBody_DescriptionOrganizerAndJoinTextThatReadAsTags_EscapesThemAndKeepsTheLineBreaks()
@@ -262,22 +265,138 @@ public sealed class GoogleMirrorScriptedTests
     }
 
     [Fact]
-    public async Task Apply_Removal_DeletesAndCountsNotFoundAndGoneAsDone()
+    public async Task Apply_Removal_DeletesAndCountsGoneAsDoneWithoutReadingTheCalendar()
     {
-        // Arrange
+        // Arrange: 410 says the event was deleted already, so its calendar is there.
         var link = Link(generation: 1);
         var outcomes = new List<ApplyOutcome>();
+        var calendars = new ScriptedCalendars();
 
         // Act
-        foreach (var answer in new GoogleEventAnswer[] { new GoogleEventAnswer.Deleted(), new GoogleEventAnswer.NotFound(), new GoogleEventAnswer.Gone() })
+        foreach (var answer in new GoogleEventAnswer[] { new GoogleEventAnswer.Deleted(), new GoogleEventAnswer.Gone() })
         {
             var events = new ScriptedGoogleEvents { Always = answer };
-            outcomes.Add(await Action(events).ApplyAsync(Request(null, link), new CountingContext(), TestContext.Current.CancellationToken));
+            outcomes.Add(await Action(events, calendars).ApplyAsync(Request(null, link), new CountingContext(), TestContext.Current.CancellationToken));
             Assert.Equal([("delete", link.TargetId)], events.Calls.Select(call => (call.Operation, call.EventId)));
         }
 
         // Assert
         Assert.All(outcomes, outcome => Assert.IsType<ApplyOutcome.Removed>(outcome));
+        Assert.Empty(calendars.Reads);
+    }
+
+    // 404 on a delete is either an event Google purged or a calendar that is gone (REQ-014): the calendar is read, and only
+    // a calendar that is there makes the removal done. A deleted calendar must not drop the flow's links one by one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Apply_RemovalAnsweredNotFound_ReadsTheCalendarAndStopsWhenItIsGone(bool calendarGone)
+    {
+        // Arrange
+        var link = Link(generation: 1);
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars
+        {
+            Answer = calendarGone ? new GoogleCalendarAnswer.NotFound() : new GoogleCalendarAnswer.Calendar(new GoogleCalendar(CalendarId, "Clients", false)),
+        };
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, link), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(calendarGone ? new ApplyOutcome.Stop(StopReason.TargetCalendarMissing) : new ApplyOutcome.Removed(), outcome);
+        Assert.Equal([("delete", link.TargetId)], events.Calls.Select(call => (call.Operation, call.EventId)));
+        Assert.Equal([(CalendarId, CalendarAccess.Created)], calendars.Reads);
+    }
+
+    [Fact]
+    public async Task Apply_RemovalAnsweredNotFoundAndTheCalendarCannotBeRead_FailsTheItemAndKeepsTheLink()
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars { Answer = new GoogleCalendarAnswer.Unavailable("HTTP 503") };
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, Link(generation: 0)), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ApplyOutcome.Failed("google.unavailable"), outcome);
+    }
+
+    // After a 412 the event is read again; an event at the mirror's id that is no longer tagged as this flow's mirror of
+    // this source event is never written: it is left alone and the next generation is inserted.
+    [Fact]
+    public async Task Apply_PreconditionFailedAndTheEventReadIsNotThisFlowsOwn_LeavesItAndInsertsTheNextGeneration()
+    {
+        // Arrange
+        var link = Link(generation: 0);
+        var events = new ScriptedGoogleEvents();
+        events.Answer(new GoogleEventAnswer.PreconditionFailed(), new GoogleEventAnswer.Found(Event(link.TargetId, "\"etag-foreign\"", own: false)), Written(1));
+
+        // Act
+        var outcome = await Action(events).ApplyAsync(Request(Mirror(), link), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        var recreated = Assert.IsType<ApplyOutcome.Recreated>(outcome);
+        Assert.Equal(1, recreated.Link.Generation);
+        Assert.Equal(
+            [("update", link.TargetId, "\"etag-1\""), ("get", link.TargetId, null), ("insert", MirrorEventId.For(FlowId, SourceKey, 1), null)],
+            events.Calls.Select(call => (call.Operation, call.EventId, call.Etag)));
+    }
+
+    // Ownership is both tags: an event tagged as this flow's but as the mirror of another source event is not updated.
+    [Fact]
+    public async Task Apply_ConflictWithThisFlowsMirrorOfAnotherSourceEvent_LeavesItAndInsertsTheNextGeneration()
+    {
+        // Arrange
+        var other = Event(MirrorEventId.For(FlowId, SourceKey, 0), "\"etag-other\"", own: false) with { Tags = MirrorTags.ForMirror(FlowId, "synthetic-source-2") };
+        var events = new ScriptedGoogleEvents();
+        events.Answer(new GoogleEventAnswer.AlreadyExists(), new GoogleEventAnswer.Found(other), Written(1));
+
+        // Act
+        var outcome = await Action(events).ApplyAsync(Request(Mirror(), link: null), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(1, Assert.IsType<ApplyOutcome.Created>(outcome).Link.Generation);
+        Assert.Equal(["insert", "get", "insert"], events.Calls.Select(call => call.Operation));
+    }
+
+    // The story's "update with the new etag once more": a second 412 fails the item for the retry set.
+    [Fact]
+    public async Task Apply_PreconditionFailedTwice_FailsTheItemWithTheCodeOf412()
+    {
+        // Arrange
+        var link = Link(generation: 0);
+        var events = new ScriptedGoogleEvents();
+        events.Answer(new GoogleEventAnswer.PreconditionFailed(), new GoogleEventAnswer.Found(Event(link.TargetId, "\"etag-2\"", own: true)), new GoogleEventAnswer.PreconditionFailed());
+
+        // Act
+        var outcome = await Action(events).ApplyAsync(Request(Mirror(), link), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ApplyOutcome.Failed("google.412"), outcome);
+        Assert.Equal(["update", "get", "update"], events.Calls.Select(call => call.Operation));
+    }
+
+    // Every id from generation 0 on exists cancelled: the apply gives up after MaximumGenerationsTried inserts.
+    [Fact]
+    public async Task Apply_EveryGenerationExistsCancelled_FailsTheItemAfterTheLastGenerationTried()
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents();
+        for (var generation = 0; generation < MaximumGenerationsTried; generation++)
+        {
+            var id = MirrorEventId.For(FlowId, SourceKey, generation);
+            events.Answer(new GoogleEventAnswer.AlreadyExists(), new GoogleEventAnswer.Found(new GoogleEvent(id, null, GoogleEventStatus.Cancelled, null, null, null, FrozenDictionary<string, string>.Empty)));
+        }
+
+        // Act
+        var outcome = await Action(events).ApplyAsync(Request(Mirror(), link: null), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert: no update of any cancelled event.
+        Assert.Equal(new ApplyOutcome.Failed("google.generationsExhausted"), outcome);
+        Assert.Equal(MaximumGenerationsTried, events.Calls.Count(call => call.Operation == "insert"));
+        Assert.DoesNotContain(events.Calls, call => call.Operation == "update");
     }
 
     [Fact]
@@ -338,6 +457,16 @@ public sealed class GoogleMirrorScriptedTests
         GoogleEventTime.At(NextWeek),
         GoogleEventTime.At(NextWeek.AddHours(1)),
         own ? MirrorTags.ForMirror(FlowId, SourceKey) : FrozenDictionary<string, string>.Empty);
+
+    // A clock that moves a second each time the pacer looks at it, so that no test waits for a pacer slot in real time.
+    private sealed class SecondPerLook : TimeProvider
+    {
+        private long _seconds;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Increment(ref _seconds) * TimeSpan.TicksPerSecond;
+    }
 
     private sealed class CreatedAccess : IGoogleCalendarAccessSource
     {
