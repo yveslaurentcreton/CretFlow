@@ -87,7 +87,7 @@ internal sealed class LinkRepository(CretFlowDbContext database) : ILinkReposito
         return await active
             .OrderBy(link => link.StartUtc)
             .ThenBy(link => link.SourceKey)
-            .Select(link => new ActiveLink(link.Id, link.SourceKey, link.StartUtc, link.EndUtc, link.SeriesId))
+            .Select(link => new ActiveLink(link.Id, link.SourceKey, link.StartUtc, link.EndUtc, link.SeriesId, link.HeldForRemovalAt != null))
             .ToListAsync(cancellationToken);
     }
 

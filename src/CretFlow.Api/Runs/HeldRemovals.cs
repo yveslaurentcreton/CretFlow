@@ -38,7 +38,9 @@ internal sealed class HeldRemovalsRecord(ILinkRepository links, AttentionItems a
                 return;
             }
 
+            // A waived run held again: the owner decides anew, on every removal the item now lists.
             flow.Pause(PauseReason.RemovalsHeld, now);
+            flow.ClearGuardWaiver();
             var held = run.Guard.HeldLinkIds.ToHashSet();
             foreach (var link in await _links.ListHeldAsync(flow.Id, CancellationToken.None))
             {
@@ -82,7 +84,7 @@ internal sealed class HeldRemovalsRecord(ILinkRepository links, AttentionItems a
 }
 
 // "Remove them" and "Keep them" (REQ-028), for a flow paused because the guard held its removals. Remove waives the
-// guard for the next run; keep retires the held links, so their mirrors stay on the target and are no longer changed.
+// guard for the held removals, which their links' marks name, until a run applied them; keep retires the held links, so their mirrors stay on the target and are no longer changed.
 // Either resumes the flow, resolves its item and makes it due now. A save that loses to another writer of the flow is
 // made once more on fresh data.
 internal sealed partial class ResolveHeldRemovals(

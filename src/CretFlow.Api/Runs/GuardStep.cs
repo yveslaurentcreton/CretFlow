@@ -7,8 +7,8 @@ namespace CretFlow.Api.Runs;
 // The mass-deletion guard (REQ-028), before anything of the batch is applied. It counts every removal the batch would
 // apply: confirmed removals and items the shape filters out, each with an active link, and the reconcile's candidates
 // before any confirmation read. The threshold is the larger of the flow's guard minimum and its percentage of the
-// active links that overlap the batch's window, rounded up. Above it, unless the owner waived the guard for this run,
-// the run is held: nothing is applied, and the finish keeps the cursor, marks the links, pauses the flow and raises one
+// active links that overlap the batch's window, rounded up. Above it, the run is held, unless the owner waived the guard
+// for the removals an earlier run held and the others are within the threshold: nothing is applied, and the finish keeps the cursor, marks the links, pauses the flow and raises one
 // attention item. Otherwise the reconcile goes on: the retirements are saved, each candidate is confirmed with a read,
 // and what the reads give joins the batch after its other items.
 internal sealed partial class GuardStep(ILinkRepository links, ReconcileConfirmation confirmation, ILogger<GuardStep> logger) : IRunStep
@@ -27,6 +27,12 @@ internal sealed partial class GuardStep(ILinkRepository links, ReconcileConfirma
         var linked = removing.Count == 0 ? [] : await _links.ListActiveAsync(run.FlowId, removing, CancellationToken.None);
         var count = linked.Count + run.Guard.Candidates.Count;
 
+        // The owner's "Remove them" approves the removals the guard held, which their links still mark, and no others: a
+        // waived run whose batch brings more removals than the threshold beside them is held again.
+        var unapproved = run.Guard.Waived
+            ? linked.Count(link => !link.IsHeld) + run.Guard.Candidates.Count(link => !link.IsHeld)
+            : count;
+
         // The threshold is never below the minimum: a count within it needs no count of the links.
         if (count > settings.GuardMinimum)
         {
@@ -34,7 +40,7 @@ internal sealed partial class GuardStep(ILinkRepository links, ReconcileConfirma
             var threshold = Threshold(settings, inside);
             if (count > threshold)
             {
-                if (!run.Guard.Waived)
+                if (unapproved > threshold)
                 {
                     run.Guard.Count = count;
                     run.Guard.Threshold = threshold;
@@ -74,8 +80,9 @@ internal sealed class GuardState
     // The flow's guard settings as the run loaded them.
     public FlowSettings Settings { get; private set; } = Defaults;
 
-    // The owner chose "Remove them": this run applies its removals whatever their count; the finish clears the waiver
-    // once the run moved the cursor.
+    // The owner chose "Remove them": this run applies the removals the guard held whatever their count, and holds
+    // again only when the others are above the threshold; the finish clears the waiver once the run moved the cursor,
+    // or when it held again.
     public bool Waived { get; private set; }
 
     public int Count { get; set; }

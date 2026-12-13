@@ -100,5 +100,6 @@ internal enum LinkState
     Retired,
 }
 
-// What the reconcile and the guard need of an active link: no content, as the link holds none.
-internal sealed record ActiveLink(Guid Id, string SourceKey, DateTime StartUtc, DateTime EndUtc, string? SeriesId);
+// What the reconcile and the guard need of an active link: no content, as the link holds none. IsHeld: an earlier run's
+// guard held its removal, and the owner has not decided otherwise yet.
+internal sealed record ActiveLink(Guid Id, string SourceKey, DateTime StartUtc, DateTime EndUtc, string? SeriesId, bool IsHeld);

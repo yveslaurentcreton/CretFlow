@@ -182,6 +182,101 @@ public sealed class GuardTests : IDisposable
         Assert.Equal(0, await _world.ReadAsync(database => Task.FromResult(database.AttentionItems.Count())));
     }
 
+    // "Remove them" approves the removals the owner saw, not whatever the next run brings: a waived run whose batch lacks
+    // 30 more links than the held ones (the waived run failed first, or the source changed meanwhile) is held again, and
+    // the owner decides on all of them.
+    [Fact]
+    public async Task RemoveThem_WaivedRunWithMoreNewRemovalsThanTheThreshold_IsHeldAgainAndRemovesNothing()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var events = Hundred();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[60..]);
+        var requests = _world.Target.Requests.Count;
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Held, result.Outcome);
+        Assert.Equal(requests, _world.Target.Requests.Count);
+        Assert.Empty(_confirmations.Asked);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, "cursor-1", false), (flow.State, flow.PauseReason, flow.CursorJson, flow.GuardWaivedForNextRun));
+        Assert.Equal(60, (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null));
+        var item = Assert.Single(await _world.ReadAsync(database => Task.FromResult(database.AttentionItems.Where(item => item.ResolvedAt == null).ToList())));
+        Assert.Equal((60, 25), (item.Details.Count, item.Details.Threshold));
+    }
+
+    // The waiver still lets the held removals through when the batch adds fewer new ones than the threshold.
+    [Fact]
+    public async Task RemoveThem_WaivedRunWithAFewNewRemovalsBesideTheHeldOnes_RemovesAllOfThem()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var events = Hundred();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
+        await _world.RunAsync(flowId);
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[40..]);
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+        Assert.Equal(40, _confirmations.Asked.Count);
+        Assert.Equal(60, (await _world.LinksAsync(flowId)).Count);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Active, "cursor-2", false), (flow.State, flow.CursorJson, flow.GuardWaivedForNextRun));
+    }
+
+    // REQ-027 at the window's borders (the end is exclusive): a link that ends exactly at the start is retired without a
+    // read, one that ends a minute later is confirmed; one that starts exactly at the end is left alone, one a minute
+    // earlier is confirmed. A candidate whose read finds it cancelled is removed.
+    [Fact]
+    public async Task Rebaseline_LinksAtTheWindowsBorders_RetiresConfirmsOrLeavesEachByWhereItLies()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var start = SyntheticSource.Window.StartUtc;
+        var end = SyntheticSource.Window.EndUtc;
+        var endsAtStart = SyntheticSource.Event("ends-at-start", "Contoso review", start.AddHours(-1), TimeSpan.FromHours(1));
+        var endsAfterStart = SyntheticSource.Event("ends-after-start", "Contoso review", start.AddHours(-1), TimeSpan.FromMinutes(61));
+        var startsBeforeEnd = SyntheticSource.Event("starts-before-end", "Fabrikam review", end.AddMinutes(-1), TimeSpan.FromHours(1));
+        var startsAtEnd = SyntheticSource.Event("starts-at-end", "Fabrikam review", end, TimeSpan.FromHours(1));
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, [.. new[] { endsAtStart, endsAfterStart, startsBeforeEnd, startsAtEnd }.Select(SyntheticSource.Upsert)]);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled);
+        _confirmations.Answer = key => key == startsBeforeEnd.SourceKey ? SyntheticSource.Upsert(startsBeforeEnd with { IsCancelled = true }) : null;
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+        Assert.Equal(["ends-after-start", "starts-before-end"], _confirmations.Asked.Order(StringComparer.Ordinal));
+        var links = await _world.LinksAsync(flowId);
+        Assert.Equal(
+            [("ends-at-start", LinkState.Retired), ("starts-at-end", LinkState.Active)],
+            links.Select(link => (link.SourceKey, link.State)).OrderBy(link => link.SourceKey, StringComparer.Ordinal));
+        var items = await _world.ItemsAsync(result.RunId);
+        Assert.Equal(1, items.Count(item => item.Action == RunItemAction.Retired));
+        Assert.Equal(2, items.Count(item => item.Action == RunItemAction.Removed));
+    }
+
+    private static SourceUpsert[] Hundred() =>
+        [.. Enumerable.Range(0, 100).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index)))];
+
     private async Task<Guid> FlowAsync()
     {
         var definition = RunWorld.Definition();

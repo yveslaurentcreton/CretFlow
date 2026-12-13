@@ -110,8 +110,8 @@ internal sealed class Flow
         ClearPause();
     }
 
-    // The owner chose "Remove them" for removals the guard held: the next run applies them whatever their count
-    // (REQ-028). The run clears it once it moved the cursor.
+    // The owner chose "Remove them" for removals the guard held: the next run applies them whatever their count, while
+    // other removals still count (REQ-028). The run clears it once it moved the cursor, or when it held again.
     public void WaiveGuardForNextRun() => GuardWaivedForNextRun = true;
 
     public void ClearGuardWaiver() => GuardWaivedForNextRun = false;

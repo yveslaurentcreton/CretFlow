@@ -112,7 +112,8 @@ account, as the current development version reads them:
   nothing, not even its other changes, and the flow pauses with one attention
   item that lists the appointments by series with their dates. **Remove them**
   (`POST /api/flows/{id}/held-removals/remove`) lets the next run apply them,
-  still removing only what a read confirms; **Keep them**
+  still removing only what a read confirms, and still pausing again when it
+  brings more removals than the guard allows beside them; **Keep them**
   (`.../held-removals/keep`) leaves those mirrors on Google as events CretFlow
   no longer changes. Either resumes the flow at once.
 - When Microsoft 365 asks CretFlow to slow down, it waits, at most 5 minutes in
