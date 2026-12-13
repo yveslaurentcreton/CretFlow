@@ -32,6 +32,7 @@ internal sealed class MirrorWorld : IDisposable
     // renewed meanwhile.
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan RenewalInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MaximumRunTime = TimeSpan.FromMinutes(3);
 
     private MirrorWorld()
     {
@@ -118,8 +119,12 @@ internal sealed class MirrorWorld : IDisposable
         var running = World.RunAsync(FlowId, reason);
         var requests = -1;
         var renewedAt = World.Clock.GetUtcNow();
+        var started = TimeProvider.System.GetTimestamp();
         while (await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(10), TestContext.Current.CancellationToken)) != running)
         {
+            // A run that never ends fails its test instead of holding the whole test run.
+            Assert.True(TimeProvider.System.GetElapsedTime(started) < MaximumRunTime, $"The run did not end within {MaximumRunTime}; the fake clock is at {World.Clock.GetUtcNow():O}.");
+
             // The fake clock moves only when the test moves it. A write waiting for its pacer slot gets exactly that slot,
             // so it reaches the fake at the time it was sent. Any other wait, such as for throttling, passes a step at a
             // time, and only while no provider request came since the last look.

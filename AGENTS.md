@@ -532,6 +532,35 @@ catalogue and the endpoints.
   `tests/CretFlow.Api.Tests/Microsoft365` run the real node in `RunWorld`
   (`TriggerWorld`: `FakeGraphCalendar`, `FakeTokenEndpoint`, a connected
   connection, the pass-through processor and the recording action).
+- `google.calendar.mirror` (`src/CretFlow.Connectors.Google/Flows`) is the
+  action over `IGoogleCalendarEventsClient`. `GoogleMirrorApply` applies one
+  item as the architecture's apply table says: no link inserts generation 0,
+  and a `409` reads the event (this flow's own by `cf.flow` and `cf.src` and
+  not cancelled is updated with its etag; otherwise the next generation is
+  inserted); an active link updates with the stored etag, a `412` reads and
+  updates once more, `404`, `410` or a cancelled event inserts the next
+  generation (`Recreated`); a removal deletes, `404` and `410` count as done.
+  `MirrorEventMapping` builds the body: the id from `MirrorEventId.For`, the
+  tags, the reminders from the action's own `reminders` setting (the shape
+  gives none; a change reaches a mirror at its next change), and the
+  description with `&`, `<` and `>` escaped and its line breaks kept, since
+  Google renders HTML there; the link keeps the shape's hash over the plain
+  text. Every write waits on `GoogleWritePacer`; a rate limit waits
+  `Retry-After` or 1 s doubling to 64 s with jitter, at least 1 s, through
+  `WaitForThrottleAsync`; a `401` asks for one fresh token. `QuotaExceeded`,
+  a target token that needs re-authorization, and a `404` on an insert stop
+  the run (`GoogleQuota`, `TargetReauthorization`, `TargetCalendarMissing`); a
+  `404` on the read after a `409` asks `IGoogleCalendarListClient` for the
+  calendar, with the access that `IGoogleCalendarAccessSource` (the host's
+  `GoogleCalendarAccessSource`) reads from the connection. Anything else
+  fails the item with a code (`google.{status}[.{reason}]`,
+  `google.unavailable`, `token.unavailable`). It sets neither the series id
+  (`ApplyStep` does) nor the change key. Tests in
+  `tests/CretFlow.Api.Tests/GoogleMirror` run the whole chain in `RunWorld`
+  (`MirrorWorld`: both fakes, both connections, the three real nodes); its
+  runs move the fake clock to the pacer's next slot exactly, and otherwise a
+  step at a time while no request comes. `GoogleMirrorScriptedTests` script
+  the client for the waits, the token's answers and the codes.
 - `FlowDefinitionValidator` checks a definition as a whole and returns one
   problem per issue; a valid one whose Microsoft 365 connection lacks the
   calendar scope the shape's detail level needs is
