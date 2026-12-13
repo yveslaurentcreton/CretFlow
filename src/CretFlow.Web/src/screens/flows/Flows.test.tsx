@@ -1333,6 +1333,29 @@ describe('Deleting a flow', () => {
     expect(window.location.pathname).toBe(`/flows/${flowId}`);
   });
 
+  it('dialog_DoubleClickOnDelete_SendsOneRequest', async () => {
+    // Arrange: the answer waits, so the second click lands while the first request is under way.
+    let answer: (value: Answer) => void = () => undefined;
+    flowServer(flow(), summary(), { [deletePath]: () => new Promise<Answer>((resolve) => (answer = resolve)) });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Remove its 186 events from Google'));
+    const deleteButton = button(dialog, 'Delete');
+
+    // Act
+    await act(async () => {
+      deleteButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+      deleteButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await settle();
+    answer({ status: 202, body: { remaining: 186 } });
+    await settle();
+
+    // Assert
+    expect(calls(deletePath)).toEqual([{ mirrors: 'remove' }]);
+    expect(window.location.pathname).toBe('/flows');
+  });
+
   it('dialog_Escape_ClosesSendsNothingAndGivesTheMenuButtonTheFocusBack', async () => {
     // Arrange
     flowServer(flow(), summary(), { [deletePath]: { status: 204 } });

@@ -122,6 +122,24 @@ public sealed class FlowDeletionRunTests : IDisposable
         Assert.Equal((interrupted.RunId, (RunOutcome?)null), (run.Id, run.Outcome));
     }
 
+    // Only a flow that is gone turns a failed save into an interrupted run: for a flow that still exists the failure is
+    // not explained by a deletion and goes on to the caller, as before.
+    [Fact]
+    public async Task Run_SaveFailsWhileTheFlowStillExists_ThrowsAsBefore()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", Items(2));
+        _world.AtHook = (hook, _) => hook is RunHook.AfterLinkSaved ? throw new DbUpdateException("A synthetic failure of a save.") : Task.CompletedTask;
+
+        // Act
+        var thrown = await Record.ExceptionAsync(() => _world.RunAsync(flowId));
+
+        // Assert
+        Assert.IsType<DbUpdateException>(thrown);
+        Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
+    }
+
     [Fact]
     public async Task Schedule_FlowBeingDeletedWithRemove_RemovesItsMirrorsInARunSlotAndDeletesTheFlowWithoutAnOrdinaryRun()
     {
@@ -273,6 +291,172 @@ public sealed class FlowDeletionRunTests : IDisposable
         Assert.Equal(2, linksAfterKill.Count);
         Assert.Equal(["event-1", "event-2", "event-2", "event-3"], _world.Target.Requests.Skip(3).Select(request => request.SourceKey).Order());
         Assert.False(await _world.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == flowId)));
+    }
+
+    // A kill at every point of a removal of three mirrors: after each removal Google accepted and after each link was
+    // removed, the last one included, which leaves a flow in Deleting with no link. Each time the flow is left Deleting
+    // and due, never stuck and never gone with mirrors left, and the next check after the restart finishes the removal
+    // without an ordinary run and without a request for anything but the flow's own mirrors.
+    [Theory]
+    [InlineData(nameof(RunHook.AfterTargetWrite), 1)]
+    [InlineData(nameof(RunHook.AfterTargetWrite), 2)]
+    [InlineData(nameof(RunHook.AfterTargetWrite), 3)]
+    [InlineData(nameof(RunHook.AfterLinkSaved), 1)]
+    [InlineData(nameof(RunHook.AfterLinkSaved), 2)]
+    [InlineData(nameof(RunHook.AfterLinkSaved), 3)]
+    public async Task Remove_ProcessKilledAtEveryPointOfTheRemoval_TheFlowStaysDueAndTheNextCheckAfterTheRestartFinishesIt(string hookName, int occurrence)
+    {
+        var hook = Enum.Parse<RunHook>(hookName);
+
+        // Arrange
+        var flowId = await MirroredFlowAsync(3);
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        var kill = ProcessKill.At(_world, hook, occurrence);
+        await Assert.ThrowsAsync<ProcessKilledException>(() => RemoveMirrorsAsync(flowId));
+        _world.AtHook = null;
+        _world.RestartOn(kill.Copy!);
+        var afterKill = await _world.FlowAsync(flowId);
+        var linksAfterKill = (await _world.LinksAsync(flowId)).Count;
+
+        // Act
+        await _world.TicksAsync(1);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        var removedBeforeTheKill = hook is RunHook.AfterTargetWrite ? occurrence - 1 : occurrence;
+        Assert.Equal((FlowState.Deleting, (DeletionChoice?)DeletionChoice.Remove, false), (afterKill.State, afterKill.DeletionChoice, afterKill.IsDeletionStuck));
+        Assert.True(afterKill.NextDueAt <= _world.Clock.GetUtcNow().UtcDateTime);
+        Assert.Equal(3 - removedBeforeTheKill, linksAfterKill);
+        var removals = _world.Target.Requests.Skip(3).ToList();
+        Assert.All(removals, request => Assert.Null(request.Event));
+        Assert.Equal(3 + (hook is RunHook.AfterTargetWrite ? 1 : 0), removals.Count);
+        Assert.Equal(["event-1", "event-2", "event-3"], removals.Select(request => request.SourceKey).Distinct().Order());
+        Assert.False(await _world.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == flowId)));
+        Assert.Single(await _world.RunsAsync(flowId));
+        Assert.Empty(await OpenItemsAsync(flowId));
+    }
+
+    // As a run does: a removal Google accepted after this instance lost the lease is not saved here, and nothing more is
+    // sent; the instance that holds the lease now finds the flow still Deleting and due.
+    [Fact]
+    public async Task Remove_LeaseLostDuringARemoval_SendsNoMoreAndSavesNothingAfterIt()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(3);
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        _world.Target.Script = async (request, number) =>
+        {
+            if (number == 5)
+            {
+                SqliteFile.Execute(_world.Directory.DatabasePath, "UPDATE InstanceLease SET Holder = 'another-instance', ExpiresAtUtc = '2027-01-01 00:00:00'");
+                await _world.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(CancellationToken.None);
+            }
+
+            return null;
+        };
+
+        // Act
+        var end = await RemoveMirrorsAsync(flowId);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Interrupted, end);
+        Assert.Equal(5, _world.Target.Requests.Count);
+        Assert.Equal(["event-2", "event-3"], (await _world.LinksAsync(flowId)).Select(link => link.SourceKey).Order());
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Deleting, false), (flow.State, flow.IsDeletionStuck));
+    }
+
+    // The application stops during a removal: that removal, which Google accepted, is saved, nothing more is sent, and
+    // the flow stays Deleting and due for the next start.
+    [Fact]
+    public async Task Remove_StoppingDuringARemoval_SavesItAndSendsNoMore()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(3);
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        using var stopping = new CancellationTokenSource();
+        _world.Target.Script = (_, number) =>
+        {
+            if (number == 5)
+            {
+                stopping.Cancel();
+            }
+
+            return Task.FromResult<ApplyOutcome?>(null);
+        };
+
+        // Act
+        DeletionRunEnd end;
+        await using (var scope = _world.Application.Services.CreateAsyncScope())
+        {
+            end = await scope.ServiceProvider.GetRequiredService<DeletionRun>().ExecuteAsync(flowId, stopping.Token);
+        }
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Interrupted, end);
+        Assert.Equal(5, _world.Target.Requests.Count);
+        Assert.Equal(["event-3"], (await _world.LinksAsync(flowId)).Select(link => link.SourceKey));
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Deleting, false), (flow.State, flow.IsDeletionStuck));
+    }
+
+    // A removal that throws, as a run that throws: the schedule holds the flow back for an interval rather than starting
+    // it again at every check, and then goes on with it.
+    [Fact]
+    public async Task Schedule_RemovalThatThrows_IsHeldBackForAnIntervalAndThenGoesOn()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(2);
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        var thrown = false;
+        _world.AtHook = (hook, _) =>
+        {
+            if (hook is RunHook.AfterLinkSaved && !thrown)
+            {
+                thrown = true;
+                throw new DbUpdateException("A synthetic failure of a save.");
+            }
+
+            return Task.CompletedTask;
+        };
+        await _world.TicksAsync(1);
+        await _world.RunsEndedAsync();
+        var requestsAfterTheThrow = _world.Target.Requests.Count;
+
+        // Act
+        await _world.TicksAsync(3);
+        await _world.RunsEndedAsync();
+        var requestsSoonAfter = _world.Target.Requests.Count;
+        await _world.TicksAsync(40);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.True(thrown);
+        Assert.Equal(requestsAfterTheThrow, requestsSoonAfter);
+        Assert.False(await _world.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == flowId)));
+    }
+
+    // A stuck removal starts again only by the owner's retry, also when the deletion run is asked to start.
+    [Fact]
+    public async Task Remove_StuckRemovalStartedDirectly_DoesNotStartAndSendsNothing()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(2);
+        var failing = true;
+        _world.Target.Script = (request, _) => Task.FromResult<ApplyOutcome?>(failing && request.Event is null ? new ApplyOutcome.Failed("synthetic.refused") : null);
+        await DeleteAsync(flowId, DeletionChoice.Remove);
+        Assert.Equal(DeletionRunEnd.Stuck, await RemoveMirrorsAsync(flowId));
+        failing = false;
+        var requests = _world.Target.Requests.Count;
+
+        // Act
+        var end = await RemoveMirrorsAsync(flowId);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.NotStarted, end);
+        Assert.Equal(requests, _world.Target.Requests.Count);
+        Assert.Equal(2, (await _world.LinksAsync(flowId)).Count);
+        Assert.Single(await OpenItemsAsync(flowId));
     }
 
     [Fact]

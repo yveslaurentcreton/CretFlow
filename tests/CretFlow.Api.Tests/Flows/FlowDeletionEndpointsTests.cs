@@ -35,6 +35,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
         await MirrorsAsync(application, flowId, 2);
         await RetryItemAsync(application, flowId);
+        await EarlierVersionAsync(application, flowId);
         await IntoAsync(application, flowId, state);
 
         // Act
@@ -44,7 +45,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, await browser.StatusAsync(HttpMethod.Get, $"/api/flows/{flowId}"));
         Assert.Empty(await FlowManagementSeed.FlowsAsync(browser));
-        Assert.Equal((0, 0), await ReadAsync(application, async database => (await database.Links.CountAsync(), await database.RetryItems.CountAsync())));
+        Assert.Equal((0, 0, 0), await ReadAsync(application, async database => (await database.Links.CountAsync(), await database.RetryItems.CountAsync(), await database.FlowVersions.CountAsync())));
     }
 
     [Fact]
@@ -222,6 +223,53 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         Assert.Equal("Contoso mirror", run.GetProperty("flowName").GetString());
     }
 
+    // The deletion's calls change state: without a session, without the anti-forgery token or with a body over the
+    // group's limit they are refused, and the flow, stuck in Deleting here so that each call would act, stays as it was.
+    [Theory]
+    [InlineData("signedOut")]
+    [InlineData("noAntiforgeryToken")]
+    [InlineData("bodyTooLarge")]
+    public async Task Deletion_WithoutSessionOrTokenOrWithABodyOverTheLimit_IsRefusedAndChangesNothing(string refusal)
+    {
+        // Arrange
+        using var application = Application();
+        using var owner = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        var otherSourceId = await FlowSeed.Microsoft365Async(application, "Northwind Traders", Connectors.Microsoft365.Microsoft365Scopes.CalendarsReadBasic);
+        var otherTargetId = await FlowSeed.GoogleAsync(application, "Northwind Traders target");
+        var otherId = await FlowSeed.FlowAsync(application, FlowSeed.Definition(otherSourceId, otherTargetId), "Northwind Traders mirror");
+        await MirrorsAsync(application, flowId, 2);
+        await StuckAsync(application, flowId);
+        using var anonymous = new Browser(application);
+        var browser = refusal == "signedOut" ? anonymous : owner;
+        browser.SendsAntiforgeryToken = refusal != "noAntiforgeryToken";
+
+        // Act: only the delete reads a body, so only its body meets the limit.
+        HttpStatusCode[] statuses = refusal == "bodyTooLarge"
+            ? [await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{otherId}", new { mirrors = "keep", padding = new string('x', 300 * 1024) })]
+            :
+            [
+                await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{otherId}", new { mirrors = "keep" }),
+                await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/deletion/retry"),
+                await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/deletion/keep"),
+            ];
+
+        // Assert
+        var expected = refusal switch
+        {
+            "signedOut" => HttpStatusCode.Unauthorized,
+            "noAntiforgeryToken" => HttpStatusCode.BadRequest,
+            _ => HttpStatusCode.RequestEntityTooLarge,
+        };
+        Assert.All(statuses, status => Assert.Equal(expected, status));
+        owner.SendsAntiforgeryToken = true;
+        var flows = await FlowManagementSeed.FlowsAsync(owner);
+        Assert.Equal(2, flows.Count);
+        var stuck = flows.Single(flow => flow.GetProperty("id").GetGuid() == flowId);
+        Assert.Equal(("deleting", true, 2), (stuck.GetProperty("state").GetString(), stuck.GetProperty("deletionStuck").GetBoolean(), stuck.GetProperty("linkCount").GetInt32()));
+        Assert.Single(await ReadAsync(application, database => database.AttentionItems.Where(item => item.SubjectId == flowId && item.ResolvedAt == null).ToListAsync()));
+    }
+
     private CretFlowApplication Application() => new CretFlowApplication(_directory).WithSyntheticProfiles().WithTimeProvider(_clock);
 
     private static async Task<string?> ReasonAsync(HttpResponseMessage response) => (await FlowManagementSeed.JsonAsync(response)).GetProperty("reason").GetString();
@@ -245,6 +293,16 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         await using var scope = application.Services.CreateAsyncScope();
         var now = _clock.GetUtcNow().UtcDateTime;
         scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().RetryItems.Add(RetryItem.Create(Guid.NewGuid(), flowId, "event-1", RetryOperation.Upsert, "synthetic.refused", now, now));
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    // An earlier version of the flow's definition, kept under FlowVersions as a save keeps it.
+    private async Task EarlierVersionAsync(CretFlowApplication application, Guid flowId)
+    {
+        await using var scope = application.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<CretFlowDbContext>();
+        var flow = await database.Flows.AsNoTracking().SingleAsync(candidate => candidate.Id == flowId, TestContext.Current.CancellationToken);
+        database.FlowVersions.Add(new FlowVersion(flowId, 0, _clock.GetUtcNow().UtcDateTime.AddDays(-1), flow.DefinitionJson));
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 

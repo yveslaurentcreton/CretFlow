@@ -6,6 +6,7 @@ using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
+using CretFlow.Api.Tests.Runs;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Flows;
 using CretFlow.Connectors.Google.Events;
@@ -119,17 +120,87 @@ public sealed class FlowDeletionMirrorTests
         Assert.Empty(await world.World.ReadAsync(database => database.AttentionItems.Where(attention => attention.SubjectId == world.FlowId).ToListAsync()));
     }
 
-    // An active flow of the mirror nodes with its 40 events mirrored on the target calendar.
-    private static async Task<MirrorWorld> MirroredAsync()
+    // A kill at points of a removal against Google: after the first and the last delete Google accepted, and after a
+    // link and the last link were removed. After the restart the removal goes on, and over both processes the only
+    // deletes Google got name the flow's own mirrors: the owner's events and another flow's mirrors stay.
+    [Theory]
+    [InlineData(nameof(RunHook.AfterTargetWrite), 1)]
+    [InlineData(nameof(RunHook.AfterTargetWrite), 5)]
+    [InlineData(nameof(RunHook.AfterLinkSaved), 3)]
+    [InlineData(nameof(RunHook.AfterLinkSaved), 5)]
+    public async Task Delete_RemoveKilledPartWay_GoesOnAfterTheRestartAndDeletesOnlyTheFlowsOwnMirrors(string hookName, int occurrence)
+    {
+        // Arrange
+        using var world = await MirroredAsync(count: 5);
+        var mirrorIds = world.Visible.Select(mirror => mirror.Id).ToHashSet();
+        var ownIds = OwnersEvents(world);
+        var otherFlow = await AnotherFlowsMirrorsAsync(world);
+        await DeleteAsync(world, DeletionChoice.Remove);
+        var kill = ProcessKill.At(world.World, Enum.Parse<RunHook>(hookName), occurrence);
+
+        // Act
+        var requests = await world.GoogleRequestsDuringAsync(async () =>
+        {
+            await Assert.ThrowsAsync<ProcessKilledException>(() => RemoveMirrorsAsync(world));
+            world.World.AtHook = null;
+            world.World.RestartOn(kill.Copy!);
+            var afterKill = await world.World.FlowAsync(world.FlowId);
+            Assert.Equal((FlowState.Deleting, false), (afterKill.State, afterKill.IsDeletionStuck));
+            Assert.Equal(DeletionRunEnd.Deleted, await RemoveMirrorsAsync(world));
+        });
+
+        // Assert
+        Assert.Equal(ownIds.Concat(otherFlow.EventIds).Order(), world.Visible.Select(calendarEvent => calendarEvent.Id).Order());
+        var deletes = requests.Where(request => request.Method == HttpMethod.Delete).Select(request => request.Address.AbsolutePath.Split('/')[^1]).ToList();
+        Assert.All(deletes, id => Assert.Contains(id, mirrorIds));
+        Assert.DoesNotContain(requests, request => request.Method != HttpMethod.Delete && request.Method != HttpMethod.Get);
+        Assert.False(await world.World.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == world.FlowId)));
+        Assert.Equal(2, (await world.World.LinksAsync(otherFlow.FlowId)).Count);
+    }
+
+    // The stops of a removal other than the grant: the target calendar is gone, or Google's usage limit is reached. The
+    // flow is stuck in Deleting, one attention item says why and how many remain, and no link is dropped for a mirror
+    // that was not removed: a deleted calendar's 404 is not taken for a removed mirror.
+    [Theory]
+    [InlineData("targetCalendarMissing")]
+    [InlineData("googleQuota")]
+    public async Task Delete_RemoveStoppedByTheCalendarOrTheUsageLimit_IsStuckWithOneItemAndKeepsEveryLinkNotRemoved(string reason)
+    {
+        // Arrange
+        using var world = await MirroredAsync(count: 3);
+        await DeleteAsync(world, DeletionChoice.Remove);
+        if (reason == "targetCalendarMissing")
+        {
+            world.Google.Delete(MirrorWorld.CalendarId);
+        }
+        else
+        {
+            world.Google.FailNext(GoogleFault.QuotaExceeded, HttpMethod.Delete);
+        }
+
+        // Act
+        var end = await RemoveMirrorsAsync(world);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Stuck, end);
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Deleting, true), (flow.State, flow.IsDeletionStuck));
+        Assert.Equal(3, (await world.World.LinksAsync(world.FlowId)).Count);
+        var item = Assert.Single(await OpenItemsAsync(world, world.FlowId));
+        Assert.Equal((AttentionKinds.FlowDeletionIncomplete, reason, (int?)3, AttentionActions.RetryDeletion), (item.Kind, item.Details.Reason, item.Details.Count, item.Details.Action));
+    }
+
+    // An active flow of the mirror nodes with its events, 40 unless given, mirrored on the target calendar.
+    private static async Task<MirrorWorld> MirroredAsync(int count = Mirrors)
     {
         var world = await MirrorWorld.StartAsync();
-        for (var day = 1; day <= Mirrors; day++)
+        for (var day = 1; day <= count; day++)
         {
             world.Graph.Add($"Contoso sync {day}", MirrorWorld.Today.AddDays(day).AddHours(10), TimeSpan.FromHours(1));
         }
 
         await world.RunExpectingAsync();
-        Assert.Equal(Mirrors, world.Visible.Count);
+        Assert.Equal(count, world.Visible.Count);
         return world;
     }
 
