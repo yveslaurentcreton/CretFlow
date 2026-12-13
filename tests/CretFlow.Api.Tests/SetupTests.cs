@@ -264,9 +264,9 @@ public sealed class SetupTests : IDisposable
 
         // Assert
         var password = Encoding.UTF8.GetBytes(Browser.OwnerPassword);
-        foreach (var file in Directory.GetFiles(_directory.DataDirectory, "cretflow.db*"))
+        foreach (var file in DataFiles.Read(_directory, "cretflow.db*", SearchOption.TopDirectoryOnly))
         {
-            Assert.Equal(-1, OpenFile.ReadAllBytes(file).AsSpan().IndexOf(password));
+            Assert.Equal(-1, file.Content.AsSpan().IndexOf(password));
         }
 
         var hash = (string?)SqliteFile.Scalar(_directory.DatabasePath, "SELECT PasswordHash FROM AspNetUsers");

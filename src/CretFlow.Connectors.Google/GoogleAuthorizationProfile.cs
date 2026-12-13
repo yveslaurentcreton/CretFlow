@@ -71,8 +71,9 @@ public sealed class GoogleAuthorizationProfile : IAuthorizationProfile
             : Same(LocalhostRedirect, RedirectCompletion.PasteBack);
     }
 
-    // openid proves the account; email only names it, and the account falls back to its subject without it.
-    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings) =>
+    // openid proves the account; email only names it, and the account falls back to its subject without it. The
+    // calendar scopes are the same whatever detail the flows read.
+    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings, CalendarDetail calendarDetail) =>
         GoogleScopes.CalendarScopes(CalendarAccessOf(settings)).Append(GoogleScopes.OpenId).ToFrozenSet(StringComparer.Ordinal);
 
     // Exactly the calendar access's scopes with openid and email, whatever an earlier grant held.

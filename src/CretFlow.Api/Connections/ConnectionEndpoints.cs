@@ -23,18 +23,28 @@ internal static class ConnectionEndpoints
         return endpoints;
     }
 
-    private static async Task<Ok<ListConnectionsResponse>> ListAsync(ListConnections listConnections, TimeProvider timeProvider, CancellationToken cancellationToken)
+    private static async Task<Ok<ListConnectionsResponse>> ListAsync(ListConnections listConnections, IConnectionUsage usage, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var connections = await listConnections.ExecuteAsync(cancellationToken);
+        var users = await usage.ListUsersAsync([.. connections.Select(connection => connection.Id)], cancellationToken);
         var today = Today(timeProvider);
-        return TypedResults.Ok(new ListConnectionsResponse([.. connections.Select(connection => connection.ToListItem(today))]));
+        return TypedResults.Ok(new ListConnectionsResponse([.. connections.Select(connection => connection.ToListItem(today, UsedBy(users, connection.Id)))]));
     }
 
-    private static async Task<Results<Ok<GetConnectionResponse>, NotFound>> GetAsync(Guid id, GetConnection getConnection, TimeProvider timeProvider, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<GetConnectionResponse>, NotFound>> GetAsync(Guid id, GetConnection getConnection, IConnectionUsage usage, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var connection = await getConnection.ExecuteAsync(id, cancellationToken);
-        return connection is null ? TypedResults.NotFound() : TypedResults.Ok(connection.ToGetResponse(Today(timeProvider)));
+        if (connection is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var users = await usage.ListUsersAsync([id], cancellationToken);
+        return TypedResults.Ok(connection.ToGetResponse(Today(timeProvider), UsedBy(users, id)));
     }
+
+    private static List<ConnectionUserResponse> UsedBy(IReadOnlyDictionary<Guid, IReadOnlyList<ConnectionUser>> users, Guid connectionId) =>
+        users.TryGetValue(connectionId, out var flows) ? [.. flows.Select(flow => new ConnectionUserResponse(flow.Id, flow.Name))] : [];
 
     // What the wizard shows before sign-in, from the profile that builds the requests, for CretFlow's public URL.
     private static Ok<Microsoft365SetupResponse> GetMicrosoft365Setup(Microsoft365AuthorizationProfile profile, IOptions<CretFlowOptions> options)
@@ -170,7 +180,7 @@ internal static class ConnectionEndpoints
     private static string? ExpiryDateStatus(Connection connection) =>
         connection is { HasSecretExpiry: true, SecretExpiresOn: null } ? "unknown" : null;
 
-    private static ListConnectionsResponse.Connection ToListItem(this Connection connection, DateOnly today)
+    private static ListConnectionsResponse.Connection ToListItem(this Connection connection, DateOnly today, IReadOnlyList<ConnectionUserResponse> usedBy)
     {
         return new ListConnectionsResponse.Connection
         {
@@ -198,10 +208,11 @@ internal static class ConnectionEndpoints
             GrantExpiresAt = connection.GrantExpiresAt,
             TargetCalendarId = connection.TargetCalendarId,
             TargetCalendarName = connection.TargetCalendarName,
+            UsedBy = usedBy,
         };
     }
 
-    private static GetConnectionResponse ToGetResponse(this Connection connection, DateOnly today)
+    private static GetConnectionResponse ToGetResponse(this Connection connection, DateOnly today, IReadOnlyList<ConnectionUserResponse> usedBy)
     {
         return new GetConnectionResponse
         {
@@ -229,6 +240,7 @@ internal static class ConnectionEndpoints
             GrantExpiresAt = connection.GrantExpiresAt,
             TargetCalendarId = connection.TargetCalendarId,
             TargetCalendarName = connection.TargetCalendarName,
+            UsedBy = usedBy,
         };
     }
 
@@ -260,6 +272,7 @@ internal static class ConnectionEndpoints
             GrantExpiresAt = connection.GrantExpiresAt,
             TargetCalendarId = connection.TargetCalendarId,
             TargetCalendarName = connection.TargetCalendarName,
+            UsedBy = [],
         };
     }
 

@@ -19,6 +19,8 @@ public sealed partial class SecretToStringTests
     private static readonly HashSet<string> NotSecret =
     [
         "CretFlow.Api.Flows.GetFlowResponse.State",
+        "CretFlow.Api.Flows.CreateFlowResponse.State",
+        "CretFlow.Api.Flows.ListFlowsResponse+Item.State",
         "CretFlow.Api.Flows.FlowDefinitionProblem.Code",
         "CretFlow.Connectors.Flows.NodeSettingsProblem.Code",
         "CretFlow.Api.Connections.CreateConnectionResponse.State",

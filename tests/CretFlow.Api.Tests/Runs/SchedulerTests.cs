@@ -588,7 +588,7 @@ public sealed class FlowSchedulerServiceTests : IDisposable
 // S-044).
 public sealed class SchedulerShutdownTests : IDisposable
 {
-    private readonly RunWorld _world = new(withScheduler: true);
+    private readonly RunWorld _world = new(keepPeriodic: typeof(FlowScheduler));
 
     public void Dispose() => _world.Dispose();
 

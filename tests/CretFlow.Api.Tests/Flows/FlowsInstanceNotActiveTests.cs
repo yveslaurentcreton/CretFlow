@@ -54,7 +54,7 @@ public sealed class FlowsInstanceNotActiveTests : IDisposable
         using var nodeTypes = await browser.SendAsync(HttpMethod.Get, Api.Flows.FlowEndpoints.NodeTypesPath);
 
         // Assert
-        Assert.True(requests.Count >= 3, $"Only {requests.Count} requests under {FlowRoutes.Prefix}.");
+        Assert.True(requests.Count >= 10, $"Only {requests.Count} requests under {FlowRoutes.Prefix}, {FlowManagementRoutes.TemplatesPath} and {FlowManagementRoutes.DefaultsPath}.");
         foreach (var (request, response) in answers)
         {
             using (response)
@@ -89,9 +89,11 @@ public sealed class FlowsInstanceNotActiveTests : IDisposable
         Assert.Null(catalogue.Metadata.GetMetadata<RequiresInstanceLease>());
     }
 
+    // The flows, the flow templates and the flow defaults: everything that reads or writes stored flow data.
     internal static bool IsUnderFlows(RouteEndpoint endpoint) =>
         endpoint.RoutePattern.RawText is { } pattern
-        && (pattern == FlowRoutes.Prefix || pattern.StartsWith(FlowRoutes.Prefix + "/", StringComparison.Ordinal));
+        && new[] { FlowRoutes.Prefix, FlowManagementRoutes.TemplatesPath, FlowManagementRoutes.DefaultsPath }
+            .Any(prefix => pattern == prefix || pattern.StartsWith(prefix + "/", StringComparison.Ordinal));
 
     private static List<RouteEndpoint> FlowEndpoints(CretFlowApplication application) =>
         [.. application.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(IsUnderFlows)];

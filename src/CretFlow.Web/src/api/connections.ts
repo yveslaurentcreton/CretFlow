@@ -38,6 +38,13 @@ export type Connection = {
   grantExpiresAt: string | null;
   targetCalendarId: string | null;
   targetCalendarName: string | null;
+  usedBy: ConnectionUser[];
+};
+
+// A flow that uses the connection; a connection in use cannot be removed.
+export type ConnectionUser = {
+  id: string;
+  name: string;
 };
 
 export type Microsoft365Setup = {

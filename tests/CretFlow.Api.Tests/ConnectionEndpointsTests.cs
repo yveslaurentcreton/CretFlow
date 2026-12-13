@@ -449,9 +449,18 @@ public sealed class ConnectionEndpointsTests : IDisposable
 
     private static List<string?> Strings(JsonElement array) => array.EnumerateArray().Select(item => item.GetString()).ToList();
 
-    // As the flows of M-003 will answer for a connection a flow uses.
+    // As the flows answer for a connection a flow uses.
     private sealed class EveryConnectionInUse : IConnectionUsage
     {
         public Task<bool> IsUsedAsync(Guid connectionId, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<ConnectionUser>>> ListUsersAsync(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<ConnectionUser>>>(connectionIds.ToDictionary(id => id, IReadOnlyList<ConnectionUser> (_) => [new ConnectionUser(Guid.Empty, "Contoso mirror")]));
+
+        public Task<ConnectionUser?> FindSourceReaderAsync(Guid connectionId, Guid? exceptFlowId, CancellationToken cancellationToken) =>
+            Task.FromResult<ConnectionUser?>(new ConnectionUser(Guid.Empty, "Contoso mirror"));
+
+        public Task<IReadOnlyList<ConnectionUser>> ListFullDetailReadersAsync(Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ConnectionUser>>([]);
     }
 }

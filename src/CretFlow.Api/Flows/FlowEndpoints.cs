@@ -20,6 +20,7 @@ internal static class FlowEndpoints
         flows.MapPut("/{id:guid}/definition", SaveDefinitionAsync);
         flows.MapGet("/{id:guid}/versions", ListVersionsAsync);
         flows.MapRunNow();
+        endpoints.MapFlowManagementEndpoints(flows);
         return endpoints;
     }
 
@@ -68,6 +69,7 @@ internal static class FlowEndpoints
                     ["connectionId"] = reauthorization.ConnectionId,
                     ["scopes"] = reauthorization.Scopes,
                 }),
+            SaveFlowDefinitionOutcome.SourceInUse inUse => FlowManagementRoutes.SourceInUse(inUse.FlowId, inUse.FlowName),
             SaveFlowDefinitionOutcome.Conflict => TypedResults.Problem(
                 title: "The flow changed while this request ran. Reload it and try again.",
                 statusCode: StatusCodes.Status409Conflict,
@@ -76,12 +78,36 @@ internal static class FlowEndpoints
         };
     }
 
-    private static async Task<Results<Ok<ListFlowVersionsResponse>, NotFound>> ListVersionsAsync(Guid id, ListFlowVersions listFlowVersions, CancellationToken cancellationToken)
+    // A page of at most 100 earlier versions, 50 unless limit says otherwise, before the version "before" if given.
+    private static async Task<Results<Ok<ListFlowVersionsResponse>, ValidationProblem, NotFound>> ListVersionsAsync(
+        Guid id,
+        long? before,
+        int? limit,
+        ListFlowVersions listFlowVersions,
+        CancellationToken cancellationToken)
     {
-        var versions = await listFlowVersions.ExecuteAsync(id, cancellationToken);
-        return versions is null
+        var errors = new Dictionary<string, string[]>();
+        if (limit is < 1 or > FlowVersionHistory.MaximumPageSize)
+        {
+            errors["limit"] = [$"A page has 1 to {FlowVersionHistory.MaximumPageSize} versions."];
+        }
+
+        if (before is < 1)
+        {
+            errors["before"] = ["Versions start at 1."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var page = await listFlowVersions.ExecuteAsync(id, before, limit ?? FlowVersionHistory.DefaultPageSize, cancellationToken);
+        return page is null
             ? TypedResults.NotFound()
-            : TypedResults.Ok(new ListFlowVersionsResponse([.. versions.Select(version => new ListFlowVersionsResponse.Item(version.Version, version.SavedAt, Parse(version.DefinitionJson)))]));
+            : TypedResults.Ok(new ListFlowVersionsResponse(
+                [.. page.Versions.Select(version => new ListFlowVersionsResponse.Item(version.Version, version.SavedAt, Parse(version.DefinitionJson)))],
+                page.Next));
     }
 
     // One error per issue under the field's path in the request, and the same issues with their codes as "problems".

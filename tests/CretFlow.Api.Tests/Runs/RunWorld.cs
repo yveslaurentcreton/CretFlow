@@ -14,7 +14,7 @@ namespace CretFlow.Api.Tests.Runs;
 // One test's application with the synthetic nodes, a fake clock and the run hooks, and what it needs to run a flow and
 // read what the run stored. The source, the target, the clock and the hooks are the fake provider objects: a restart
 // on a copy of the data directory keeps them. No periodic service runs except the lease's, whose timer only ticks when
-// the test moves the clock, and the scheduler's when the test asks for it (withScheduler); tests of the scheduler
+// the test moves the clock, and those the test names (keepPeriodic, such as the scheduler); tests of the scheduler
 // otherwise check for due flows themselves (TickAsync).
 internal sealed class RunWorld : IDisposable
 {
@@ -22,11 +22,15 @@ internal sealed class RunWorld : IDisposable
 
     private readonly List<TestDirectory> _directories = [];
     private readonly ConcurrentQueue<RunHook> _hooks = new();
-    private readonly bool _withScheduler;
+    private readonly Func<CretFlowApplication, CretFlowApplication> _configure;
+    private readonly Type[] _keepPeriodic;
 
-    public RunWorld(bool withScheduler = false)
+    // configure adds what a test's real nodes need, such as a provider's fake, to every application of the world;
+    // keepPeriodic names periodic services that run beside the lease's, on the fake clock (the scheduler, for one).
+    public RunWorld(Func<CretFlowApplication, CretFlowApplication>? configure = null, params Type[] keepPeriodic)
     {
-        _withScheduler = withScheduler;
+        _configure = configure ?? (application => application);
+        _keepPeriodic = keepPeriodic;
         Directory = new TestDirectory();
         _directories.Add(Directory);
         Application = StartApplication(Directory);
@@ -82,10 +86,10 @@ internal sealed class RunWorld : IDisposable
 
     public CretFlowApplication StartApplication(TestDirectory directory)
     {
-        var application = new CretFlowApplication(directory)
+        var application = _configure(new CretFlowApplication(directory))
             .WithSyntheticProfiles()
             .WithTimeProvider(Clock)
-            .WithoutPeriodicServices(_withScheduler ? [typeof(InstanceLeaseService), typeof(FlowScheduler)] : [typeof(InstanceLeaseService)])
+            .WithoutPeriodicServices([typeof(InstanceLeaseService), .. _keepPeriodic])
             .WithServices(services =>
             {
                 services.AddSingleton(Source);
