@@ -1,5 +1,6 @@
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
+using CretFlow.Connectors.Flows;
 using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Runs;
@@ -13,6 +14,18 @@ internal interface ILinkRepository
 
     // The source keys of the flow's active links of one series.
     Task<IReadOnlyList<string>> ActiveSourceKeysOfSeriesAsync(Guid flowId, string seriesId, CancellationToken cancellationToken);
+
+    // The flow's active links as the reconcile and the guard compare them, untracked; with sourceKeys, only those.
+    Task<IReadOnlyList<ActiveLink>> ListActiveAsync(Guid flowId, IReadOnlyCollection<string>? sourceKeys, CancellationToken cancellationToken);
+
+    // The flow's active links that overlap the window: the base of the guard's percentage.
+    Task<int> CountActiveOverlappingAsync(Guid flowId, SourceWindow window, CancellationToken cancellationToken);
+
+    // The flow's links whose removal the guard held, tracked.
+    Task<IReadOnlyList<Link>> ListHeldAsync(Guid flowId, CancellationToken cancellationToken);
+
+    // The flow's links of the given ids, tracked.
+    Task<IReadOnlyList<Link>> ListAsync(Guid flowId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
     void Add(Link link);
 
@@ -70,6 +83,32 @@ internal sealed class LinkRepository(CretFlowDbContext database) : ILinkReposito
             .Select(link => link.SourceKey)
             .OrderBy(sourceKey => sourceKey)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ActiveLink>> ListActiveAsync(Guid flowId, IReadOnlyCollection<string>? sourceKeys, CancellationToken cancellationToken)
+    {
+        var active = _database.Links.AsNoTracking().Where(link => link.FlowId == flowId && link.State == LinkState.Active);
+        if (sourceKeys is not null)
+        {
+            active = active.Where(link => sourceKeys.Contains(link.SourceKey));
+        }
+
+        return await active
+            .OrderBy(link => link.StartUtc)
+            .ThenBy(link => link.SourceKey)
+            .Select(link => new ActiveLink(link.Id, link.SourceKey, link.StartUtc, link.EndUtc, link.SeriesId, link.HeldForRemovalAt != null))
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<int> CountActiveOverlappingAsync(Guid flowId, SourceWindow window, CancellationToken cancellationToken) =>
+        _database.Links.CountAsync(
+            link => link.FlowId == flowId && link.State == LinkState.Active && link.StartUtc < window.EndUtc && link.EndUtc > window.StartUtc,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<Link>> ListHeldAsync(Guid flowId, CancellationToken cancellationToken) =>
+        await _database.Links.Where(link => link.FlowId == flowId && link.HeldForRemovalAt != null).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Link>> ListAsync(Guid flowId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+        await _database.Links.Where(link => link.FlowId == flowId && ids.Contains(link.Id)).ToListAsync(cancellationToken);
 
     public void Add(Link link) => _database.Links.Add(link);
 

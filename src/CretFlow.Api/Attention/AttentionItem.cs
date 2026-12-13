@@ -94,6 +94,9 @@ internal static class AttentionKinds
     // A Microsoft 365 Web registration's secret within 30 days of its expiry date, or past it (REQ-012).
     public const string ConnectionSecretExpiresSoon = "connection.secretExpiresSoon";
 
+    // The mass-deletion guard held a run's removals; resolved by "Remove them" or "Keep them" (REQ-028).
+    public const string FlowRemovalsHeld = "flow.removalsHeld";
+
     // Items of a flow abandoned after their eighth failure, one entry each; resolved by retryItems (REQ-042).
     public const string FlowItemFailed = "flow.itemFailed";
 
@@ -126,10 +129,16 @@ internal sealed record AttentionDetails
 
     public string? Action { get; init; }
 
-    // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042).
-    // The item stores the number only, never a list, so its details stay within their limit; the list is built from the
-    // subject's own records when it is read.
+    // Every action that resolves the item, when it has more than one; Action is the first.
+    public IReadOnlyList<string>? Actions { get; init; }
+
+    // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042),
+    // the removals a run would apply for flow.removalsHeld (REQ-028). The item stores the number only, never a list, so
+    // its details stay within their limit; the list is built from the subject's own records when it is read.
     public int? Count { get; init; }
+
+    // The guard's threshold that the held removals were above (REQ-028).
+    public int? Threshold { get; init; }
 }
 
 // The actions that resolve an item, as the API names them.
@@ -137,6 +146,8 @@ internal static class AttentionActions
 {
     public const string Reauthorize = "reauthorize";
     public const string UpdateSecret = "updateSecret";
+    public const string RemoveHeld = "removeHeld";
+    public const string KeepHeld = "keepHeld";
     public const string RetryItems = "retryItems";
     public const string ResumeFlow = "resumeFlow";
 }

@@ -35,12 +35,25 @@ internal enum AttentionItemState
 internal sealed record DescribedAttentionItem(AttentionItem Item, AttentionItemDescription? Description);
 
 // SubjectName is null for a subject that no longer exists. Explanation, ExplanationAction and GuideSection explain the
-// provider's code where the part knows it. FailedItems lists a flow's abandoned items while its flow.itemFailed is open.
-internal sealed record AttentionItemDescription(string? SubjectName, string? Explanation, string? ExplanationAction, string? GuideSection, IReadOnlyList<AbandonedItem>? FailedItems = null);
+// provider's code where the part knows it. FailedItems lists a flow's abandoned items while its flow.itemFailed is open;
+// HeldRemovals lists the links whose removal the guard holds, by series, while its flow.removalsHeld is open.
+internal sealed record AttentionItemDescription(
+    string? SubjectName,
+    string? Explanation,
+    string? ExplanationAction,
+    string? GuideSection,
+    IReadOnlyList<AbandonedItem>? FailedItems = null,
+    IReadOnlyList<HeldRemovalGroup>? HeldRemovals = null);
 
 // One abandoned item of a flow: the code of its last failure (a step and a type, or a provider's code; never content)
 // and the start of its event when a run knew it.
 internal sealed record AbandonedItem(string ErrorCode, DateTime? EventStartUtc);
+
+// The held removals of one series (SeriesId null: single events), each with its start and the title its run items last
+// recorded, when that is still within the title retention.
+internal sealed record HeldRemovalGroup(string? SeriesId, IReadOnlyList<HeldRemoval> Events);
+
+internal sealed record HeldRemoval(Guid LinkId, DateTime StartUtc, string? Title);
 
 // A part that raises items about its subjects describes them for the list; the Attention part does not know them.
 internal interface IAttentionSubjects

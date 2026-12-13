@@ -107,7 +107,21 @@ account, as the current development version reads them:
   later.
 - Once a day, after a restart that missed it, after a change of the window,
   and when Microsoft 365 no longer knows where the last read ended, CretFlow
-  reads the whole window again (a re-baseline).
+  reads the whole window again (a re-baseline). A mirrored appointment the
+  re-baseline no longer finds is handled by where it lies: one that ended
+  before the window is no longer followed and its mirror stays on Google as
+  history; one inside the window is read once more and removed or moved as
+  that read says; one beyond the window's far edge is left as it is.
+- Before a run applies anything, CretFlow counts the mirrors it would remove.
+  When that is more than the flow's guard allows (by default the larger of 20
+  events and 25 percent of the mirrored events in the window), the run applies
+  nothing, not even its other changes, and the flow pauses with one attention
+  item that lists the appointments by series with their dates. **Remove them**
+  (`POST /api/flows/{id}/held-removals/remove`) lets the next run apply them,
+  still removing only what a read confirms, and still pausing again when it
+  brings more removals than the guard allows beside them; **Keep them**
+  (`.../held-removals/keep`) leaves those mirrors on Google as events CretFlow
+  no longer changes. Either resumes the flow at once.
 - When Microsoft 365 asks CretFlow to slow down, it waits, at most 5 minutes in
   one run, and continues at the next run where it stopped.
 

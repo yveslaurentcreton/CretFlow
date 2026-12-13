@@ -62,6 +62,16 @@ internal sealed class RunState(Guid flowId, Guid runId, RunReason reason, long s
 
     public RunCounts Total { get; } = new();
 
+    // What the reconcile found and what the mass-deletion guard decided (S-025).
+    public GuardState Guard { get; } = new();
+
+    // The guard held the batch: nothing is applied, and the finish pauses the flow (REQ-028).
+    public void Hold()
+    {
+        End = RunEnd.Held;
+        EndNote = RunNotes.RemovalsHeld;
+    }
+
     public void NotStarted(RunNotStartedReason reason)
     {
         End = RunEnd.NotStarted;
@@ -107,6 +117,7 @@ internal enum RunEnd
     Failed,
     Stopped,
     Interrupted,
+    Held,
 }
 
 // The counts and the time of one node in one run.

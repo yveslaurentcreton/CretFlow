@@ -59,7 +59,7 @@ internal sealed partial class ShapeStep(RunProgress progress, TimeProvider timeP
 
     // Null when the run's cancellation reached the processor. Anything else a processor throws is this item's failure,
     // not the run's: one item a processor cannot map must not stop the flow.
-    private PlannedItem? Shape(RunState run, FlowChain chain, SourceItem item)
+    internal PlannedItem? Shape(RunState run, FlowChain chain, SourceItem item)
     {
         ShapeResult? result = null;
         foreach (var processor in chain.Processors)

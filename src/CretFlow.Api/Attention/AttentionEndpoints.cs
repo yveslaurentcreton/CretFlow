@@ -50,14 +50,22 @@ internal static class AttentionEndpoints
                 TestingHint = details.TestingHint ?? false,
                 SecretExpiresOn = details.SecretExpiresOn,
                 Count = details.Count,
+                Threshold = details.Threshold,
             },
             Explanation = described.Description is { Explanation: { } explanation } description
                 ? new ListAttentionItemsResponse.ProviderExplanation(explanation, description.ExplanationAction, description.GuideSection)
                 : null,
-            Action = details.Action is { } action ? new ListAttentionItemsResponse.ItemAction(action, item.SubjectKind == AttentionSubjectKinds.Connection ? item.SubjectId : null) : null,
+            Action = details.Action is { } action ? Action(item, action) : null,
+            Actions = [.. (details.Actions ?? (details.Action is { } only ? [only] : [])).Select(action => Action(item, action))],
             FailedItems = described.Description?.FailedItems?.Select(failed => new ListAttentionItemsResponse.FailedItem(failed.ErrorCode, failed.EventStartUtc)).ToList(),
+            HeldRemovals = described.Description?.HeldRemovals,
         };
     }
+
+    private static ListAttentionItemsResponse.ItemAction Action(AttentionItem item, string action) => new(
+        action,
+        item.SubjectKind == AttentionSubjectKinds.Connection ? item.SubjectId : null,
+        item.SubjectKind == AttentionSubjectKinds.Flow ? item.SubjectId : null);
 }
 
 // What the Overview lists. Details hold codes and dates, never content, a credential or a provider's description.
@@ -83,8 +91,14 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
 
         public required ItemAction? Action { get; init; }
 
+        // Every action that resolves the item; Action is the first.
+        public required IReadOnlyList<ItemAction> Actions { get; init; }
+
         // For flow.itemFailed while it is open: each abandoned item, built from the retry set when the list is read.
         public IReadOnlyList<FailedItem>? FailedItems { get; init; }
+
+        // For flow.removalsHeld while it is open: the held links by series, with their starts and recorded titles.
+        public IReadOnlyList<HeldRemovalGroup>? HeldRemovals { get; init; }
     }
 
     internal sealed record Subject(string Kind, Guid Id, string? Label);
@@ -106,11 +120,13 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
         public required DateOnly? SecretExpiresOn { get; init; }
 
         public int? Count { get; init; }
+
+        public int? Threshold { get; init; }
     }
 
     internal sealed record FailedItem(string ErrorCode, DateTime? EventStartUtc);
 
     internal sealed record ProviderExplanation(string Text, string? Action, string? GuideSection);
 
-    internal sealed record ItemAction(string Kind, Guid? ConnectionId);
+    internal sealed record ItemAction(string Kind, Guid? ConnectionId, Guid? FlowId);
 }
