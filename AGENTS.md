@@ -514,7 +514,14 @@ catalogue and the endpoints.
   flow and 4 at once; a due flow without a free slot waits for the next check.
   Each run executes in a scope of its own with the application's stopping
   token. The scheduler is registered after the lease's service, so the host
-  stops it first, and its `StopAsync` waits for the runs under way.
+  stops it first, and its `StopAsync` waits for the runs under way, up to the
+  host's shutdown timeout (logged, not thrown, when it ends). A failed check,
+  whatever its exception, is logged by its type and made again at the next
+  tick; the scheduler never ends on it. Flows due longest go first (a flow
+  without `NextDueAt` before all others). A check skips a flow whose run ended
+  after the check read the due times (`RunSlots.Mark()`), and a flow whose run
+  threw past the executor is held back from the schedule for one default
+  interval with jitter ("Run now" is not held back).
 - `DueTimes` gives the next due time (the trigger's `intervalMinutes`, 2
   minutes without one, with up to 25 percent jitter either way) and the next
   re-baseline (24 hours, up to 2 hours either way), both from the end of the
@@ -573,7 +580,11 @@ catalogue and the endpoints.
   scheduler's timer is off unless a test asks for it (`new
   RunWorld(withScheduler: true)`): tests check for due flows themselves with
   `world.TicksAsync(count)`, one check per 5 seconds of the fake clock, and
-  wait for the runs with `world.RunsEndedAsync()`.
+  wait for the runs with `world.RunsEndedAsync()`. The scheduler's timer runs
+  on the application's `TimeProvider`: in an application on the real clock
+  that keeps its periodic services, an active flow gets a run within 5
+  seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`
+  or `WithoutPeriodicServices`).
 
 ## Resources
 

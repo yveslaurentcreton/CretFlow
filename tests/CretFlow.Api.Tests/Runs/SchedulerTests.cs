@@ -332,6 +332,28 @@ public sealed class SchedulerTests : IDisposable
         Assert.Empty(_world.Source.Reads);
     }
 
+    // REQ-044: an instance that loses its lease to another (its renewal finds another holder) starts no new run.
+    [Fact]
+    public async Task Schedule_LeaseLostToAnotherInstance_StartsNoNewRun()
+    {
+        // Arrange
+        await _world.ActiveFlowAsync();
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        var lease = _world.Application.Services.GetRequiredService<InstanceLeaseHolder>();
+        var takenUntil = _world.Clock.GetUtcNow().UtcDateTime + TimeSpan.FromHours(1);
+        SqliteFile.Execute(_world.Directory.DatabasePath, $"UPDATE InstanceLease SET Holder = 'other-instance', ExpiresAtUtc = '{takenUntil.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}'");
+        _world.Clock.Advance(InstanceLeaseHolder.RenewalInterval);
+        await Eventually.WaitUntilAsync("the renewal to find the other holder", () => !lease.IsHeld);
+
+        // Act: the flow falls due again, and again.
+        await _world.TicksAsync(60);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Single(_world.Source.Reads);
+    }
+
     // More due flows than slots: the flow due longest gets a slot first, a flow that never ran before all of them, so a
     // flow that keeps finding the slots full is not passed over for ever.
     [Fact]
