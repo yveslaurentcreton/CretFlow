@@ -7,6 +7,7 @@ import { Link } from '../../app/Link';
 import { t, type MessageKey } from '../../messages/messages';
 import { dayHeading, describeItem, formatClock } from './describe';
 import { ActionIcon, eventTime, FieldChanges, ItemError } from './items';
+import { FlowName } from './RunRow';
 
 // The history of one appointment across runs (REQ-080, as far as the history API gives it), in a panel at the side:
 // what the appointment is now, and every change CretFlow recorded for it, newest first, each with its run. The panel
@@ -192,7 +193,7 @@ function HistoryBody({ history, flowName, timeZone }: { history: LinkHistory; fl
             <>
               <dt>{t('activity.history.flow')}</dt>
               <dd>
-                <Link href={`/flows/${history.flowId}`}>{flowName}</Link>
+                <FlowName className="act-link-flow" flowId={history.flowId} name={flowName} />
               </dd>
             </>
           )}

@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import type { QuietEntry, Run, RunItem } from '../../api/runs';
 import { Icon, type IconName } from '../../app/Icon';
 import { Link } from '../../app/Link';
@@ -7,6 +8,20 @@ import { ItemList } from './items';
 
 // One run of the list: when, which flow, why it ran, how it ended and what it changed; "Show items" opens its items
 // under the row, in reading order after it.
+
+// The flows that still exist, null while unknown: a flow's name links to its page only when the page exists.
+export const ExistingFlows = createContext<ReadonlySet<string> | null>(null);
+
+export function FlowName({ flowId, name, className }: { flowId: string; name: string; className: string }) {
+  const existing = useContext(ExistingFlows);
+  return existing === null || existing.has(flowId) ? (
+    <Link className={className} href={`/flows/${flowId}`}>
+      {name}
+    </Link>
+  ) : (
+    <span className={className}>{name}</span>
+  );
+}
 
 export type Details = { kind: 'loading' } | { kind: 'loaded'; items: RunItem[] } | { kind: 'failed' } | { kind: 'not-found' };
 
@@ -90,11 +105,7 @@ export function RunRow({ run, timeZone, expanded, details, givenItems, onToggle,
         </div>
         <div className="act-what">
           <div className="act-head">
-            {withFlow ? (
-              <Link className="act-flow" href={`/flows/${run.flowId}`}>
-                {run.flowName}
-              </Link>
-            ) : null}
+            {withFlow ? <FlowName className="act-flow" flowId={run.flowId} name={run.flowName} /> : null}
             {run.outcome === 'succeeded' ? <span className="sr-only">{outcome.text}</span> : <span className={`badge ${outcome.tone}`}>{outcome.text}</span>}
           </div>
           <p className="act-sub">{reasonText(run)}</p>
@@ -210,12 +221,8 @@ export function QuietRow({ entry, timeZone, withFlow = true }: { entry: QuietEnt
         </div>
         <div className="act-what">
           <p className="act-sub">
-            {withFlow ? (
-              <Link className="act-flow quiet" href={`/flows/${entry.flowId}`}>
-                {entry.flowName}
-              </Link>
-            ) : null}
-            <span>{quietText(entry, timeZone)}</span>
+            {withFlow ? <FlowName className="act-flow quiet" flowId={entry.flowId} name={entry.flowName} /> : null}
+            <span className="act-quiet-text">{quietText(entry, timeZone)}</span>
           </p>
         </div>
       </div>

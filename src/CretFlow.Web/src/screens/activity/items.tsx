@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { RunItem, RunItemAction, RunItemField } from '../../api/runs';
 import { Icon, type IconName } from '../../app/Icon';
 import { t, type MessageKey } from '../../messages/messages';
-import { describeItem, explainError, formatEventStart, formatInterval, responseText } from './describe';
+import { describeItem, failureNext, formatEventStart, formatInterval, responseText } from './describe';
 
 // The items of a run, or of one appointment's history: the sentence, when the event is, what changed (before and
 // after), why an item failed, and the way to the appointment's history.
@@ -99,14 +99,16 @@ function ItemRow({ item, timeZone, onHistory }: { item: RunItem; timeZone: strin
   );
 }
 
+// What happens next to a failed item; the code is a reference for a support question, after the words.
 export function ItemError({ code }: { code: string | null }) {
-  const explanation = explainError(code);
   return (
     <div className="act-error">
-      {explanation === null ? null : <p>{explanation}</p>}
-      <p className="act-error-code">
-        {t('activity.error.code')} <code>{code ?? t('activity.error.noCode')}</code>
-      </p>
+      <p>{failureNext(code)}</p>
+      {code === null ? null : (
+        <p className="act-error-code">
+          {t('activity.error.code')} <code>{code}</code>
+        </p>
+      )}
     </div>
   );
 }

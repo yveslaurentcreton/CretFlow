@@ -167,12 +167,11 @@ function describeUpdate(item: RunItem, timeZone: string): string {
     }
   }
 
+  // A title whose earlier value was kept and that changed; one whose earlier value was not kept may be the starting value
+  // the history records, so it says "renamed to" only when no kept field tells what changed.
   const title = fieldOf(item, 'title');
-  if (title !== undefined && title.after !== null && title.before !== title.after) {
-    // The title before only when it was kept; never "renamed from empty".
-    return title.beforeKept && title.before !== null
-      ? t('activity.sentence.renamed', { subject: title.before, title: title.after })
-      : t('activity.sentence.renamedTo', { title: title.after });
+  if (changed(title) && title.after !== null && title.before !== title.after) {
+    return title.before === null ? t('activity.sentence.renamedTo', { title: title.after }) : t('activity.sentence.renamed', { subject: title.before, title: title.after });
   }
 
   const location = fieldOf(item, 'location');
@@ -194,10 +193,16 @@ function describeUpdate(item: RunItem, timeZone: string): string {
       : t('activity.sentence.response', { subject, state });
   }
 
+  if (title !== undefined && !title.beforeKept && title.after !== null) {
+    // Never "renamed from empty": without a before.
+    return t('activity.sentence.renamedTo', { title: title.after });
+  }
+
   return t('activity.sentence.updated', { subject });
 }
 
-// "Weekly sync moved from 10:00 to 11:00", "An event removed", "Weekly sync failed: google.403.rateLimitExceeded".
+// "Weekly sync moved from 10:00 to 11:00", "An event removed", "Weekly sync failed: Google Calendar asked CretFlow to slow
+// down".
 export function describeItem(item: RunItem, timeZone: string): string {
   const subject = subjectOf(item);
   switch (item.action) {
@@ -214,52 +219,76 @@ export function describeItem(item: RunItem, timeZone: string): string {
     case 'skipped':
       return t('activity.sentence.skipped', { subject });
     case 'failed':
-      return t('activity.sentence.failed', { subject, code: item.errorCode ?? t('activity.error.noCode') });
+      return t('activity.sentence.failed', { subject, reason: failureReason(item.errorCode) });
     default:
       return t('activity.sentence.updated', { subject });
   }
 }
 
-// What an error code means, in plain words; null for a code without an explanation, which is shown as it is.
-export function explainError(code: string | null): string | null {
+// Why an item or a run failed, in plain words, from the code the backend wrote: a provider's status and reason
+// ("google.403.rateLimitExceeded", "graph.unavailable"), a stop ("sourceReauthorization"), or a step and an exception
+// type ("apply.DbUpdateException"). Every code has words; an unknown one is an unexpected error.
+function failureKey(code: string | null): MessageKey {
   if (code === null) {
-    return null;
+    return 'activity.failure.unexpected';
   }
 
-  const [family, status] = code.split('.');
-  if (family === 'google') {
-    if (status === 'unavailable') {
-      return t('activity.error.googleUnavailable');
-    }
+  const [family, status = '', reason = ''] = code.split('.');
+  switch (family) {
+    case 'google':
+      if (status === 'unavailable' || status.startsWith('5')) {
+        return 'activity.failure.googleUnavailable';
+      }
 
-    if (status === '429' || code.includes('rateLimitExceeded') || code.includes('userRateLimitExceeded')) {
-      return t('activity.error.googleSlowDown');
-    }
+      if (status === '429' || reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded') {
+        return 'activity.failure.googleSlowDown';
+      }
 
-    if (status === '412') {
-      return t('activity.error.googleChanged');
-    }
+      if (reason === 'quotaExceeded') {
+        return 'activity.failure.googleQuota';
+      }
 
-    if (status === 'generationsExhausted') {
-      return t('activity.error.googleGenerations');
-    }
+      return (
+        (
+          {
+            '401': 'activity.failure.googleSignIn',
+            '404': 'activity.failure.googleGone',
+            '410': 'activity.failure.googleGone',
+            '409': 'activity.failure.googleConflict',
+            '412': 'activity.failure.googleChanged',
+            generationsExhausted: 'activity.failure.googleGenerations',
+            unexpected: 'activity.failure.googleUnreadable',
+          } as Record<string, MessageKey>
+        )[status] ?? 'activity.failure.google'
+      );
+    case 'graph':
+      if (status === 'unavailable' || status.startsWith('5')) {
+        return 'activity.failure.graphUnavailable';
+      }
 
-    return t('activity.error.google');
+      return status === '401' ? 'activity.failure.graphSignIn' : status === 'syncStateRejected' ? 'activity.failure.graphSyncState' : 'activity.failure.graph';
+    case 'sourceReauthorization':
+      return 'activity.failure.graphSignIn';
+    case 'token':
+      return 'activity.failure.token';
+    case 'connection':
+      return 'activity.failure.notConnected';
+    case 'throttleBudgetSpent':
+      return 'activity.failure.throttled';
+    default:
+      return 'activity.failure.unexpected';
   }
+}
 
-  if (family === 'graph') {
-    return status === 'unavailable' ? t('activity.error.graphUnavailable') : t('activity.error.graph');
-  }
+export function failureReason(code: string | null): string {
+  return t(failureKey(code));
+}
 
-  if (family === 'token') {
-    return t('activity.error.token');
-  }
+const signInAgain: ReadonlySet<MessageKey> = new Set<MessageKey>(['activity.failure.googleSignIn', 'activity.failure.graphSignIn', 'activity.failure.notConnected']);
 
-  if (family === 'read' || family === 'shape' || family === 'apply') {
-    return t('activity.error.unexpected');
-  }
-
-  return null;
+// What happens next to a failed item, and what the owner can do.
+export function failureNext(code: string | null): string {
+  return t(signInAgain.has(failureKey(code)) ? 'activity.next.signIn' : 'activity.next.retry');
 }
 
 const reasonKeys: Record<string, MessageKey> = {
@@ -306,14 +335,20 @@ export function runExplanation(run: Pick<Run, 'outcome' | 'note' | 'nodes'>): st
       }
 
       const stopped = run.nodes.find((node) => node.outcome === 'failed');
-      return stopped === undefined || stopped.position === 0 ? t('activity.explain.readFailed') : t('activity.explain.failedAt', { step: nodeText(stopped.nodeId) });
+      if (stopped !== undefined && stopped.position > 0) {
+        return t('activity.explain.failedAt', { step: nodeText(stopped.nodeId) });
+      }
+
+      return run.note === null ? t('activity.explain.readFailed') : t('activity.explain.readFailedBecause', { reason: failureReason(run.note) });
     }
     case 'failedItems':
       return t('activity.explain.failedItems');
     case 'held':
       return t('activity.explain.held');
-    case 'paused':
-      return t('activity.explain.paused');
+    case 'paused': {
+      const key = run.note === null ? undefined : pauseKeys[run.note];
+      return t(key ?? 'activity.explain.paused');
+    }
     case 'throttled':
       return t('activity.explain.throttled');
     case 'interrupted':
@@ -323,6 +358,14 @@ export function runExplanation(run: Pick<Run, 'outcome' | 'note' | 'nodes'>): st
   }
 }
 
+// The stop reasons a paused run notes (S-044, S-026).
+const pauseKeys: Record<string, MessageKey> = {
+  sourceReauthorization: 'activity.explain.paused.sourceReauthorization',
+  targetReauthorization: 'activity.explain.paused.targetReauthorization',
+  googleQuota: 'activity.explain.paused.googleQuota',
+  targetCalendarMissing: 'activity.explain.paused.targetCalendarMissing',
+};
+
 const nodeKeys: Record<string, MessageKey> = {
   source: 'activity.node.source',
   shape: 'activity.node.shape',
@@ -331,7 +374,7 @@ const nodeKeys: Record<string, MessageKey> = {
 
 export function nodeText(nodeId: string): string {
   const key = nodeKeys[nodeId];
-  return key === undefined ? nodeId : t(key);
+  return t(key ?? 'activity.node.other');
 }
 
 export type CountPart = { key: keyof RunCounts; count: number; text: string };
@@ -381,11 +424,15 @@ export function formatClock(at: string, timeZone: string): string {
 export function dayHeading(at: string, timeZone: string, now: Date = new Date()): string {
   const value = new Date(at);
   const key = dayKey(value, timeZone);
-  if (key === dayKey(now, timeZone)) {
+  const today = dayKey(now, timeZone);
+  if (key === today) {
     return t('activity.day.today');
   }
 
-  if (key === dayKey(new Date(now.getTime() - dayInMilliseconds), timeZone)) {
+  // The calendar day before today, not 24 hours back: a day at a clock change has 23 or 25 hours.
+  const [year, month, date] = today.split('/').reverse().map(Number);
+  const yesterday = new Date(Date.UTC(year, month - 1, date - 1));
+  if (key === dayKey(yesterday, 'UTC')) {
     return t('activity.day.yesterday');
   }
 
@@ -444,14 +491,31 @@ export function appendPage(shown: HistoryEntry[], page: RunPage): HistoryEntry[]
   return merged;
 }
 
-// Shows quiet hours of one flow that follow each other in the list, with nothing between them and on the same day, as
-// one row: a quiet day is one line per flow, not one per hour.
+// Shows the quiet hours of one flow in a stretch of quiet hours, on the same day, as one row at the place of its
+// newest: a quiet day is one line per flow, not one per hour. Any run that is listed (one that changed, skipped or
+// failed something, or did not succeed) ends the stretch, so nothing that happened is folded away or moved.
 export function foldQuiet(entries: HistoryEntry[], timeZone: string): HistoryEntry[] {
   const folded: HistoryEntry[] = [];
+  let stretch = new Map<string, number>();
+  let stretchDay: string | null = null;
   for (const entry of entries) {
-    const last = folded[folded.length - 1];
-    if (entry.kind === 'quiet' && last?.kind === 'quiet' && last.flowId === entry.flowId && entryDayKey(last, timeZone) === entryDayKey(entry, timeZone)) {
-      folded[folded.length - 1] = {
+    if (entry.kind !== 'quiet') {
+      stretch = new Map();
+      stretchDay = null;
+      folded.push(entry);
+      continue;
+    }
+
+    const entryDay = entryDayKey(entry, timeZone);
+    if (entryDay !== stretchDay) {
+      stretch = new Map();
+      stretchDay = entryDay;
+    }
+
+    const at = stretch.get(entry.flowId);
+    const last = at === undefined ? undefined : folded[at];
+    if (at !== undefined && last?.kind === 'quiet') {
+      folded[at] = {
         ...last,
         runs: last.runs + entry.runs,
         hourStart: new Date(entry.hourStart) < new Date(last.hourStart) ? entry.hourStart : last.hourStart,
@@ -460,6 +524,7 @@ export function foldQuiet(entries: HistoryEntry[], timeZone: string): HistoryEnt
       continue;
     }
 
+    stretch.set(entry.flowId, folded.length);
     folded.push(entry);
   }
 

@@ -36,7 +36,7 @@
 .act-what { min-width: 0; }
 .act-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--cf-space-2); min-width: 0; }
 .act-flow { font-weight: 600; color: var(--cf-text); text-decoration: none; overflow-wrap: anywhere; border-radius: var(--cf-radius-sm); }
-.act-flow:hover { text-decoration: underline; }
+a.act-flow:hover { text-decoration: underline; }
 .act-flow.quiet { font-weight: 500; color: var(--cf-text-2); }
 .act-sub { display: flex; flex-wrap: wrap; gap: 0 var(--cf-space-2); margin-top: 2px; font-size: var(--cf-text-sm); color: var(--cf-text-muted); }
 .act-sub > * + *::before { content: "·"; margin-right: var(--cf-space-2); color: var(--cf-text-faint); }

@@ -10,7 +10,7 @@ import { EmptyState } from '../NothingYet';
 import { usePolling } from '../flows/parts';
 import { appendPage, browserTimeZone, dayHeading, entryDayKey, entryMoment, foldQuiet } from './describe';
 import { HistoryPanel } from './History';
-import { QuietRow, RunRow, type Details } from './RunRow';
+import { ExistingFlows, QuietRow, RunRow, type Details } from './RunRow';
 import { SearchResults } from './Search';
 
 // The activity screen (S-052): every run, newest first, by day; a run's items with readable sentences; the failed runs;
@@ -100,65 +100,71 @@ export function Activity({ onSessionEnded, timeZone = browserTimeZone() }: { onS
 
   const names = new Map(flowNames);
   return (
-    <div className="page activity">
-      <div className="page-head">
-        <div>
-          <h1 ref={heading} tabIndex={-1}>
-            {t('activity.title')}
-          </h1>
-          <p>{t('activity.intro')}</p>
+    <ExistingFlows.Provider value={flowNames.existing}>
+      <div className="page activity">
+        <div className="page-head">
+          <div>
+            <h1 ref={heading} tabIndex={-1}>
+              {t('activity.title')}
+            </h1>
+            <p>{t('activity.intro')}</p>
+          </div>
         </div>
+
+        {query.runId !== null ? (
+          <SingleRun key={query.runId} runId={query.runId} timeZone={timeZone} onSessionEnded={onSessionEnded} onHistory={openHistory} />
+        ) : (
+          <>
+            <Toolbar query={query} flowNames={names} text={text} onText={setText} onFlow={(flowId) => go({ flowId })} onFailed={(failed) => go({ failed })} />
+            {searching ? (
+              <Search text={text.trim()} query={query} timeZone={timeZone} onSessionEnded={onSessionEnded} onHistory={openHistory} />
+            ) : (
+              <RunList
+                key={`${query.flowId ?? 'all'}|${query.failed}`}
+                query={query}
+                timeZone={timeZone}
+                onSessionEnded={onSessionEnded}
+                onHistory={openHistory}
+                onFlowNames={flowNames.learn}
+                onClearFilters={() => go({ flowId: null, failed: false })}
+              />
+            )}
+          </>
+        )}
+
+        {query.linkId !== null ? (
+          <HistoryPanel
+            key={query.linkId}
+            linkId={query.linkId}
+            flowNames={names}
+            timeZone={timeZone}
+            opener={opener}
+            onClose={() => {
+              setOpener(null);
+              go({ linkId: null });
+            }}
+            onSessionEnded={onSessionEnded}
+          />
+        ) : null}
       </div>
-
-      {query.runId !== null ? (
-        <SingleRun key={query.runId} runId={query.runId} timeZone={timeZone} onSessionEnded={onSessionEnded} onHistory={openHistory} />
-      ) : (
-        <>
-          <Toolbar query={query} flowNames={names} text={text} onText={setText} onFlow={(flowId) => go({ flowId })} onFailed={(failed) => go({ failed })} />
-          {searching ? (
-            <Search text={text.trim()} query={query} timeZone={timeZone} onSessionEnded={onSessionEnded} onHistory={openHistory} />
-          ) : (
-            <RunList
-              key={`${query.flowId ?? 'all'}|${query.failed}`}
-              query={query}
-              timeZone={timeZone}
-              onSessionEnded={onSessionEnded}
-              onHistory={openHistory}
-              onFlowNames={flowNames.learn}
-              onClearFilters={() => go({ flowId: null, failed: false })}
-            />
-          )}
-        </>
-      )}
-
-      {query.linkId !== null ? (
-        <HistoryPanel
-          key={query.linkId}
-          linkId={query.linkId}
-          flowNames={names}
-          timeZone={timeZone}
-          opener={opener}
-          onClose={() => {
-            setOpener(null);
-            go({ linkId: null });
-          }}
-          onSessionEnded={onSessionEnded}
-        />
-      ) : null}
-    </div>
+    </ExistingFlows.Provider>
   );
 }
 
 // The names of the flows, from the flows list and from the runs seen, so a run of a deleted flow keeps its name.
-type FlowNames = ReadonlyMap<string, string> & { learn: (entries: { flowId: string; flowName: string }[]) => void };
+// Existing is the set of flows that still exist, null until the flows list answered: a deleted flow's runs name it
+// without a link.
+type FlowNames = ReadonlyMap<string, string> & { learn: (entries: { flowId: string; flowName: string }[]) => void; existing: ReadonlySet<string> | null };
 
 function useFlowNames(): FlowNames {
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [existing, setExisting] = useState<ReadonlySet<string> | null>(null);
   useEffect(() => {
     let current = true;
     void listFlows().then((answer) => {
       if (current && answer.kind === 'ok') {
         setNames((known) => new Map([...known, ...answer.value.map((flow) => [flow.id, flow.name] as const)]));
+        setExisting(new Set(answer.value.map((flow) => flow.id)));
       }
     });
     return () => {
@@ -173,7 +179,7 @@ function useFlowNames(): FlowNames {
     });
   }, []);
 
-  return useMemo(() => Object.assign(new Map(names), { learn }), [names, learn]);
+  return useMemo(() => Object.assign(new Map(names), { learn, existing }), [names, learn, existing]);
 }
 
 type ToolbarProps = {
@@ -254,6 +260,7 @@ function RunList({ query, timeZone, onSessionEnded, onHistory, onFlowNames, onCl
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [details, setDetails] = useState<ReadonlyMap<string, Details>>(new Map());
   const mounted = useRef(true);
+  const loadingOlder = useRef(false);
   const filter = useMemo(() => ({ flowId: query.flowId, outcome: query.failed ? ('failed' as const) : null, limit: pageSize }), [query.flowId, query.failed]);
 
   useEffect(() => {
@@ -300,7 +307,8 @@ function RunList({ query, timeZone, onSessionEnded, onHistory, onFlowNames, onCl
 
       setBusy(false);
       const current = listRef.current;
-      if (poll && current.kind === 'loaded' && current.pages > 1) {
+      // Older pages continue the list that is shown: a read in the background does not replace it under them.
+      if (poll && ((current.kind === 'loaded' && current.pages > 1) || loadingOlder.current)) {
         return;
       }
 
@@ -344,7 +352,10 @@ function RunList({ query, timeZone, onSessionEnded, onHistory, onFlowNames, onCl
     }
 
     setMore('loading');
-    const answer = await listRuns({ ...filter, before: loaded.next });
+    loadingOlder.current = true;
+    const answer = await listRuns({ ...filter, before: loaded.next }).finally(() => {
+      loadingOlder.current = false;
+    });
     if (!mounted.current) {
       return;
     }

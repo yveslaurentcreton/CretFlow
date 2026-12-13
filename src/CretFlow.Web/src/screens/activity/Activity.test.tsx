@@ -218,9 +218,10 @@ describe('Activity', () => {
       'Contoso review created',
       'Fabrikam planning created',
       'Weekly sync moved from 10:00 to 11:00',
-      'Northwind Traders call failed: google.403.rateLimitExceeded',
+      'Northwind Traders call failed: Google Calendar asked CretFlow to slow down',
     ]);
-    expect(page.querySelector('.act-error')?.textContent).toContain('Google Calendar asked CretFlow to slow down.');
+    expect(page.querySelector('.act-error')?.textContent).toContain('CretFlow tries it again in later runs.');
+    expect(page.querySelector('.act-error code')?.textContent).toBe('google.403.rateLimitExceeded');
     const list = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(list?.closest('.act-run')?.contains(toggle)).toBe(true);
     expect(toggle.compareDocumentPosition(list as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -228,7 +229,10 @@ describe('Activity', () => {
 
   it('render_RunAndRow_ShowTimeFlowReasonAndOutcome', async () => {
     // Arrange
-    server({ [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry({ reason: 'rebaseline', note: 'deltaRejected' })], next: null } } });
+    server({
+      'GET /api/flows': { status: 200, body: { flows: [{ id: flowId, name: 'Contoso to Clients' }] } },
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry({ reason: 'rebaseline', note: 'deltaRejected' })], next: null } },
+    });
 
     // Act
     const page = await renderAt('/activity');
@@ -269,7 +273,7 @@ describe('Activity', () => {
     const page = await renderAt('/activity');
 
     // Assert
-    const quiet = [...page.querySelectorAll('.act-quiet')].map((row) => row.querySelector('.act-sub span')?.textContent);
+    const quiet = [...page.querySelectorAll('.act-quiet')].map((row) => row.querySelector('.act-quiet-text')?.textContent);
     expect(quiet).toEqual(['90 quiet checks between 07:00 and 09:58', '30 quiet checks between 05:00 and 05:58']);
   });
 
@@ -330,7 +334,7 @@ describe('Activity', () => {
     expect(page.querySelector('.act-run')?.getAttribute('data-run-id')).toBe(olderRunId);
 
     await click(button(page, 'Show items'));
-    expect(sentences(page)).toEqual(['Northwind Traders call failed: google.403.rateLimitExceeded']);
+    expect(sentences(page)).toEqual(['Northwind Traders call failed: Google Calendar asked CretFlow to slow down']);
     expect(requested()).not.toContain(`/api/runs/${olderRunId}`);
   });
 
@@ -634,6 +638,72 @@ describe('Activity', () => {
 
     // Assert
     expect(page.querySelector('.empty h2')?.textContent).toBe('No title matches “Contoso”.');
+  });
+
+  // Added in the review: a flow that was deleted keeps its name on its runs, without a link to a page that is gone.
+  it('render_RunOfAFlowThatIsGone_NamesItWithoutALink', async () => {
+    // Arrange
+    server({
+      'GET /api/flows': { status: 200, body: { flows: [{ id: otherFlowId, name: 'Fabrikam to Clients' }] } },
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry(), quietEntry({ hourStart: '2026-12-10T07:00:00Z', lastRunAt: '2026-12-10T07:58:00Z' })], next: null } },
+    });
+
+    // Act
+    const page = await renderAt('/activity');
+
+    // Assert
+    expect(page.querySelectorAll('a.act-flow')).toHaveLength(0);
+    expect([...page.querySelectorAll('.act-flow')].map((element) => element.textContent)).toEqual(['Contoso to Clients', 'Contoso to Clients']);
+  });
+
+  // Added in the review: a read of the first page in the background that ends while older runs load would replace the
+  // list under the cursor of the older page, and the older page would leave a gap.
+  it('olderRuns_FirstPageReadAgainWhileOlderRunsLoad_KeepsTheListTheOlderPageContinues', async () => {
+    // Arrange
+    let releaseOlder: (answer: Answer) => void = () => undefined;
+    const newest = runEntry({ id: '00000000-0000-0000-0000-000000000209', startedAt: '2026-12-10T09:58:00Z' });
+    let firstPage = { entries: [runEntry()], next: '2026-12-10T09:40:00Z' };
+    server({
+      [`GET ${listAddress}`]: () => ({ status: 200, body: firstPage }),
+      [`GET /api/runs?before=${encodeURIComponent('2026-12-10T09:40:00Z')}&limit=50`]: () => new Promise<Answer>((resolve) => (releaseOlder = resolve)),
+    });
+    const page = await renderAt('/activity');
+    await click(button(page, 'Older runs'));
+    firstPage = { entries: [newest], next: '2026-12-10T09:58:00Z' };
+
+    // Act
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle();
+    releaseOlder({ status: 200, body: { entries: [runEntry({ id: olderRunId, startedAt: '2026-12-10T07:00:00Z' })], next: null } });
+    await settle();
+
+    // Assert
+    expect([...page.querySelectorAll('.act-run')].map((row) => row.getAttribute('data-run-id'))).toEqual([runId, olderRunId]);
+  });
+
+  // Added in the review: the answer to an earlier text that comes after the answer to the later one is dropped.
+  it('search_AnswerToAnEarlierTextComingLate_IsDropped', async () => {
+    // Arrange
+    let releaseEarlier: (answer: Answer) => void = () => undefined;
+    server({
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [], next: null } },
+      'GET /api/runs/search?q=Con': () => new Promise<Answer>((resolve) => (releaseEarlier = resolve)),
+      'GET /api/runs/search?q=Contoso': { status: 200, body: { items: [] } },
+    });
+    const page = await renderAt('/activity');
+    const input = page.querySelector('input[type="search"]') as HTMLInputElement;
+    await type(input, 'Con');
+    await wait(350);
+
+    // Act
+    await type(input, 'Contoso');
+    await wait(350);
+    releaseEarlier({ status: 200, body: { items: [{ flowId, flowName: 'Contoso to Clients', item: item() }] } });
+    await settle();
+
+    // Assert
+    expect(page.querySelector('.empty h2')?.textContent).toBe('No title matches “Contoso”.');
+    expect(page.querySelectorAll('.act-group')).toHaveLength(0);
   });
 
   it('poll_RunInProgress_ReadsTheFirstPageAgainAfterFiveSeconds', async () => {
