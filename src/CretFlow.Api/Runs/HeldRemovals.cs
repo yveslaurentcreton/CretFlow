@@ -13,7 +13,6 @@ internal static class HeldRemovalsServiceCollectionExtensions
         services.AddScoped<ReconcileConfirmation>();
         services.AddScoped<HeldRemovalsRecord>();
         services.AddScoped<ResolveHeldRemovals>();
-        services.AddScoped<IAttentionSubjects, FlowAttentionSubjects>();
         return services;
     }
 }
@@ -205,73 +204,4 @@ internal static class HeldRemovalsEndpoints
                 statusCode: StatusCodes.Status409Conflict,
                 extensions: new Dictionary<string, object?> { ["reason"] = "flowChanged" }),
         };
-}
-
-// Describes the items about flows for the attention list: the flow's name, and for held removals the links that wait,
-// grouped by series, each with its start and the title its run items last recorded within the title retention. Only
-// ids, times and that title are read; the item itself stores no title.
-internal sealed class FlowAttentionSubjects(CretFlowDbContext database, IRunRepository runs, TimeProvider timeProvider) : IAttentionSubjects
-{
-    private readonly CretFlowDbContext _database = database;
-    private readonly IRunRepository _runs = runs;
-    private readonly TimeProvider _timeProvider = timeProvider;
-
-    public string SubjectKind => AttentionSubjectKinds.Flow;
-
-    public async Task<IReadOnlyDictionary<Guid, AttentionItemDescription>> DescribeAsync(IReadOnlyList<AttentionItem> items, CancellationToken cancellationToken)
-    {
-        var flowIds = items.Select(item => item.SubjectId).Distinct().ToList();
-        var names = await _database.Flows.AsNoTracking()
-            .Where(flow => flowIds.Contains(flow.Id))
-            .ToDictionaryAsync(flow => flow.Id, flow => flow.Name, cancellationToken);
-        var held = items.Where(item => item.IsOpen && item.Kind == AttentionKinds.FlowRemovalsHeld).Select(item => item.SubjectId).ToList();
-        var groups = held.Count == 0 ? [] : await HeldRemovalsAsync(held, cancellationToken);
-        return items.ToDictionary(
-            item => item.Id,
-            item => new AttentionItemDescription(
-                names.GetValueOrDefault(item.SubjectId),
-                null,
-                null,
-                null,
-                item.IsOpen && item.Kind == AttentionKinds.FlowRemovalsHeld ? groups.GetValueOrDefault(item.SubjectId, []) : null));
-    }
-
-    private async Task<Dictionary<Guid, IReadOnlyList<HeldRemovalGroup>>> HeldRemovalsAsync(List<Guid> flowIds, CancellationToken cancellationToken)
-    {
-        var links = await _database.Links.AsNoTracking()
-            .Where(link => flowIds.Contains(link.FlowId) && link.HeldForRemovalAt != null)
-            .Select(link => new { link.Id, link.FlowId, link.StartUtc, link.SeriesId })
-            .ToListAsync(cancellationToken);
-        var titles = await TitlesAsync([.. links.Select(link => link.Id)], cancellationToken);
-        return links
-            .GroupBy(link => link.FlowId)
-            .ToDictionary(
-                flow => flow.Key,
-                flow => (IReadOnlyList<HeldRemovalGroup>)[.. flow
-                    .GroupBy(link => link.SeriesId)
-                    .Select(series => new HeldRemovalGroup(series.Key, [.. series
-                        .OrderBy(link => link.StartUtc)
-                        .Select(link => new HeldRemoval(link.Id, link.StartUtc, titles.GetValueOrDefault(link.Id)))]))
-                    .OrderBy(group => group.SeriesId is null)
-                    .ThenBy(group => group.Events[0].StartUtc)]);
-    }
-
-    // The newest title each link's run items recorded within the title retention; none when the retention is 0.
-    private async Task<Dictionary<Guid, string>> TitlesAsync(List<Guid> linkIds, CancellationToken cancellationToken)
-    {
-        var retentionDays = await _runs.TitleRetentionDaysAsync(cancellationToken);
-        if (retentionDays <= 0 || linkIds.Count == 0)
-        {
-            return [];
-        }
-
-        var since = _timeProvider.GetUtcNow().UtcDateTime.AddDays(-retentionDays);
-        var recorded = await _database.RunItems.AsNoTracking()
-            .Where(item => item.LinkId != null && linkIds.Contains(item.LinkId.Value) && item.Title != null && item.RecordedAt >= since)
-            .Select(item => new { LinkId = item.LinkId!.Value, item.RecordedAt, item.Position, Title = item.Title! })
-            .ToListAsync(cancellationToken);
-        return recorded
-            .GroupBy(item => item.LinkId)
-            .ToDictionary(link => link.Key, link => link.OrderBy(item => item.RecordedAt).ThenBy(item => item.Position).Last().Title);
-    }
 }

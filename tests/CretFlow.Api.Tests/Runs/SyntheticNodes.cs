@@ -14,6 +14,7 @@ internal sealed class SyntheticSource
 {
     private readonly ConcurrentDictionary<string, Func<TriggerResult>> _byCursor = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<TriggerRequest> _reads = new();
+    private readonly ConcurrentQueue<string> _singleReads = new();
 
     public const string NoCursor = "";
 
@@ -21,6 +22,18 @@ internal sealed class SyntheticSource
     public Func<TriggerRequest, Task>? DuringRead { get; set; }
 
     public IReadOnlyList<TriggerRequest> Reads => [.. _reads];
+
+    // Answers the single reads of the retry set by source key; without it every key reads as gone. It may throw.
+    public Func<string, SourceItem>? ReadOne { get; set; }
+
+    // The source keys read one by one, in order.
+    public IReadOnlyList<string> SingleReads => [.. _singleReads];
+
+    public SourceItem ReadSingle(string sourceKey)
+    {
+        _singleReads.Enqueue(sourceKey);
+        return ReadOne is { } readOne ? readOne(sourceKey) : new SourceRemoval(sourceKey);
+    }
 
     public void Answer(string? cursor, TriggerResult result) => _byCursor[cursor ?? NoCursor] = () => result;
 
@@ -159,7 +172,7 @@ internal sealed class ScriptedTrigger(SyntheticSource source) : ITriggerNode
     }
 
     public Task<SourceItem> ReadOneAsync(Guid connectionId, string sourceKey, INodeRunContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<SourceItem>(new SourceRemoval(sourceKey));
+        Task.FromResult(_source.ReadSingle(sourceKey));
 }
 
 // Maps an event to its mirror one to one: the subject is the title and the recorded title, the location the location

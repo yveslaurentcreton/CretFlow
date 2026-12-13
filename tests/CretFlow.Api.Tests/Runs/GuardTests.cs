@@ -335,6 +335,44 @@ public sealed class GuardTests : IDisposable
         return [.. item.GetProperty("heldRemovals").EnumerateArray().SelectMany(group => group.GetProperty("events").EnumerateArray()).Select(held => held.GetProperty("title").GetString())];
     }
 
+    // With the retry set (S-026): removals that come from retries count toward the guard, and a held run keeps its retry
+    // items owed, unchanged, until the owner decides; "Remove them" then removes the mirrors and empties the retry set.
+    [Fact]
+    public async Task Retries_ThirtyRetriedItemsReadAsRemovals_AreHeldWithTheirRetryItemsOwedUntilTheOwnerDecides()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var events = Hundred()[..30];
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Batch("cursor-1", "cursor-2", [.. events.Select(upsert => new SourceUnreadable(upsert.SourceKey, "synthetic.unavailable"))]);
+        Assert.Equal(RunOutcome.FailedItems, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        var owed = await _world.RetryItemsAsync(flowId);
+        Assert.Equal(30, owed.Count);
+        _world.Clock.Advance(TimeSpan.FromMinutes(5));
+        await _world.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(TestContext.Current.CancellationToken);
+        var requests = _world.Target.Requests.Count;
+
+        // Act
+        var held = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert: held, nothing applied, the retry items as they were.
+        Assert.Equal(RunOutcome.Held, held.Outcome);
+        Assert.Equal(requests, _world.Target.Requests.Count);
+        Assert.Equal(30, (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null));
+        var stillOwed = await _world.RetryItemsAsync(flowId);
+        Assert.Equal(
+            owed.Select(retry => (retry.SourceKey, retry.Attempts, retry.NextAttemptAt)).OrderBy(retry => retry.SourceKey, StringComparer.Ordinal),
+            stillOwed.Select(retry => (retry.SourceKey, retry.Attempts, retry.NextAttemptAt)).OrderBy(retry => retry.SourceKey, StringComparer.Ordinal));
+
+        // "Remove them": the next run reads the retries again and removes the 30 mirrors.
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        Assert.Empty(await _world.LinksAsync(flowId));
+        Assert.Empty(await _world.RetryItemsAsync(flowId));
+    }
+
     private static SourceUpsert[] Hundred() =>
         [.. Enumerable.Range(0, 100).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index)))];
 

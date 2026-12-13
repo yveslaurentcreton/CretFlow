@@ -21,6 +21,7 @@ internal static class FlowEndpoints
         flows.MapGet("/{id:guid}/versions", ListVersionsAsync);
         flows.MapRunNow();
         flows.MapHeldRemovals();
+        flows.MapRetrySet();
         endpoints.MapFlowManagementEndpoints(flows);
         return endpoints;
     }

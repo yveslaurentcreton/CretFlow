@@ -57,6 +57,7 @@ internal static class AttentionEndpoints
                 : null,
             Action = details.Action is { } action ? Action(item, action) : null,
             Actions = [.. (details.Actions ?? (details.Action is { } only ? [only] : [])).Select(action => Action(item, action))],
+            FailedItems = described.Description?.FailedItems?.Select(failed => new ListAttentionItemsResponse.FailedItem(failed.ErrorCode, failed.EventStartUtc)).ToList(),
             HeldRemovals = described.Description?.HeldRemovals,
         };
     }
@@ -93,6 +94,9 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
         // Every action that resolves the item; Action is the first.
         public required IReadOnlyList<ItemAction> Actions { get; init; }
 
+        // For flow.itemFailed while it is open: each abandoned item, built from the retry set when the list is read.
+        public IReadOnlyList<FailedItem>? FailedItems { get; init; }
+
         // For flow.removalsHeld while it is open: the held links by series, with their starts and recorded titles.
         public IReadOnlyList<HeldRemovalGroup>? HeldRemovals { get; init; }
     }
@@ -119,6 +123,8 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
 
         public int? Threshold { get; init; }
     }
+
+    internal sealed record FailedItem(string ErrorCode, DateTime? EventStartUtc);
 
     internal sealed record ProviderExplanation(string Text, string? Action, string? GuideSection);
 

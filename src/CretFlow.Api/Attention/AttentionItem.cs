@@ -96,6 +96,12 @@ internal static class AttentionKinds
 
     // The mass-deletion guard held a run's removals; resolved by "Remove them" or "Keep them" (REQ-028).
     public const string FlowRemovalsHeld = "flow.removalsHeld";
+
+    // Items of a flow abandoned after their eighth failure, one entry each; resolved by retryItems (REQ-042).
+    public const string FlowItemFailed = "flow.itemFailed";
+
+    // A flow paused by Google's quotaExceeded; resolved by resumeFlow (REQ-045).
+    public const string FlowGoogleUsageLimit = "flow.googleUsageLimit";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
@@ -126,9 +132,12 @@ internal sealed record AttentionDetails
     // Every action that resolves the item, when it has more than one; Action is the first.
     public IReadOnlyList<string>? Actions { get; init; }
 
-    // The removals a run would apply and the guard's threshold it was above (REQ-028).
+    // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042),
+    // the removals a run would apply for flow.removalsHeld (REQ-028). The item stores the number only, never a list, so
+    // its details stay within their limit; the list is built from the subject's own records when it is read.
     public int? Count { get; init; }
 
+    // The guard's threshold that the held removals were above (REQ-028).
     public int? Threshold { get; init; }
 }
 
@@ -139,4 +148,6 @@ internal static class AttentionActions
     public const string UpdateSecret = "updateSecret";
     public const string RemoveHeld = "removeHeld";
     public const string KeepHeld = "keepHeld";
+    public const string RetryItems = "retryItems";
+    public const string ResumeFlow = "resumeFlow";
 }

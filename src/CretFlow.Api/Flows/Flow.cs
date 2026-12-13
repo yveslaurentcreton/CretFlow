@@ -116,9 +116,6 @@ internal sealed class Flow
 
     public void ClearGuardWaiver() => GuardWaivedForNextRun = false;
 
-    // The scheduler starts a run at its next check.
-    public void MakeDue(DateTime now) => NextDueAt = now;
-
     // Remove: from any state but Deleting, the mirrors are removed before the flow is deleted. Keep: only a disabled
     // flow, or one whose removal is stuck, and the caller then deletes the flow; an active or paused flow is disabled
     // first.
@@ -167,6 +164,10 @@ internal sealed class Flow
 
         NextDueAt = nextDueAt;
     }
+
+    // The owner wants the next run now: after a resume, after a decision on held removals, or to try abandoned items
+    // again.
+    public void MakeDue(DateTime now) => NextDueAt = now;
 
     // Stores the trigger's new cursor once every item of its batch is applied or in the retry set. After a
     // re-baseline, both of its times are given; otherwise neither.
