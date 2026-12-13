@@ -89,8 +89,9 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
 
     public async Task<EarlierRecord?> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken)
     {
-        var newest = await _database.RunItems
-            .Where(item => item.LinkId == linkId)
+        var writes = _database.RunItems.Where(item => item.LinkId == linkId
+            && (item.Action == RunItemAction.Created || item.Action == RunItemAction.Updated || item.Action == RunItemAction.Recreated));
+        var newest = await writes
             .OrderByDescending(item => item.RecordedAt)
             .ThenByDescending(item => item.Position)
             .Select(item => new { item.RecordedAt, item.Title })
@@ -99,6 +100,10 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
         {
             return null;
         }
+
+        // Only while the creation is stored do the stored items tell every value since then: the run retention deletes
+        // the oldest runs first.
+        var createdStored = await writes.AnyAsync(item => item.Action == RunItemAction.Created, cancellationToken);
 
         var recorded = await (
             from item in _database.RunItems
@@ -111,7 +116,7 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
             .ThenBy(entry => entry.Position)
             .GroupBy(entry => entry.Field)
             .ToDictionary(group => group.Key, group => new RecordedValue(group.Last().After, group.Last().RecordedAt));
-        return new EarlierRecord(fields, newest.Title is null ? null : newest.RecordedAt);
+        return new EarlierRecord(fields, newest.Title is not null && createdStored ? newest.RecordedAt : null);
     }
 
     public async Task<int> TitleRetentionDaysAsync(CancellationToken cancellationToken) =>
@@ -126,8 +131,9 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
 }
 
 // What the earlier items of a link recorded: per field the value recorded last, and when. NewestTitleAt is when the
-// newest of those items was recorded, if it still holds its title: content was recorded and kept there, so a title or
-// location it does not mention was empty.
+// newest write of the link (created, updated or recreated) was recorded, if it still holds its title and the link's
+// creation is still stored: content was recorded and kept there and every value since the creation is known, so a title
+// or location no stored item mentions was empty. A failed item holds a title but records no field, so it does not count.
 internal sealed record EarlierRecord(IReadOnlyDictionary<RunItemFieldName, RecordedValue> Fields, DateTime? NewestTitleAt);
 
 internal sealed record RecordedValue(string? Value, DateTime RecordedAt);

@@ -266,6 +266,62 @@ public sealed class ActivityRetentionTests : IDisposable
             KeptFields(Assert.Single(await _world.ItemsAsync(moved))));
     }
 
+    // The run retention deleted the creation, which recorded the title and location, while a later move kept its title:
+    // what the stored items do not mention is not known to have been empty.
+    [Fact]
+    public async Task Run_UpdateAfterTheCreationWasDeletedAndALaterMoveKeptItsTitle_RecordsNoTitleOrLocationChangedFromEmpty()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10)) with { LocationDisplayName = Location };
+        var moved = meeting with { StartUtc = RunWorld.At(14, 11), EndUtc = RunWorld.At(14, 11, 30) };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(moved));
+        _world.Source.Batch("cursor-2", "cursor-3", SyntheticSource.Upsert(moved with { Subject = Subject + ", moved" }));
+        var created = (await _world.RunAsync(flowId)).RunId();
+        await _world.RunAsync(flowId);
+        await ShapedFlow.AgeRunAsync(_world, created, TimeSpan.FromDays(181));
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Act
+        var renamed = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal(
+            [(RunItemFieldName.Title, null, Subject + ", moved", false), (RunItemFieldName.Location, null, Location, false), (RunItemFieldName.ResponseState, null, "organizer", false)],
+            KeptFields(Assert.Single(await _world.ItemsAsync(renamed))));
+    }
+
+    // The newest earlier item is a failed write: it holds a title but records no field, so it does not say what the
+    // location was. The location was added while titles were off.
+    [Fact]
+    public async Task Run_UpdateAfterAFailedWriteWithATitle_RecordsNoLocationChangedFromEmpty()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10));
+        var located = meeting with { LocationDisplayName = Location };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(located));
+        _world.Source.Batch("cursor-2", "cursor-3", SyntheticSource.Upsert(located with { StartUtc = RunWorld.At(14, 11), EndUtc = RunWorld.At(14, 11, 30) }));
+        _world.Source.Batch("cursor-3", "cursor-4", SyntheticSource.Upsert(located with { StartUtc = RunWorld.At(14, 12), EndUtc = RunWorld.At(14, 12, 30) }));
+        await _world.RunAsync(flowId);
+        await ShapedFlow.SetTitleRetentionAsync(_world, 0);
+        await _world.RunAsync(flowId);
+        await ShapedFlow.SetTitleRetentionAsync(_world, 30);
+        _world.Target.Script = (_, _) => Task.FromResult<ApplyOutcome?>(new ApplyOutcome.Failed("badRequest"));
+        var failed = (await _world.RunAsync(flowId)).RunId();
+        _world.Target.Script = null;
+
+        // Act
+        var moved = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal(RunItemAction.Failed, Assert.Single(await _world.ItemsAsync(failed)).Action);
+        var fields = KeptFields(Assert.Single(await _world.ItemsAsync(moved), item => item.Action == RunItemAction.Updated));
+        Assert.Contains((RunItemFieldName.Location, null, Location, false), fields);
+    }
+
     // A location added to an appointment that had none was empty before, and was kept as such.
     [Fact]
     public async Task Run_LocationAddedToAnAppointmentWithoutOne_RecordsItAsChangedFromEmpty()
@@ -391,7 +447,7 @@ public sealed class ActivityRetentionTests : IDisposable
 
         // Assert
         Assert.NotEmpty(StoredContent.ColumnsHolding(_world.Directory, Removable("Kept", 1)));
-        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+        AssertNoRemovedText(DataFiles.Read(_world.Directory));
     }
 
     // The same while the application keeps running: the job ends with a checkpoint that empties the write-ahead log, so
@@ -407,7 +463,7 @@ public sealed class ActivityRetentionTests : IDisposable
 
         // Assert
         Assert.NotEmpty(StoredContent.ColumnsHolding(_world.Directory, Removable("Kept", 1)));
-        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+        AssertNoRemovedText(DataFiles.Read(_world.Directory));
     }
 
     // A reader that holds an old snapshot keeps the checkpoint from emptying the log: the job neither fails nor waits for
@@ -426,7 +482,7 @@ public sealed class ActivityRetentionTests : IDisposable
         SqliteFile.Execute(reader, "COMMIT;");
         reader.Dispose();
         await job;
-        var afterTheReader = StoredContent.Files(_world.Directory).Any(file => StoredContent.FileContains(file, Removable("Removed", 1)));
+        var afterTheReader = DataFiles.Read(_world.Directory).Any(file => StoredContent.Contains(file, Removable("Removed", 1)));
         await ShapedFlow.ApplyRetentionAsync(_world);
 
         // Assert
@@ -434,7 +490,7 @@ public sealed class ActivityRetentionTests : IDisposable
         Assert.Empty(await _world.ItemsAsync(_removed));
         Assert.True(afterTheReader, "The reader did not hold the log, so the test proves nothing.");
         Assert.Contains(_world.Application.Logs.Entries, entry => entry.Message.Contains("a reader kept the write-ahead log", StringComparison.Ordinal));
-        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+        AssertNoRemovedText(DataFiles.Read(_world.Directory));
     }
 
     // A backup made after the job holds none of what it removed; one made before keeps it until the backups' own
@@ -452,7 +508,7 @@ public sealed class ActivityRetentionTests : IDisposable
         // Assert
         var path = Path.Combine(_world.Directory.BackupsDirectory, backup.FileName);
         Assert.True(StoredContent.FileContains(path, Removable("Kept", 1)));
-        AssertNoRemovedText([path]);
+        AssertNoRemovedText([new DataFile(backup.FileName, OpenFile.ReadAllBytes(path))]);
     }
 
     private static string Removable(string kind, int number) => $"{kind} {number:D2} {Subject}";
@@ -478,13 +534,14 @@ public sealed class ActivityRetentionTests : IDisposable
             [.. Enumerable.Range(1, RemovableEvents).Select(number => SyntheticSource.Upsert(SyntheticSource.Event($"{key}-{number}", Removable(kind, number), RunWorld.At(14 + number % 3, 10)) with { LocationDisplayName = Removable(kind + " room", number) }))];
     }
 
-    private static void AssertNoRemovedText(IReadOnlyCollection<string> files)
+    private static void AssertNoRemovedText(IReadOnlyCollection<DataFile> files)
     {
+        Assert.NotEmpty(files);
         var survivors = (from kind in (string[])["Removed", "Removed room", "Cleared", "Cleared room"]
                          from number in Enumerable.Range(1, RemovableEvents)
                          from file in files
-                         where StoredContent.FileContains(file, Removable(kind, number))
-                         group number by $"{Path.GetFileName(file)}, {kind}" into found
+                         where StoredContent.Contains(file, Removable(kind, number))
+                         group number by $"{file.Name}, {kind}" into found
                          select $"{found.Key}: {found.Count()} of {RemovableEvents}").ToList();
         Assert.True(survivors.Count == 0, "Texts the retention removed are still in the data files: " + string.Join("; ", survivors));
     }

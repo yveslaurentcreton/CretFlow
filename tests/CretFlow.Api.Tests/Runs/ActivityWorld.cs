@@ -115,7 +115,8 @@ internal static class StoredContent
         }
     }
 
-    public static string[] Files(TestDirectory directory) => Directory.GetFiles(directory.DataDirectory, "*", SearchOption.AllDirectories);
+    // Whether the bytes of a data file that DataFiles.Read took hold the text.
+    public static bool Contains(DataFile file, string text) => file.Content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
 
     // Every "table.column" of the database whose value contains the text, in ordinal order.
     public static List<string> ColumnsHolding(TestDirectory directory, string text)

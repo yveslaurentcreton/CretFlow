@@ -190,7 +190,8 @@ Every connection to the database is opened through `DatabaseConnection`:
 `UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
 raw connection such as the online backup. Both turn on `secure_delete`, so
 SQLite overwrites what it deletes; `DatabaseConnectionTests` fails when code
-in `src/` names `SqliteConnection` or `UseSqlite` anywhere else.
+in `src/` names `SqliteConnection`, `SqliteFactory` or `UseSqlite` anywhere
+else.
 
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run

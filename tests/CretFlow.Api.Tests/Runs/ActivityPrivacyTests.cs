@@ -138,11 +138,11 @@ public sealed class ActivityPrivacyTests
 
     private static void AssertNotStored(RunWorld world, IEnumerable<string> texts)
     {
-        var files = StoredContent.Files(world.Directory);
-        Assert.Contains(files, file => file.EndsWith("cretflow.db", StringComparison.Ordinal));
+        var files = DataFiles.Read(world.Directory);
+        Assert.Contains(files, file => file.Name == "cretflow.db");
         foreach (var text in texts)
         {
-            Assert.All(files, file => Assert.False(StoredContent.FileContains(file, text), $"{Path.GetFileName(file)} holds a fixture value it must not hold."));
+            Assert.All(files, file => Assert.False(StoredContent.Contains(file, text), $"{file.Name} holds a fixture value it must not hold."));
         }
     }
 }

@@ -15,8 +15,8 @@ public sealed partial class DatabaseConnectionTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
-    // A new way of opening a connection (a SqliteConnection of its own, or another UseSqlite) fails this test until it
-    // goes through DatabaseConnection.
+    // A new way of opening a connection (a SqliteConnection of its own, SqliteFactory, or another UseSqlite) fails this
+    // test until it goes through DatabaseConnection.
     [Fact]
     public void Sources_OpenTheDatabaseOnlyThroughDatabaseConnection()
     {
@@ -78,7 +78,7 @@ public sealed partial class DatabaseConnectionTests : IDisposable
         throw new InvalidOperationException("The tests run outside the repository: CretFlow.slnx not found.");
     }
 
-    [GeneratedRegex(@"\bSqliteConnection\b|\bUseSqlite\b")]
+    [GeneratedRegex(@"\bSqliteConnection\b|\bSqliteFactory\b|\bUseSqlite\b")]
     private static partial Regex OpensAConnection();
 
     private sealed record SqliteDataSource(string Path)
