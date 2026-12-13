@@ -281,6 +281,25 @@ public sealed class ActivityHistoryTests : IDisposable
         Assert.Contains(parameter, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
+    // Added in the review of S-052: the answers hold titles and locations, and the search's address its text; the
+    // browser and a proxy keep none of them.
+    [Theory]
+    [InlineData("/api/runs")]
+    [InlineData("/api/runs/search?q=Contoso")]
+    [InlineData("/api/runs/00000000-0000-0000-0000-000000000201")]
+    [InlineData("/api/links/00000000-0000-0000-0000-000000000301/history")]
+    public async Task History_AnyAnswer_IsNotStored(string address)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Get, address);
+
+        // Assert
+        Assert.True(response.Headers.CacheControl?.NoStore, $"{address} answers {response.StatusCode} without no-store.");
+    }
+
     [Fact]
     public async Task Get_RunThatDoesNotExist_Answers404()
     {
