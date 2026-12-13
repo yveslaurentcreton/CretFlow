@@ -9,6 +9,7 @@ using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Google.Events;
 using CretFlow.Connectors.Microsoft365;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests.GoogleMirror;
 
@@ -123,20 +124,15 @@ internal sealed class MirrorWorld : IDisposable
         while (await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(10), TestContext.Current.CancellationToken)) != running)
         {
             // A run that never ends fails its test instead of holding the whole test run.
-            Assert.True(TimeProvider.System.GetElapsedTime(started) < MaximumRunTime, $"The run did not end within {MaximumRunTime}; the fake clock is at {World.Clock.GetUtcNow():O}.");
+            Assert.True(TimeProvider.System.GetElapsedTime(started) < MaximumRunTime, $"The run did not end within {MaximumRunTime}; the fake clock is at {World.Clock.GetUtcNow():O}, the pacer's next slot {PacerTime.NextDue:O}, {Google.Requests.Count} Google and {Graph.Requests.Count} Graph requests, hooks {string.Join(",", World.Hooks)}.");
 
             // The fake clock moves only when the test moves it. A write waiting for its pacer slot gets exactly that slot,
             // so it reaches the fake at the time it was sent. Any other wait, such as for throttling, passes a step at a
-            // time, and only while no provider request came since the last look.
+            // time, and only while no provider request came since the last look and no slot is pending.
             var now = Google.Requests.Count + Graph.Requests.Count;
-            if (PacerTime.NextDue is { } due)
+            if (!PacerTime.AdvanceToNextDue(World.Clock) && now == requests && StepsWhileQuiet)
             {
-                var gap = due - World.Clock.GetUtcNow();
-                World.Clock.Advance(gap > TimeSpan.Zero ? gap : TimeSpan.Zero);
-            }
-            else if (now == requests && StepsWhileQuiet)
-            {
-                World.Clock.Advance(Step);
+                PacerTime.Advance(World.Clock, Step);
             }
 
             requests = now;
@@ -181,10 +177,13 @@ internal sealed class MirrorWorld : IDisposable
 }
 
 // A clock that passes everything to the clock it watches and keeps the due time of every timer made through it that
-// has neither fired nor been disposed.
+// has neither fired nor been disposed. Making a timer and moving the clock hold one lock, so a due time it keeps is
+// exactly the one the watched clock fires at: moved in between, the timer would be due later than kept, and a move to
+// the kept time would leave it waiting.
 internal sealed class WatchedTime : TimeProvider
 {
     private readonly ConcurrentDictionary<object, DateTimeOffset> _pending = new();
+    private readonly Lock _gate = new();
     private TimeProvider _inner = System;
 
     public DateTimeOffset? NextDue => _pending.IsEmpty ? null : _pending.Values.Min();
@@ -200,6 +199,30 @@ internal sealed class WatchedTime : TimeProvider
         return this;
     }
 
+    // Moves the clock to the earliest due time kept, which fires that timer; false when none is pending.
+    public bool AdvanceToNextDue(FakeTimeProvider clock)
+    {
+        lock (_gate)
+        {
+            if (NextDue is not { } due)
+            {
+                return false;
+            }
+
+            var gap = due - clock.GetUtcNow();
+            clock.Advance(gap > TimeSpan.Zero ? gap : TimeSpan.Zero);
+            return true;
+        }
+    }
+
+    public void Advance(FakeTimeProvider clock, TimeSpan step)
+    {
+        lock (_gate)
+        {
+            clock.Advance(step);
+        }
+    }
+
     public override DateTimeOffset GetUtcNow() => _inner.GetUtcNow();
 
     public override long GetTimestamp() => _inner.GetTimestamp();
@@ -207,17 +230,20 @@ internal sealed class WatchedTime : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var key = new object();
-        _pending[key] = _inner.GetUtcNow() + dueTime;
-        var timer = _inner.CreateTimer(
-            value =>
-            {
-                _pending.TryRemove(key, out _);
-                callback(value);
-            },
-            state,
-            dueTime,
-            period);
-        return new Watched(timer, () => _pending.TryRemove(key, out _));
+        lock (_gate)
+        {
+            _pending[key] = _inner.GetUtcNow() + dueTime;
+            var timer = _inner.CreateTimer(
+                value =>
+                {
+                    _pending.TryRemove(key, out _);
+                    callback(value);
+                },
+                state,
+                dueTime,
+                period);
+            return new Watched(timer, () => _pending.TryRemove(key, out _));
+        }
     }
 
     private sealed class Watched(ITimer timer, Action forget) : ITimer
