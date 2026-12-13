@@ -78,6 +78,33 @@ public sealed class GuardTests : IDisposable
         Assert.Equal("cursor-1", (await _world.FlowAsync(flowId)).CursorJson);
     }
 
+    // The owner disabled and enabled a held flow instead of deciding, and the events came back: the run that moves the
+    // cursor releases every hold and resolves the item, since the condition cleared.
+    [Fact]
+    public async Task Execute_RunAfterAHoldMovesTheCursor_ReleasesEveryHoldAndResolvesTheItem()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var events = Enumerable.Range(0, 30).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled);
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        Assert.Equal(30, (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null));
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events);
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+        Assert.DoesNotContain(await _world.LinksAsync(flowId), link => link.HeldForRemovalAt is not null);
+        var item = Assert.Single(await _world.ReadAsync(database => Task.FromResult(database.AttentionItems.ToList())));
+        Assert.NotNull(item.ResolvedAt);
+    }
+
     // The guard's threshold is the larger of the minimum and the percentage, rounded up.
     [Theory]
     [InlineData(20, 25, 100, 25)]
