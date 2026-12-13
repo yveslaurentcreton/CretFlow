@@ -339,6 +339,43 @@ public sealed class TriggerFailureTests
     }
 
     [Fact]
+    public async Task Failures_OfEveryKind_LeaveNoSubjectLocationPersonBodyOrLinkInALogLineARunNoteOrAnErrorCode()
+    {
+        // Arrange
+        using var world = await TriggerWorld.StartAsync();
+        world.Graph.ListsSinglesWithoutDetails = true;
+        var details = new FakeEventDetails { Location = "Fabrikam tower", OrganizerName = "Alex Example", BodyContent = "<p>Northwind agenda</p>" };
+        var confirmed = world.Graph.Add("Contoso secret review", NextWeek, TimeSpan.FromHours(1), details);
+        var series = world.Graph.AddSeries("Contoso secret weekly", NextWeek.AddHours(3), TimeSpan.FromHours(1), count: 4, details: details);
+        await world.RunExpectingAsync(RunOutcome.Succeeded);
+        var deltaToken = new Uri(await world.DeltaLinkAsync()).Query;
+        world.Graph.Delete(confirmed);
+        world.Graph.Rename(series, "Contoso secret weekly, moved");
+        world.Graph.Add("Contoso secret lunch", NextWeek.AddDays(1), TimeSpan.FromHours(1), details);
+        world.Graph.FailNext(GraphFault.ServiceUnavailable(), GraphCall.Event, times: TriggerWorld.HandlerAttempts);
+        world.Graph.FailNext(GraphFault.NotFound, GraphCall.Event);
+        world.Graph.FailNext(GraphFault.Forbidden, GraphCall.Instances);
+
+        // Act
+        await world.RunExpectingAsync(RunOutcome.FailedItems);
+        world.Graph.FailNext(GraphFault.Gone, GraphCall.Delta);
+        world.Graph.FailNext(GraphFault.Throttled(TimeSpan.FromHours(1)), GraphCall.Delta);
+        await world.RunExpectingAsync(RunOutcome.Throttled);
+        world.Graph.FailNext(GraphFault.ServiceUnavailable(), GraphCall.Delta, times: TriggerWorld.HandlerAttempts);
+        await world.RunExpectingAsync(RunOutcome.Failed);
+
+        // Assert
+        string[] personal = ["secret", "Fabrikam tower", "Alex Example", "Robin Sample", "Attendee", "Northwind", deltaToken];
+        var logs = world.World.Application.Logs.Entries;
+        Assert.Contains(logs, entry => entry.Message.Contains("Graph", StringComparison.Ordinal));
+        var texts = logs.Select(entry => entry.Message)
+            .Concat(logs.Where(entry => entry.Exception is not null).Select(entry => entry.Exception!.ToString()))
+            .Concat((await world.World.RunsAsync(world.FlowId)).Select(run => run.Note ?? ""))
+            .Concat((await world.World.RetryItemsAsync(world.FlowId)).Select(retry => retry.LastErrorCode));
+        Assert.All(texts, text => Assert.All(personal, value => Assert.DoesNotContain(value, text, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
     public async Task CrashPoint1_KilledAfterTheBatchWasRead_TheRestartReadsTheSameBatchFromTheOldCursor()
     {
         // Arrange
