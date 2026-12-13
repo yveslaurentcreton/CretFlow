@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using CretFlow.Api.Data;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,25 +37,38 @@ public sealed partial class DatabaseConnectionTests : IDisposable
         Assert.Empty(opening);
     }
 
+    // The pool of the application's connection string is emptied first, and each context keeps its connection open, so
+    // every open below gets a new SQLite connection: one the pool kept from an earlier open would carry the setting
+    // whether or not this way of opening sets it.
     [Fact]
     public async Task Connections_OfTheContextTheFactoryAndDatabaseConnection_HaveSecureDeleteOn()
     {
         // Arrange
         using var application = new CretFlowApplication(_directory);
         await using var scope = application.Services.CreateAsyncScope();
+        var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<CretFlowDbContext>>();
         var context = scope.ServiceProvider.GetRequiredService<CretFlowDbContext>();
-        await using var made = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<CretFlowDbContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        await using var made = await factory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+        await using var openedSynchronously = await factory.CreateDbContextAsync(TestContext.Current.CancellationToken);
+        SqliteConnection.ClearPool((SqliteConnection)context.Database.GetDbConnection());
 
         // Act
         var fromContext = await SecureDeleteAsync(context);
         var fromFactory = await SecureDeleteAsync(made);
+        openedSynchronously.Database.OpenConnection();
+        var fromSynchronousOpen = SecureDelete(openedSynchronously.Database.GetDbConnection());
         using var raw = DatabaseConnection.Open(new SqliteDataSource(_directory.DatabasePath).ConnectionString);
-        using var command = raw.CreateCommand();
-        command.CommandText = "PRAGMA secure_delete";
-        var fromRaw = (long)command.ExecuteScalar()!;
+        var fromRaw = SecureDelete(raw);
 
         // Assert
-        Assert.Equal((1L, 1L, 1L), (fromContext, fromFactory, fromRaw));
+        Assert.Equal((1L, 1L, 1L, 1L), (fromContext, fromFactory, fromSynchronousOpen, fromRaw));
+    }
+
+    private static long SecureDelete(System.Data.Common.DbConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA secure_delete";
+        return (long)command.ExecuteScalar()!;
     }
 
     private static async Task<long> SecureDeleteAsync(CretFlowDbContext context)
@@ -83,6 +97,6 @@ public sealed partial class DatabaseConnectionTests : IDisposable
 
     private sealed record SqliteDataSource(string Path)
     {
-        public string ConnectionString => new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path, Pooling = false }.ToString();
+        public string ConnectionString => new SqliteConnectionStringBuilder { DataSource = Path, Pooling = false }.ToString();
     }
 }
