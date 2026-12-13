@@ -27,6 +27,24 @@ export function screenFor(pathname: string): Screen {
   return screensBySection[segments[0]] ?? 'not-found';
 }
 
+// The flows section's own routes: the list, the template form and one flow's page.
+export type FlowRoute = { kind: 'list' } | { kind: 'new' } | { kind: 'flow'; id: string } | { kind: 'unknown' };
+
+const flowPath = /^\/flows\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+
+export function flowRouteFor(pathname: string): FlowRoute {
+  if (/^\/flows\/?$/.test(pathname)) {
+    return { kind: 'list' };
+  }
+
+  if (/^\/flows\/new\/?$/.test(pathname)) {
+    return { kind: 'new' };
+  }
+
+  const id = flowPath.exec(pathname)?.[1];
+  return id === undefined ? { kind: 'unknown' } : { kind: 'flow', id: id.toLowerCase() };
+}
+
 export function pathFor(screen: Exclude<Screen, 'not-found'>): string {
   switch (screen) {
     case 'overview':
