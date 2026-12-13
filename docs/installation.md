@@ -127,6 +127,10 @@ docker compose stop
 docker compose start
 ```
 
+A stop lets a flow's run that is under way finish the write it has already
+sent to the calendar and record it; the run then ends early, and the next run
+continues from where it stopped.
+
 `docker compose down` removes the container but keeps the volumes.
 `docker compose down --volumes` also deletes the volumes, and with them the
 database, the backups and the key ring.
@@ -135,8 +139,9 @@ database, the backups and the key ring.
 
 Run only one CretFlow container on a data volume. A second container on the
 same volumes starts, but it does not become ready: its `/readyz` answers 503
-with the failed check `instance lease`, and it runs nothing. It takes over
-only when the first one has been gone for two minutes.
+with the failed check `instance lease`, and it runs no flow. It takes over
+only when the first one has been gone for two minutes, and then runs the flows
+on from where the first one left them.
 
 You can sign in on such a second container, but it does not work on
 connections. Every request on connections answers 503 with "This CretFlow

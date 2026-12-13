@@ -1,0 +1,401 @@
+using System.Globalization;
+using CretFlow.Api.Data;
+using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
+using CretFlow.Connectors.Flows;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace CretFlow.Api.Tests.Runs;
+
+// The scheduler: enabled flows run on their interval with jitter, one run per flow and at most four at once, only on the
+// instance that holds the lease (REQ-043, REQ-044, REQ-017, REQ-025). The tests check for due flows themselves, one
+// check per 5 seconds of the fake clock, as the scheduler's timer does.
+public sealed class SchedulerTests : IDisposable
+{
+    private readonly RunWorld _world = new();
+
+    public void Dispose() => _world.Dispose();
+
+    // REQ-043, first scenario. A check every 5 seconds starts a due flow up to 5 seconds after its due time.
+    [Fact]
+    public async Task Schedule_TwoMinuteIntervalOverTwoHundredRuns_StartsEachRunNinetyToHundredFiftySecondsAfterTheLastEnded()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var reads = 0;
+        _world.Source.DuringRead = _ =>
+        {
+            // Each run takes a few seconds of its own.
+            _world.Clock.Advance(TimeSpan.FromSeconds(Interlocked.Increment(ref reads) % 7));
+            return Task.CompletedTask;
+        };
+
+        // Act
+        await _world.TickAsync();
+        var until = RunWorld.Start + TimeSpan.FromHours(10);
+        while (Volatile.Read(ref reads) < 200 && _world.Clock.GetUtcNow() < until)
+        {
+            await _world.RunsEndedAsync();
+            await _world.TicksAsync(1);
+        }
+
+        await _world.RunsEndedAsync();
+
+        // Assert
+        var runs = await _world.RunsAsync(flowId);
+        Assert.Equal(200, runs.Count);
+        Assert.All(runs, run => Assert.Equal(RunOutcome.Succeeded, run.Outcome));
+        var gaps = runs.Zip(runs.Skip(1), (earlier, later) => later.StartedAt - earlier.StartedAt - earlier.Duration!.Value).ToList();
+        Assert.All(gaps, gap => Assert.InRange(gap, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(150) + FlowScheduler.Period));
+        Assert.True(gaps.Min() < TimeSpan.FromSeconds(100), $"The shortest gap is {gaps.Min()}: no jitter towards earlier.");
+        Assert.True(gaps.Max() > TimeSpan.FromSeconds(140), $"The longest gap is {gaps.Max()}: no jitter towards later.");
+        var flow = await _world.FlowAsync(flowId);
+        Assert.InRange(flow.NextDueAt!.Value - flow.LastRunAt!.Value, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(150));
+    }
+
+    // REQ-043, second scenario.
+    [Fact]
+    public async Task Schedule_RestartAfterADowntimeOfTenIntervals_RunsEachDueFlowOnce()
+    {
+        // Arrange
+        var contoso = await _world.ActiveFlowAsync("Contoso mirror");
+        var fabrikam = await _world.ActiveFlowAsync("Fabrikam mirror");
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        Assert.Equal(2, _world.Source.Reads.Count);
+
+        // Act
+        _world.Restart(TimeSpan.FromMinutes(20));
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        await _world.TicksAsync(17);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal(4, _world.Source.Reads.Count);
+        Assert.Equal(2, (await _world.RunsAsync(contoso)).Count);
+        Assert.Equal(2, (await _world.RunsAsync(fabrikam)).Count);
+    }
+
+    // REQ-025, second scenario, the scheduling half.
+    [Fact]
+    public async Task Schedule_RestartAfterThreeDays_StartsEachFlowWithARebaselineFromItsStoredCursor()
+    {
+        // Arrange
+        var contoso = await _world.ActiveFlowAsync("Contoso mirror");
+        var fabrikam = await _world.ActiveFlowAsync("Fabrikam mirror");
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        var rebaselineDue = (await _world.FlowAsync(contoso)).NextRebaselineAt!.Value;
+        Assert.InRange(rebaselineDue - RunWorld.Start.UtcDateTime, TimeSpan.FromHours(22), TimeSpan.FromHours(26));
+
+        // Act
+        _world.Restart(TimeSpan.FromDays(3));
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        var reads = _world.Source.Reads.Skip(2).ToList();
+        Assert.Equal(2, reads.Count);
+        Assert.All(reads, read => Assert.Equal(("cursor-1", ReadMode.Rebaseline), (read.CursorJson, read.ReadMode)));
+        Assert.Equal(2, (await _world.RunsAsync(contoso)).Count);
+        Assert.Equal(2, (await _world.RunsAsync(fabrikam)).Count);
+    }
+
+    // REQ-043, third scenario.
+    [Fact]
+    public async Task Schedule_RunHeldForFiveMinutes_StartsNoSecondRunOfThatFlow()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Source.DuringRead = _ => held.Task;
+        await _world.TickAsync();
+        await Eventually.WaitUntilAsync("the first run's read", () => _world.Source.Reads.Count == 1);
+
+        // Act
+        await _world.TicksAsync(60);
+        var duringTheRun = _world.Source.Reads.Count;
+        held.SetResult();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal(1, duringTheRun);
+        var run = Assert.Single(await _world.RunsAsync(flowId));
+        Assert.Equal(TimeSpan.FromMinutes(5), run.Duration);
+    }
+
+    [Fact]
+    public async Task Schedule_SixDueFlows_RunsFourAtOnceAndStartsTheOtherTwoWhenSlotsFree()
+    {
+        // Arrange
+        var flows = new List<Guid>();
+        for (var number = 1; number <= 6; number++)
+        {
+            flows.Add(await _world.ActiveFlowAsync($"Contoso mirror {number}"));
+        }
+
+        using var gate = new SemaphoreSlim(0);
+        var reading = 0;
+        var mostAtOnce = 0;
+        _world.Source.DuringRead = async _ =>
+        {
+            var now = Interlocked.Increment(ref reading);
+            InterlockedMax(ref mostAtOnce, now);
+            await gate.WaitAsync(TestContext.Current.CancellationToken);
+            Interlocked.Decrement(ref reading);
+        };
+
+        // Act
+        await _world.TickAsync();
+        await Eventually.WaitUntilAsync("four runs reading", () => Volatile.Read(ref reading) == 4);
+        await _world.TicksAsync(2);
+        var whileFull = (_world.Slots.Running, _world.Source.Reads.Count);
+        gate.Release();
+        await Eventually.WaitUntilAsync("a slot to free", () => _world.Slots.Running == 3);
+        await _world.TicksAsync(1);
+        await Eventually.WaitUntilAsync("the fifth run reading", () => _world.Source.Reads.Count == 5);
+        var afterOneEnded = _world.Slots.Running;
+        gate.Release(2);
+        await Eventually.WaitUntilAsync("two more slots to free", () => _world.Slots.Running == 2);
+        await _world.TicksAsync(1);
+        gate.Release(10);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal((4, 4), whileFull);
+        Assert.Equal(4, afterOneEnded);
+        Assert.Equal(4, mostAtOnce);
+        foreach (var flowId in flows)
+        {
+            Assert.Single(await _world.RunsAsync(flowId));
+        }
+    }
+
+    // REQ-044, first and third scenarios, the flows half. The first application is killed: it stops without releasing
+    // its lease, which expires two minutes after its last renewal.
+    [Fact]
+    public async Task Schedule_SecondApplicationWithoutTheLease_StartsNoRunUntilTheFirstsLeaseExpiresThenRunsFromTheStoredCursor()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert("event-2", "Fabrikam review", RunWorld.At(14, 12)));
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        using var second = _world.StartApplication(_world.Directory);
+        var secondLease = second.Services.GetRequiredService<InstanceLeaseHolder>();
+        Assert.False(secondLease.IsHeld);
+
+        // Act: the flow is due again while the first application holds the lease.
+        await _world.TicksAsync(36, second);
+        var readsWhileTheFirstHolds = _world.Source.Reads.Count;
+        _world.Application.Dispose();
+        var killedAt = _world.Clock.GetUtcNow().UtcDateTime;
+        var expiresAt = killedAt + InstanceLeaseHolder.Duration;
+        SqliteFile.Execute(_world.Directory.DatabasePath, $"UPDATE InstanceLease SET Holder = 'killed-instance', ExpiresAtUtc = '{expiresAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}'");
+        DateTime? readAt = null;
+        _world.Source.DuringRead = _ =>
+        {
+            readAt ??= _world.Clock.GetUtcNow().UtcDateTime;
+            return Task.CompletedTask;
+        };
+        var secondSlots = second.Services.GetRequiredService<RunSlots>();
+        while (_world.Clock.GetUtcNow().UtcDateTime < expiresAt + InstanceLeaseHolder.RenewalInterval)
+        {
+            await _world.TicksAsync(1, second);
+            await secondSlots.WaitForRunsAsync(TestContext.Current.CancellationToken);
+        }
+
+        // The lease's timer has ticked since the expiry; its renewal works on its own thread.
+        await Eventually.WaitUntilAsync("the second application to take the lease", () => secondLease.IsHeld);
+        await _world.TicksAsync(1, second);
+        await secondSlots.WaitForRunsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(1, readsWhileTheFirstHolds);
+        Assert.NotNull(readAt);
+        Assert.InRange(readAt.Value, expiresAt, expiresAt + TimeSpan.FromMinutes(2));
+        Assert.Equal("cursor-1", _world.Source.Reads[1].CursorJson);
+        await using var scope = second.Services.CreateAsyncScope();
+        var flow = await scope.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, TestContext.Current.CancellationToken);
+        Assert.Equal("cursor-2", flow!.CursorJson);
+    }
+
+    // Decided after the review of S-044: a trigger read that throws is a failed run, not an exception.
+    [Fact]
+    public async Task Schedule_TriggerReadThrows_RecordsAFailedRunWithTheTypeLeavesTheCursorAndLogsTheTypeOnly()
+    {
+        // Arrange
+        const string Message = "Cannot read the Contoso board meeting";
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        await _world.RunAsync(flowId);
+        _world.Source.DuringRead = _ => throw new InvalidOperationException(Message);
+
+        // Act
+        var direct = await Record.ExceptionAsync(() => _world.RunAsync(flowId));
+        await _world.TicksAsync(30);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Null(direct);
+        var runs = await _world.RunsAsync(flowId);
+        Assert.Equal(3, runs.Count);
+        Assert.All(runs.Skip(1), run => Assert.Equal((RunOutcome.Failed, "read.InvalidOperationException"), (run.Outcome, run.Note)));
+        var trigger = (await _world.NodesAsync(runs[2].Id))[0];
+        Assert.Equal(RunOutcome.Failed, trigger.Outcome);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal("cursor-1", flow.CursorJson);
+        Assert.NotNull(flow.NextDueAt);
+        var entries = _world.Application.Logs.Entries;
+        Assert.Contains(entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Message.Contains(Message, StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Exception is InvalidOperationException);
+    }
+
+    // Decided after the review of S-044: a definition saved during a run sets the next due time.
+    [Fact]
+    public async Task Schedule_DefinitionWithANewIntervalSavedDuringARun_TakesTheNextDueTimeFromTheNewInterval()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.DuringRead = async _ =>
+        {
+            _world.Source.DuringRead = null;
+            await _world.ChangeFlowAsync(
+                flowId,
+                _ => { },
+                (flows, flow) => flows.AddVersion(flow.SaveDefinition(FlowDefinition.FromJson(RunWorld.Definition(new() { ["intervalMinutes"] = 10 }).ToJsonString()), _world.Clock.GetUtcNow().UtcDateTime)!));
+        };
+
+        // Act
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        var run = Assert.Single(await _world.RunsAsync(flowId));
+        Assert.Equal(1, run.FlowVersion);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal(2, flow.DefinitionVersion);
+        Assert.InRange(flow.NextDueAt!.Value - flow.LastRunAt!.Value, TimeSpan.FromMinutes(7.5), TimeSpan.FromMinutes(12.5));
+    }
+
+    // REQ-017, first and second scenarios, the scheduling half.
+    [Fact]
+    public async Task Schedule_DisabledFlow_StartsNoRunAndEnabledAgainReadsFromTheStoredCursor()
+    {
+        // Arrange
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+
+        // Act
+        await _world.TicksAsync(120);
+        await _world.RunsEndedAsync();
+        var readsWhileDisabled = _world.Source.Reads.Count;
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal(1, readsWhileDisabled);
+        Assert.Equal(2, _world.Source.Reads.Count);
+        Assert.Equal(("cursor-1", ReadMode.Ordinary), (_world.Source.Reads[1].CursorJson, _world.Source.Reads[1].ReadMode));
+        Assert.Single(_world.Target.Requests);
+    }
+
+    [Fact]
+    public async Task Schedule_WithoutTheLease_StartsNoRun()
+    {
+        // Arrange
+        await _world.ActiveFlowAsync();
+        using var second = _world.StartApplication(_world.Directory);
+
+        // Act
+        await _world.TicksAsync(3, second);
+        await second.Services.GetRequiredService<RunSlots>().WaitForRunsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Empty(_world.Source.Reads);
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int current;
+        do
+        {
+            current = Volatile.Read(ref target);
+        }
+        while (value > current && Interlocked.CompareExchange(ref target, value, current) != current);
+    }
+}
+
+// The scheduler's own service while the host stops: it waits for the runs it started (decided after the review of
+// S-044).
+public sealed class SchedulerShutdownTests : IDisposable
+{
+    private readonly RunWorld _world = new(withScheduler: true);
+
+    public void Dispose() => _world.Dispose();
+
+    [Fact]
+    public async Task Stop_WhileARunIsWriting_WaitsForTheRunWhichSavesThatWriteUnderTheLeaseAndEndsInterrupted()
+    {
+        // Arrange
+        await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1",
+            SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)),
+            SyntheticSource.Upsert("event-2", "Fabrikam review", RunWorld.At(14, 12)),
+            SyntheticSource.Upsert("event-3", "Northwind Traders call", RunWorld.At(15, 9)));
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Target.Script = async (_, number) =>
+        {
+            if (number == 2)
+            {
+                writing.SetResult();
+                await release.Task;
+            }
+
+            return null;
+        };
+        var leaseAtSaves = new List<bool>();
+        _world.AtHook = (hook, services) =>
+        {
+            if (hook is RunHook.AfterLinkSaved)
+            {
+                lock (leaseAtSaves)
+                {
+                    leaseAtSaves.Add(services.GetRequiredService<InstanceLeaseHolder>().IsHeld);
+                }
+            }
+
+            return Task.CompletedTask;
+        };
+        var lifetime = _world.Application.Services.GetRequiredService<IHostApplicationLifetime>();
+        await _world.TickAsync();
+        await writing.Task.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+
+        // Act
+        var stop = _world.Application.DisposeAsync().AsTask();
+        await Eventually.WaitUntilAsync("the application to stop", () => lifetime.ApplicationStopping.IsCancellationRequested);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+        var stoppedBeforeTheWriteEnded = stop.IsCompleted;
+        release.SetResult();
+        await stop.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.False(stoppedBeforeTheWriteEnded);
+        Assert.Equal([true, true], leaseAtSaves);
+        Assert.Equal(2, _world.Target.Requests.Count);
+        var database = _world.Directory.DatabasePath;
+        Assert.Equal(2L, SqliteFile.Scalar(database, "SELECT COUNT(*) FROM Links"));
+        Assert.Equal(1L, SqliteFile.Scalar(database, "SELECT COUNT(*) FROM Runs WHERE Outcome IS NULL"));
+        Assert.Equal(DBNull.Value, SqliteFile.Scalar(database, "SELECT CursorJson FROM Flows"));
+    }
+}

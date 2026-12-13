@@ -38,23 +38,3 @@ internal sealed class GuardStep : IRunStep
 {
     public Task RunAsync(RunState run, CancellationToken cancellationToken) => Task.CompletedTask;
 }
-
-// When a flow is due next and when its next re-baseline is. S-021 replaces both with its jittered DueTimes.
-internal static class RunSchedule
-{
-    public const string IntervalMinutesSetting = "intervalMinutes";
-    public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(2);
-    public static readonly TimeSpan RebaselineInterval = TimeSpan.FromHours(24);
-
-    // The trigger's interval setting when it has one, from the end of the run.
-    public static DateTime NextDueAt(DateTime finishedAt, System.Text.Json.JsonElement triggerSettings) =>
-        finishedAt + (triggerSettings.ValueKind is System.Text.Json.JsonValueKind.Object
-            && triggerSettings.TryGetProperty(IntervalMinutesSetting, out var interval)
-            && interval.ValueKind is System.Text.Json.JsonValueKind.Number
-            && interval.TryGetInt32(out var minutes)
-            && minutes > 0
-                ? TimeSpan.FromMinutes(minutes)
-                : DefaultInterval);
-
-    public static DateTime NextRebaselineAt(DateTime rebaselinedAt) => rebaselinedAt + RebaselineInterval;
-}

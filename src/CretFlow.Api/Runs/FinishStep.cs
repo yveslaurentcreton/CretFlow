@@ -5,7 +5,8 @@ using CretFlow.Connectors.Flows;
 namespace CretFlow.Api.Runs;
 
 // Records the end of the run in one transaction: the new cursor (only when every item is applied or in the retry set),
-// the run with its counts per node, and the flow's last run and next due time. A stop pauses the flow for its reason,
+// the run with its counts per node, and the flow's last run and next due time, with jitter (DueTimes) and from the
+// interval of the flow's current definition. A stop pauses the flow for its reason,
 // except a spent throttle budget; a flow that is no longer active (the owner disabled it during the run) is not paused,
 // since Flow.Pause allows only an active flow. The flow is read fresh, so a change the owner saved during the run is
 // kept; a save that loses to another writer once is tried again on fresh data, and one that loses twice ends the run
@@ -53,7 +54,7 @@ internal sealed partial class FinishStep(
                 if (movesCursor)
                 {
                     var batch = run.Batch!;
-                    flow.MoveCursor(batch.NewCursor, batch.IsSnapshot ? now : null, batch.IsSnapshot ? RunSchedule.NextRebaselineAt(now) : null);
+                    flow.MoveCursor(batch.NewCursor, batch.IsSnapshot ? now : null, batch.IsSnapshot ? DueTimes.NextRebaseline(now, Random.Shared) : null);
                 }
 
                 if (PauseFor(run.StopReason) is { } pause && flow.State is FlowState.Active)
@@ -61,7 +62,8 @@ internal sealed partial class FinishStep(
                     flow.Pause(pause, now);
                 }
 
-                flow.RecordRun(now, movesCursor, RunSchedule.NextDueAt(now, run.Chain?.Trigger.Settings ?? default));
+                // From the definition saved now, which the owner may have changed during the run.
+                flow.RecordRun(now, movesCursor, DueTimes.Next(now, DueTimes.IntervalOf(() => flow.Definition), Random.Shared));
             }
 
             var record = run.RunSaved ? await _runs.FindAsync(run.Run.Id, CancellationToken.None) : null;
