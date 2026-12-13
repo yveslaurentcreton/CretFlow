@@ -148,15 +148,16 @@ describe('App', () => {
 
   it('render_SessionAtDeepRoute_ShowsTheShellOnThatScreen', async () => {
     // Arrange
-    serverAnswers({ status: 200, body: owner });
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/runs?limit=50': { status: 200, body: { entries: [], next: null } } });
 
     // Act
     const page = await renderAt('/activity');
+    await settle();
 
     // Assert
     expect(currentNavLink(page)).toBe('Activity');
     expect(page.querySelector('.topbar strong')?.textContent).toBe('Activity');
-    expect(page.querySelector('.empty h2')?.textContent).toBe('Nothing here yet');
+    expect(page.querySelector('.empty h2')?.textContent).toBe('Nothing has run yet.');
     expect(page.querySelector('.avatar')?.textContent).toBe('AE');
     expect(page.querySelector('.foot-url')?.textContent).toBe('cretflow.example.com');
     expect(document.title).toBe('CretFlow · Activity');

@@ -11,10 +11,16 @@ internal static class ActivityHistoryEndpoints
 
     public static IEndpointRouteBuilder MapActivityHistoryEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet(RunsPrefix, ListAsync);
-        endpoints.MapGet(RunsPrefix + "/{id:guid}", GetAsync);
-        endpoints.MapGet(RunsPrefix + "/search", SearchAsync);
-        endpoints.MapGet("/api/links/{linkId:guid}/history", LinkHistoryAsync);
+        // The answers hold titles and locations, and the search's address its text: no browser or proxy stores them.
+        var history = endpoints.MapGroup("").AddEndpointFilter(async (context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(context);
+        });
+        history.MapGet(RunsPrefix, ListAsync);
+        history.MapGet(RunsPrefix + "/{id:guid}", GetAsync);
+        history.MapGet(RunsPrefix + "/search", SearchAsync);
+        history.MapGet("/api/links/{linkId:guid}/history", LinkHistoryAsync);
         return endpoints;
     }
 

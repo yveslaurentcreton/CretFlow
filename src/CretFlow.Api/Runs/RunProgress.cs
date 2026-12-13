@@ -9,12 +9,17 @@ internal sealed class RunProgress
 {
     private readonly ConcurrentDictionary<Guid, Counter> _active = new();
 
-    // False when a run of the flow is active already: one run per flow at a time.
-    public bool TryStart(Guid flowId) => _active.TryAdd(flowId, new Counter());
+    // False when a run of the flow is active already: one run per flow at a time. A run gives its id, which the activity
+    // history uses to tell the run in progress from an older interrupted one; the removal of a deleted flow's mirrors
+    // claims the flow without a run.
+    public bool TryStart(Guid flowId, Guid? runId = null) => _active.TryAdd(flowId, new Counter(runId));
 
     public void Finish(Guid flowId) => _active.TryRemove(flowId, out _);
 
     public bool IsActive(Guid flowId) => _active.ContainsKey(flowId);
+
+    // The id of the run in progress for the flow; null when none is, or when the flow is claimed without a run.
+    public Guid? ActiveRunId(Guid flowId) => _active.TryGetValue(flowId, out var counter) ? counter.RunId : null;
 
     public RunProgressSnapshot? Find(Guid flowId) =>
         _active.TryGetValue(flowId, out var counter)
@@ -59,8 +64,9 @@ internal sealed class RunProgress
         }
     }
 
-    private sealed class Counter
+    private sealed class Counter(Guid? runId)
     {
+        public readonly Guid? RunId = runId;
         public int Read;
         public int Applied;
         public int Total;

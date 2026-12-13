@@ -88,7 +88,7 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
                 .ToListAsync(cancellationToken))
                 .ToLookup(item => item.RunId)
             : null;
-        var running = await RunningAsync(listed, cancellationToken);
+        var running = Running(listed);
         var response = page.Select(entry => entry switch
         {
             Run run => (HistoryEntry)new RunEntry(
@@ -125,7 +125,7 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
             .Where(item => item.RunId == run.Id)
             .OrderBy(item => item.Position)
             .ToListAsync(cancellationToken);
-        var running = await RunningAsync([run], cancellationToken);
+        var running = Running([run]);
         return new GetRunResponse(
             run.Id,
             run.FlowId,
@@ -209,29 +209,14 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
     };
 
     // A run without an outcome was interrupted (S-044): its process stopped, it lost the lease, or its finish lost its
-    // save twice. Only the newest run of a flow whose run is in progress is still running.
-    private static string OutcomeName(Run run, IReadOnlySet<Guid> running) =>
+    // save twice. Only the run that the run progress holds as its flow's run in progress is still running (S-052).
+    private static string OutcomeName(Run run, HashSet<Guid> running) =>
         run.Outcome is { } outcome ? RunValues.Name(outcome)
         : running.Contains(run.Id) ? "running"
         : "interrupted";
 
-    private async Task<IReadOnlySet<Guid>> RunningAsync(IReadOnlyList<Run> listed, CancellationToken cancellationToken)
-    {
-        var running = new HashSet<Guid>();
-        foreach (var flowId in listed.Where(run => run.Outcome is null).Select(run => run.FlowId).Distinct())
-        {
-            if (_progress.IsActive(flowId))
-            {
-                running.Add(await _database.Runs.AsNoTracking()
-                    .Where(run => run.FlowId == flowId)
-                    .OrderByDescending(run => run.StartedAt)
-                    .Select(run => run.Id)
-                    .FirstAsync(cancellationToken));
-            }
-        }
-
-        return running;
-    }
+    private HashSet<Guid> Running(IReadOnlyList<Run> listed) =>
+        listed.Where(run => run.Outcome is null && _progress.ActiveRunId(run.FlowId) == run.Id).Select(run => run.Id).ToHashSet();
 
     private async Task<ILookup<Guid, RunNodeResponse>> NodesAsync(IReadOnlyList<Guid> runIds, CancellationToken cancellationToken) =>
         (await _database.RunNodes.AsNoTracking()
