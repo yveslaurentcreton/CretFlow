@@ -55,6 +55,29 @@ public sealed class GuardTests : IDisposable
         Assert.DoesNotContain(_world.Application.Logs.Entries, entry => entry.Message.Contains(ConfirmingTrigger.Secret, StringComparison.Ordinal));
     }
 
+    // REQ-028: events the shape now filters out count as removals, whatever their origin; an ordinary run of 25 such
+    // events among 30 mirrors is held.
+    [Fact]
+    public async Task Execute_OrdinaryBatchWhoseShapeFiltersOut25Mirrors_IsHeld()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var events = Enumerable.Range(0, 30).Select(index => SyntheticSource.Event($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, [.. events.Select(SyntheticSource.Upsert)]);
+        await _world.RunAsync(flowId);
+        _world.Source.Batch("cursor-1", "cursor-2", [.. events.Take(25).Select(calendarEvent => SyntheticSource.Upsert(calendarEvent with { IsCancelled = true }))]);
+        var requests = _world.Target.Requests.Count;
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Held, result.Outcome);
+        Assert.Equal(requests, _world.Target.Requests.Count);
+        Assert.Equal(25, (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null));
+        Assert.Equal("cursor-1", (await _world.FlowAsync(flowId)).CursorJson);
+    }
+
     // The guard's threshold is the larger of the minimum and the percentage, rounded up.
     [Theory]
     [InlineData(20, 25, 100, 25)]
