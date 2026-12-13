@@ -42,6 +42,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
     grantExpiresAt: null,
     targetCalendarId: null,
     targetCalendarName: null,
+    usedBy: [],
     ...overrides,
   };
 }
@@ -297,6 +298,24 @@ describe('Connections list', () => {
     for (const row of page.querySelectorAll('tbody tr')) {
       expect(row.textContent).toContain('No flows yet');
     }
+  });
+
+  it('render_ConnectionsUsedByFlows_ShowsTheFlowsByName', async () => {
+    // Arrange
+    const usedBy = [
+      { id: '00000000-0000-0000-0000-0000000000f1', name: 'Contoso mirror' },
+      { id: '00000000-0000-0000-0000-0000000000f2', name: 'Fabrikam mirror' },
+    ];
+    server({ 'GET /api/connections': { status: 200, body: { connections: [connection({ usedBy }), northwind] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    const fabrikamCell = rowOf(page, 'Fabrikam').querySelector('.used-by');
+    expect(fabrikamCell?.textContent).toBe('Contoso mirror, Fabrikam mirror');
+    expect(fabrikamCell?.className).not.toContain('muted');
+    expect(rowOf(page, 'Northwind Traders').querySelector('.used-by')?.textContent).toBe('No flows yet');
   });
 
   it('render_PendingConnection_OffersSignIn', async () => {

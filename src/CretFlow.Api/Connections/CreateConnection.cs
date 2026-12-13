@@ -49,7 +49,7 @@ internal sealed partial class CreateConnection(
 
         var protectedSecret = secret is null ? (ProtectedCredential?)null : _protector.Protect(CredentialKind.ClientSecret, secret);
         var appDetails = new ConnectionAppDetails(valid.Settings, protectedSecret, request.SecretExpiresOn);
-        var connection = Connection.Create(Guid.NewGuid(), request.Provider, request.Label, appDetails, profile.GetRequiredScopes(valid.Settings));
+        var connection = Connection.Create(Guid.NewGuid(), request.Provider, request.Label, appDetails, profile.GetRequiredScopes(valid.Settings, CalendarDetail.Basic));
         _connections.Add(connection);
         await _attention.CheckSecretAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

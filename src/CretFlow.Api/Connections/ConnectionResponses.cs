@@ -46,6 +46,9 @@ internal sealed record ListConnectionsResponse(IReadOnlyList<ListConnectionsResp
         public required string? TargetCalendarId { get; init; }
 
         public required string? TargetCalendarName { get; init; }
+
+        // The flows that use the connection; one in use is not removed.
+        public required IReadOnlyList<ConnectionUserResponse> UsedBy { get; init; }
     }
 
     internal sealed record Settings(string ClientId, string? TenantId, string? Shape, string? CalendarAccess, string RedirectChoice);
@@ -94,6 +97,9 @@ internal sealed record GetConnectionResponse
 
     public required string? TargetCalendarName { get; init; }
 
+    // The flows that use the connection; one in use is not removed.
+    public required IReadOnlyList<ConnectionUserResponse> UsedBy { get; init; }
+
     internal sealed record Settings(string ClientId, string? TenantId, string? Shape, string? CalendarAccess, string RedirectChoice);
 }
 
@@ -140,8 +146,13 @@ internal sealed record CreateConnectionResponse
 
     public required string? TargetCalendarName { get; init; }
 
+    // The flows that use the connection; one in use is not removed.
+    public required IReadOnlyList<ConnectionUserResponse> UsedBy { get; init; }
+
     internal sealed record Settings(string ClientId, string? TenantId, string? Shape, string? CalendarAccess, string RedirectChoice);
 }
+
+internal sealed record ConnectionUserResponse(Guid Id, string Name);
 
 // The setup facts of a Microsoft 365 registration: per shape the platform to choose, the redirect URI to register,
 // how the sign-in completes and whether the shape works with CretFlow's public URL; and the permissions to grant.

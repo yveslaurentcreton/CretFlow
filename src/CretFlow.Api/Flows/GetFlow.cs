@@ -7,11 +7,12 @@ internal sealed class GetFlow(IFlowRepository flows)
     public Task<Flow?> ExecuteAsync(Guid id, CancellationToken cancellationToken) => _flows.FindAsync(id, cancellationToken);
 }
 
-internal sealed class ListFlowVersions(IFlowRepository flows)
+internal sealed class ListFlowVersions(IFlowRepository flows, FlowVersionHistory history)
 {
     private readonly IFlowRepository _flows = flows;
+    private readonly FlowVersionHistory _history = history;
 
-    // Null when the flow does not exist.
-    public async Task<IReadOnlyList<FlowVersion>?> ExecuteAsync(Guid id, CancellationToken cancellationToken) =>
-        await _flows.FindAsync(id, cancellationToken) is null ? null : await _flows.ListVersionsAsync(id, cancellationToken);
+    // One page of the earlier versions, newest first; null when the flow does not exist.
+    public async Task<FlowVersionPage?> ExecuteAsync(Guid id, long? before, int limit, CancellationToken cancellationToken) =>
+        await _flows.FindAsync(id, cancellationToken) is null ? null : await _history.PageAsync(id, before, limit, cancellationToken);
 }

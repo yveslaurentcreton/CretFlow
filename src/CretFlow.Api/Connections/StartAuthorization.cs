@@ -71,8 +71,13 @@ internal sealed partial class StartAuthorization(
             return new StartAuthorizationOutcome.Invalid(new() { ["provider"] = ["CretFlow cannot connect to this provider: its sign-in page is not on one of CretFlow's provider hosts."] });
         }
 
-        var reconfiguration = IsReconfiguration(connection, request, settings)
-            ? new ConnectionReconfiguration(settings, Secret(details), profile.GetRequiredScopes(settings))
+        // The calendar detail asked for, or the one the connection's required scopes hold now. New required scopes, like
+        // new app details, apply only when the sign-in succeeds: changed earlier, the next refresh would ask for a scope
+        // that the grant does not hold.
+        var calendarDetail = ConnectionApiValues.Parse<CalendarDetail>(request.CalendarDetail) ?? CurrentCalendarDetail(profile, connection);
+        var newRequiredScopes = profile.GetRequiredScopes(settings, calendarDetail);
+        var reconfiguration = IsReconfiguration(connection, request, settings) || !newRequiredScopes.SetEquals(connection.RequiredScopes)
+            ? new ConnectionReconfiguration(settings, Secret(details), newRequiredScopes)
             : null;
         var requiredScopes = reconfiguration?.RequiredScopes ?? connection.RequiredScopes;
         var requestedScopes = profile.GetRequestedScopes(settings, requiredScopes);
@@ -168,6 +173,14 @@ internal sealed partial class StartAuthorization(
         _ => new ReconfiguredSecret.None(),
     };
 
+    // Full when the connection requires the scopes of the detail level "full" and they differ from the basic ones.
+    private static CalendarDetail CurrentCalendarDetail(IAuthorizationProfile profile, Connection connection)
+    {
+        var full = profile.GetRequiredScopes(connection.Settings, CalendarDetail.Full);
+        var basic = profile.GetRequiredScopes(connection.Settings, CalendarDetail.Basic);
+        return !full.SetEquals(basic) && full.IsSubsetOf(connection.RequiredScopes) ? CalendarDetail.Full : CalendarDetail.Basic;
+    }
+
     private static bool IsReconfiguration(Connection connection, StartAuthorizationRequest request, ProviderSettings settings) =>
         request.ProviderSettings is not null || request.Secret is not null || settings != connection.Settings;
 
@@ -226,7 +239,8 @@ internal sealed record StartAuthorizationRequest(
     string? RedirectChoice,
     ProviderSettingsRequest? ProviderSettings,
     string? Secret,
-    DateOnly? SecretExpiresOn)
+    DateOnly? SecretExpiresOn,
+    string? CalendarDetail)
 {
     // The secret never reaches a log, an exception or a debugger's view.
     public override string ToString() => nameof(StartAuthorizationRequest);
@@ -249,6 +263,10 @@ internal sealed class StartAuthorizationRequestValidator : AbstractValidator<Sta
             .Null()
             .WithMessage("An expiry date is given with a new client secret.")
             .When(request => request.Secret is null);
+        RuleFor(request => request.CalendarDetail)
+            .Must(ConnectionApiValues.IsValid<CalendarDetail>)
+            .WithMessage(ConnectionValidationRules.ChooseOneOf<CalendarDetail>())
+            .When(request => request.CalendarDetail is not null);
     }
 }
 

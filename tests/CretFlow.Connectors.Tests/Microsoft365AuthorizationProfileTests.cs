@@ -192,10 +192,24 @@ public sealed class Microsoft365AuthorizationProfileTests
     public void GetRequestedScopes_NewConnection_AsksForCalendarsReadBasicAndNotCalendarsRead()
     {
         // Act
-        var requested = _profile.GetRequestedScopes(Settings(), _profile.GetRequiredScopes(Settings()));
+        var requested = _profile.GetRequestedScopes(Settings(), _profile.GetRequiredScopes(Settings(), CalendarDetail.Basic));
 
         // Assert
         Assert.Equal(DefaultScopes, requested);
+    }
+
+    // Detail level "full": Calendars.Read takes the place of Calendars.ReadBasic, never beside it (S-012, S-027).
+    [Fact]
+    public void GetRequiredScopes_FullCalendarDetail_RequiresCalendarsReadInPlaceOfCalendarsReadBasic()
+    {
+        // Act
+        var basic = _profile.GetRequiredScopes(Settings(), CalendarDetail.Basic);
+        var full = _profile.GetRequiredScopes(Settings(), CalendarDetail.Full);
+
+        // Assert
+        Assert.Equal(["https://graph.microsoft.com/Calendars.ReadBasic", "offline_access", "openid"], basic.Order(StringComparer.Ordinal));
+        Assert.Equal(["https://graph.microsoft.com/Calendars.Read", "offline_access", "openid"], full.Order(StringComparer.Ordinal));
+        Assert.Equal(["offline_access", "openid", "profile", "https://graph.microsoft.com/Calendars.Read"], _profile.GetRequestedScopes(Settings(), full));
     }
 
     [Theory]
@@ -259,7 +273,7 @@ public sealed class Microsoft365AuthorizationProfileTests
         // Assert
         var accepted = Assert.IsType<TokenResponseReading.Accepted>(reading);
         Assert.Equal(["https://graph.microsoft.com/Calendars.ReadBasic", "offline_access", "openid"], accepted.GrantedScopes!.Order(StringComparer.Ordinal));
-        Assert.True(_profile.GetRequiredScopes(Settings()).IsSubsetOf(accepted.GrantedScopes!));
+        Assert.True(_profile.GetRequiredScopes(Settings(), CalendarDetail.Basic).IsSubsetOf(accepted.GrantedScopes!));
     }
 
     [Fact]
@@ -473,7 +487,7 @@ public sealed class Microsoft365AuthorizationProfileTests
 
         // Assert
         var accepted = Assert.IsType<TokenResponseReading.Accepted>(reading);
-        Assert.True(_profile.GetRequiredScopes(Settings()).IsSubsetOf(accepted.GrantedScopes!));
+        Assert.True(_profile.GetRequiredScopes(Settings(), CalendarDetail.Basic).IsSubsetOf(accepted.GrantedScopes!));
     }
 
     [Fact]

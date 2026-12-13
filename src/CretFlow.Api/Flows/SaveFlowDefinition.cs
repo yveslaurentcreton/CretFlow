@@ -9,12 +9,14 @@ namespace CretFlow.Api.Flows;
 internal sealed partial class SaveFlowDefinition(
     IFlowRepository flows,
     FlowDefinitionValidator validator,
+    FlowVersionHistory history,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<SaveFlowDefinition> logger)
 {
     private readonly IFlowRepository _flows = flows;
     private readonly FlowDefinitionValidator _validator = validator;
+    private readonly FlowVersionHistory _history = history;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<SaveFlowDefinition> _logger = logger;
@@ -69,6 +71,7 @@ internal sealed partial class SaveFlowDefinition(
         if (earlier is not null)
         {
             _flows.AddVersion(earlier);
+            await _history.TrimAsync(id, earlier.Version, cancellationToken);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
