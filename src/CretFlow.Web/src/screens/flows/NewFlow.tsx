@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { listConnections, type Connection, type Problem } from '../../api/connections';
-import { createFlow, listTemplates, type FlowTemplate } from '../../api/flows';
+import { announceFlowsChanged, createFlow, listNodeTypes, listTemplates, type FlowTemplate } from '../../api/flows';
 import { Icon } from '../../app/Icon';
 import { Link } from '../../app/Link';
 import { navigate } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t } from '../../messages/messages';
 import { InactiveNotice } from '../connections/parts';
-import { FlowForm, fieldId, unavailableReason } from './FlowForm';
+import { FlowForm, fieldId, fieldToFocus, unavailableReason } from './FlowForm';
 import { connectionLabel, ReauthorizeNotice } from './notices';
 import { FailedNotice, LoadingLine } from './parts';
-import { checkValues, errorsOfProblem, fieldOrder, settingsOf, valuesOf, type Errors, type FormValues } from './values';
+import { checkValues, errorsOfProblem, fieldOrder, limitsOf, settingsOf, valuesOf, type Errors, type FormValues, type Limits } from './values';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; template: FlowTemplate; connections: Connection[] } | { kind: 'inactive'; problem: Problem } | { kind: 'failed' };
+type Load = { kind: 'loading' } | { kind: 'ready'; template: FlowTemplate; connections: Connection[]; limits: Limits } | { kind: 'inactive'; problem: Problem } | { kind: 'failed' };
 
 type Blocked = { kind: 'inactive'; problem: Problem; retry: () => void } | { kind: 'failed'; retry: () => void };
 
@@ -44,7 +44,11 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
   }, []);
 
   const apply = useCallback(
-    ([templates, connections]: [Awaited<ReturnType<typeof listTemplates>>, Awaited<ReturnType<typeof listConnections>>]) => {
+    ([templates, connections, nodeTypes]: [
+      Awaited<ReturnType<typeof listTemplates>>,
+      Awaited<ReturnType<typeof listConnections>>,
+      Awaited<ReturnType<typeof listNodeTypes>>,
+    ]) => {
       if (!mounted.current) {
         return;
       }
@@ -52,7 +56,8 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
       setBusy(false);
       if (templates.kind === 'ok' && connections.kind === 'ok' && templates.value.length > 0) {
         const template = templates.value[0];
-        setLoad({ kind: 'ready', template, connections: connections.value });
+        // Without the node types the form still works; it checks whole numbers and leaves the ranges to the server.
+        setLoad({ kind: 'ready', template, connections: connections.value, limits: nodeTypes.kind === 'ok' ? limitsOf(nodeTypes.value) : {} });
         setValues((current) => current ?? prefilled(template, connections.value));
         return;
       }
@@ -69,7 +74,7 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
     [onSessionEnded],
   );
 
-  const read = useCallback(() => Promise.all([listTemplates(), listConnections()]).then(apply), [apply]);
+  const read = useCallback(() => Promise.all([listTemplates(), listConnections(), listNodeTypes()]).then(apply), [apply]);
 
   useEffect(() => {
     void read();
@@ -105,7 +110,7 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
     const hasErrors = Object.keys(found).length > 0;
     setSummary(hasErrors || other.length > 0 ? other : null);
     const first = fieldOrder.find((field) => found[field] !== undefined);
-    focusAfterRender(() => (first === undefined ? summaryRef.current : document.getElementById(fieldId(idPrefix, first))));
+    focusAfterRender(() => (first === undefined ? summaryRef.current : fieldToFocus(idPrefix, first)));
   };
 
   const refreshConnections = async () => {
@@ -141,7 +146,7 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
     }
 
     setReauthorize(null);
-    const local = checkValues(values, true);
+    const local = checkValues(values, true, load.limits);
     if (Object.keys(local).length > 0) {
       showErrors(local, []);
       return;
@@ -161,6 +166,7 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
     setBlocked(null);
     switch (answer.kind) {
       case 'ok':
+        announceFlowsChanged();
         navigate(`/flows/${answer.value.id}?created=1`);
         return;
       case 'invalid': {
@@ -169,7 +175,7 @@ export function NewFlow({ onSessionEnded }: { onSessionEnded: () => void }) {
           return;
         }
 
-        const { errors: found, other } = errorsOfProblem(answer.problem);
+        const { errors: found, other } = errorsOfProblem(answer.problem, load.limits);
         showErrors(found, other.length === 0 && Object.keys(found).length === 0 ? [answer.problem.title ?? t('flows.refused.other')] : other);
         return;
       }

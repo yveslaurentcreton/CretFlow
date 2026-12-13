@@ -38,6 +38,22 @@ const defaults: TemplateSettings = {
   guard: { minimum: 20, percent: 25 },
 };
 
+// The node types as GET /api/node-types declares them: the ranges the form's texts name come from here.
+const integer = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
+const mark = { type: 'string', minLength: 1, maxLength: 8 };
+function nodeTypes(trigger: Record<string, unknown> = {}) {
+  return {
+    nodeTypes: [
+      {
+        key: 'microsoft365.calendar.changes',
+        settingsSchema: { type: 'object', properties: { daysBack: integer(0, 90), daysAhead: integer(1, 365), intervalMinutes: integer(1, 1440), ...trigger } },
+      },
+      { key: 'calendar.shape', settingsSchema: { type: 'object', properties: { marks: { type: 'object', properties: { unanswered: mark, tentative: mark, declined: mark } } } } },
+      { key: 'google.calendar.mirror', settingsSchema: { type: 'object', properties: { markerDelayMinutes: integer(5, 1440) } } },
+    ],
+  };
+}
+
 function connection(overrides: Partial<Connection> = {}): Connection {
   return {
     id: contosoId,
@@ -169,6 +185,7 @@ function flowServer(detail: Flow, line: FlowSummary, extra: Record<string, Route
     [`GET /api/flows/${flowId}`]: { status: 200, body: detail },
     'GET /api/flows': { status: 200, body: { flows: [line] } },
     'GET /api/connections': { status: 200, body: { connections: [contoso, fabrikam, northwind, google] } },
+    'GET /api/node-types': { status: 200, body: nodeTypes() },
     ...extra,
   });
 }
@@ -318,8 +335,8 @@ describe('Flows list', () => {
 
     // Assert
     const cards = [...page.querySelectorAll('a.flow-card')];
-    expect(cards.map((card) => card.querySelector('.badge')?.textContent)).toEqual(['Paused', 'Running (12 of 40)', 'Disabled', 'Deleting']);
-    expect(cards[0].querySelector('.flow-card-side')?.textContent).toBe('Paused: waiting for confirmation');
+    expect(cards.map((card) => card.querySelector('.badge')?.textContent)).toEqual(['Paused: waiting for confirmation', 'Running (12 of 40)', 'Disabled', 'Deleting']);
+    expect(cards[0].textContent?.match(/Paused/g)).toHaveLength(1);
   });
 
   it('render_NoFlows_ShowsTheEmptyTextWithNewFlow', async () => {
@@ -432,6 +449,83 @@ describe('Flows list', () => {
     // Assert
     expect(calls('GET /api/flows')).toHaveLength(2);
   });
+
+  it('render_ActiveFlowsWithoutASuccessfulCheck_DoNotSayHealthy', async () => {
+    // Arrange
+    server({
+      'GET /api/flows': {
+        status: 200,
+        body: {
+          flows: [
+            summary({ lastRunAt: null, lastSuccessAt: null, lastChangeAt: null, lastRebaselineAt: null, mirroredCount: 0, unansweredCount: 0 }),
+            summary({ id: otherFlowId, name: 'Fabrikam to Clients', lastRunAt: '2026-12-10T09:58:00Z', lastSuccessAt: null }),
+          ],
+        },
+      },
+    });
+
+    // Act
+    const page = await renderAt('/flows');
+
+    // Assert
+    const badges = [...page.querySelectorAll('a.flow-card .badge')].map((badge) => badge.textContent);
+    expect(badges).toEqual(['Not checked yet', 'No successful check yet']);
+  });
+
+  it('poll_PageShownAgainWhileAReadIsUnderWay_SendsNoSecondRead', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let answer: (value: Answer) => void = () => {};
+    server({ 'GET /api/flows': { status: 200, body: { flows: [summary()] } } });
+    await renderAt('/flows');
+    routes['GET /api/flows'] = () => new Promise<Answer>((resolve) => (answer = resolve));
+    await act(async () => vi.advanceTimersByTime(30000));
+    await settle();
+    expect(calls('GET /api/flows')).toHaveLength(2);
+
+    // Act
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle();
+
+    // Assert
+    expect(calls('GET /api/flows')).toHaveLength(2);
+    await act(async () => answer({ status: 200, body: { flows: [summary({ late: true })] } }));
+    await settle();
+    expect(document.querySelector('a.flow-card .badge')?.textContent).toBe('Late');
+  });
+
+  it('poll_ListLeft_ReadsNothingMore', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    server({ 'GET /api/flows': { status: 200, body: { flows: [summary({ running: true })] } } });
+    await renderAt('/flows');
+
+    // Act
+    act(() => root?.unmount());
+    root = undefined;
+    await act(async () => vi.advanceTimersByTime(60000));
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+
+    // Assert
+    expect(calls('GET /api/flows')).toHaveLength(1);
+  });
+
+  it('poll_ReadFails_KeepsTheListOnScreen', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    server({ 'GET /api/flows': { status: 200, body: { flows: [summary()] } } });
+    const page = await renderAt('/flows');
+    routes['GET /api/flows'] = { status: 500 };
+
+    // Act
+    await act(async () => vi.advanceTimersByTime(30000));
+    await settle();
+
+    // Assert
+    expect(calls('GET /api/flows')).toHaveLength(2);
+    expect(page.querySelectorAll('a.flow-card')).toHaveLength(1);
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+  });
 });
 
 describe('Template form', () => {
@@ -439,6 +533,7 @@ describe('Template form', () => {
     server({
       'GET /api/flow-templates': { status: 200, body: { templates: [{ key: 'calendarMirror', name: 'Mirror a Microsoft 365 calendar to Google', nodeTypes: [], defaults }] } },
       'GET /api/connections': { status: 200, body: { connections } },
+      'GET /api/node-types': { status: 200, body: nodeTypes() },
       ...extra,
     });
   }
@@ -535,7 +630,7 @@ describe('Template form', () => {
 
     // Assert
     expect(calls('POST /api/flows')).toEqual([]);
-    expect(errorOf(field(page, 'Name'))).toBe('Enter a name of 1 to 60 characters.');
+    expect(errorOf(field(page, 'Name'))).toBe('Enter a name.');
     expect(errorOf(field(page, 'Tentative'))).toBe('Enter a mark of 1 to 8 characters on one line.');
     expect(document.activeElement).toBe(field(page, 'Name'));
   });
@@ -632,6 +727,73 @@ describe('Template form', () => {
     // Assert
     expect(page.querySelector('[role="alert"] b')?.textContent).toBe('Could not save.');
     expect(field(page, 'Name').value).toBe('Contoso calendar');
+  });
+
+  it('create_RangesFromTheNodeTypes_NameTheDeclaredRangeAndRefuseBeforeSending', async () => {
+    // Arrange
+    templateServer([contoso, google], { 'GET /api/node-types': { status: 200, body: nodeTypes({ daysAhead: integer(1, 200) }) } });
+    const page = await renderAt('/flows/new');
+    await type(field(page, 'Days ahead'), '250');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(calls('POST /api/flows')).toEqual([]);
+    expect(errorOf(field(page, 'Days ahead'))).toBe('Enter a whole number of days from 1 to 200.');
+  });
+
+  it('create_RangeNotDeclared_SendsAndShowsTheServersWordsAtTheField', async () => {
+    // Arrange
+    templateServer([contoso, google], {
+      'POST /api/flows': {
+        status: 400,
+        body: {
+          errors: { 'settings.guard.minimum': ['x'] },
+          problems: [{ field: 'settings.guard.minimum', code: 'outOfRange', message: 'settings.guard.minimum is from 1 to 10000.' }],
+        },
+      },
+    });
+    const page = await renderAt('/flows/new');
+    await type(field(page, 'and at least'), '20000');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect((calls('POST /api/flows')[0] as { settings: TemplateSettings }).settings.guard.minimum).toBe(20000);
+    expect(errorOf(field(page, 'and at least'))).toBe('settings.guard.minimum is from 1 to 10000.');
+  });
+
+  it('create_NodeTypesUnreadable_ChecksWholeNumbersWithoutARange', async () => {
+    // Arrange
+    templateServer([contoso, google], { 'GET /api/node-types': { status: 500 } });
+    const page = await renderAt('/flows/new');
+    await type(field(page, 'Days ahead'), 'soon');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(calls('POST /api/flows')).toEqual([]);
+    expect(errorOf(field(page, 'Days ahead'))).toBe('Enter a whole number of days.');
+  });
+
+  it('create_ClickedTwiceWhileSending_SendsOnce', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => {};
+    templateServer([contoso, google], { 'POST /api/flows': () => new Promise<Answer>((resolve) => (answer = resolve)) });
+    const page = await renderAt('/flows/new');
+    const form = page.querySelector('form') as HTMLFormElement;
+
+    // Act
+    await submit(form);
+    await submit(form);
+
+    // Assert
+    expect(calls('POST /api/flows')).toHaveLength(1);
+    await act(async () => answer({ status: 500 }));
+    await settle();
   });
 });
 
@@ -962,6 +1124,123 @@ describe('Flow page', () => {
     flowServer(flow(), summary(), { [`GET /api/flows/${flowId}`]: { status: 401 } });
     await renderAt(`/flows/${flowId}`);
     expect(sessionEnded).toHaveBeenCalled();
+  });
+
+  it('switchAndRun_ClickedTwiceWhileSending_SendOnce', async () => {
+    // Arrange
+    let answers: ((value: Answer) => void)[] = [];
+    const pending = () => new Promise<Answer>((resolve) => answers.push(resolve));
+    flowServer(flow(), summary(), { [`POST /api/flows/${flowId}/disable`]: pending, [`POST /api/flows/${flowId}/run`]: pending });
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    await click(button(page, 'Run now'));
+    await click(button(page, 'Run now'));
+    await click(page.querySelector('.switch') as HTMLButtonElement);
+
+    // Assert
+    expect(calls(`POST /api/flows/${flowId}/run`)).toHaveLength(1);
+    expect(calls(`POST /api/flows/${flowId}/disable`)).toHaveLength(0);
+    await act(async () => answers[0]({ status: 409, body: { reason: 'noFreeSlot' } }));
+    await settle();
+    answers = [];
+    await click(page.querySelector('.switch') as HTMLButtonElement);
+    await click(page.querySelector('.switch') as HTMLButtonElement);
+    expect(calls(`POST /api/flows/${flowId}/disable`)).toHaveLength(1);
+    await act(async () => answers[0]({ status: 500 }));
+    await settle();
+  });
+
+  it('switch_AnsweredBadRequest_SaysItWasRefused', async () => {
+    // Arrange
+    flowServer(flow({ state: 'disabled' }), summary({ state: 'disabled' }), {
+      [`POST /api/flows/${flowId}/enable`]: { status: 400, body: { title: 'The request is not valid.' } },
+      [`POST /api/flows/${flowId}/run`]: { status: 400, body: {} },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    await click(page.querySelector('.switch') as HTMLButtonElement);
+
+    // Assert
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('The request is not valid.');
+  });
+
+  it('runNow_AnsweredBadRequest_SaysItWasRefused', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [`POST /api/flows/${flowId}/run`]: { status: 400, body: {} } });
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    await click(button(page, 'Run now'));
+
+    // Assert
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('CretFlow refused this change.');
+  });
+
+  it('poll_AnswerOlderThanASwitch_DoesNotShowTheOldState', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let state: 'active' | 'disabled' = 'active';
+    let stale: (value: Answer) => void = () => {};
+    server({
+      [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: flow({ state }) }),
+      'GET /api/flows': () => ({ status: 200, body: { flows: [summary({ state })] } }),
+      'GET /api/connections': { status: 200, body: { connections: [contoso, google] } },
+      [`POST /api/flows/${flowId}/disable`]: () => {
+        state = 'disabled';
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+    routes['GET /api/flows'] = () => new Promise<Answer>((resolve) => (stale = resolve));
+    await act(async () => vi.advanceTimersByTime(30000));
+    await settle();
+    routes['GET /api/flows'] = () => ({ status: 200, body: { flows: [summary({ state })] } });
+
+    // Act
+    await click(page.querySelector('.switch') as HTMLButtonElement);
+    await act(async () => stale({ status: 200, body: { flows: [summary({ state: 'active' })] } }));
+    await settle();
+
+    // Assert
+    expect(page.querySelector('.flow-head .badge')?.textContent).toBe('Disabled');
+    expect(page.querySelector('.switch')?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('save_TryAgainAfterNoAnswer_SendsWhatTheFormHoldsNow', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [`PUT /api/flows/${flowId}/definition`]: { status: 500 } });
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Days back'), '14');
+    await submit(page.querySelector('form') as HTMLFormElement);
+    routes[`PUT /api/flows/${flowId}/definition`] = { status: 200, body: { version: 8 } };
+    await type(field(page, 'Days back'), '21');
+
+    // Act
+    await click(button(page, 'Try again'));
+
+    // Assert
+    const sent = calls(`PUT /api/flows/${flowId}/definition`)[1] as { definition: { nodes: { settings: { daysBack?: number } }[] } };
+    expect(sent.definition.nodes[0].settings.daysBack).toBe(21);
+    expect(page.querySelector('.flow-form-foot [role="status"]')?.textContent).toBe('Saved as version 8.');
+  });
+
+  it('render_PausedForReasonsWithoutAnAction_OffersNoneAndPromisesNone', async () => {
+    for (const reason of ['removalsHeld', 'googleQuota'] as const) {
+      // Arrange
+      flowServer(flow({ state: 'paused', pauseReason: reason }), summary({ state: 'paused', pauseReason: reason }));
+
+      // Act
+      const page = await renderAt(`/flows/${flowId}`);
+
+      // Assert
+      const notice = page.querySelector('.flow-pause');
+      expect(notice?.querySelector('a, button')).toBeNull();
+      expect(notice?.textContent).not.toMatch(/until you|waits for you/);
+      act(() => root?.unmount());
+      root = undefined;
+    }
   });
 
   it('render_UnknownFlowAddress_ShowsNotFound', async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Problem } from '../../api/connections';
-import { listFlows, type FlowSummary } from '../../api/flows';
+import { flowsChangedEvent, listFlows, type FlowSummary } from '../../api/flows';
 import { Icon } from '../../app/Icon';
 import { Link } from '../../app/Link';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
@@ -8,34 +8,26 @@ import { formatMoment } from '../../messages/format';
 import { t } from '../../messages/messages';
 import { InactiveNotice } from '../connections/parts';
 import { EmptyState } from '../NothingYet';
-import { FailedNotice, LoadingLine, momentOrNever, pauseText, Route, StateBadge, usePolling } from './parts';
+import { FailedNotice, LoadingLine, momentOrNever, Route, StateBadge, usePolling } from './parts';
 
-type ListState =
+export type ListState =
   | { kind: 'loading' }
   | { kind: 'loaded'; flows: FlowSummary[]; at: number }
   | { kind: 'inactive'; problem: Problem }
   | { kind: 'failed' };
 
-// The flows list (S-049): one card per flow in the order of the concept's flow cards, each a link to its page. Read
-// again every 5 seconds while a run is in progress and every 30 seconds otherwise, while the page is visible.
-export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () => void; focusHeading: boolean }) {
+// The flows of GET /api/flows, read again every 5 seconds while a run is in progress and every 30 seconds otherwise,
+// while the page is visible. A read in the background that fails keeps the list; only the first read shows the failure.
+export function useFlowList(onSessionEnded: () => void): { list: ListState; busy: boolean; retry: () => void } {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
-  const focusAfterRender = useFocusAfterRender();
 
   useEffect(() => {
     mounted.current = true;
-    if (focusHeading) {
-      focusAfterRender(() => heading.current);
-    }
-
     return () => {
       mounted.current = false;
     };
-    // Once, when the list opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const apply = useCallback(
@@ -56,7 +48,6 @@ export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () 
           onSessionEnded();
           break;
         default:
-          // A read in the background that fails keeps the list on screen; only the first read shows the failure.
           setList((current) => (current.kind === 'loaded' ? { ...current, at: Date.now() } : { kind: 'failed' }));
       }
     },
@@ -67,16 +58,37 @@ export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () 
 
   useEffect(() => {
     void load();
+    const reread = () => void load();
+    window.addEventListener(flowsChangedEvent, reread);
+    return () => window.removeEventListener(flowsChangedEvent, reread);
   }, [load]);
 
-  const flows = list.kind === 'loaded' ? list.flows : [];
-  const running = flows.some((flow) => flow.running);
-  usePolling(() => void load(), running, list.kind === 'loaded' ? list.at : list.kind, list.kind === 'loaded');
+  const running = list.kind === 'loaded' && list.flows.some((flow) => flow.running);
+  usePolling(load, running, list.kind === 'loaded' ? list.at : list.kind, list.kind === 'loaded');
 
   const retry = () => {
     setBusy(true);
     void load();
   };
+
+  return { list, busy, retry };
+}
+
+// The flows list (S-049): one card per flow in the order of the concept's flow cards, each a link to its page.
+export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () => void; focusHeading: boolean }) {
+  const { list, busy, retry } = useFlowList(onSessionEnded);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAfterRender = useFocusAfterRender();
+
+  useEffect(() => {
+    if (focusHeading) {
+      focusAfterRender(() => heading.current);
+    }
+    // Once, when the list opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const flows = list.kind === 'loaded' ? list.flows : [];
 
   const newFlow = (
     <Link className="btn primary" href="/flows/new">
@@ -109,28 +121,34 @@ export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () 
           {newFlow}
         </EmptyState>
       ) : (
-        <ul className="flow-cards" aria-label={t('flows.list.label')}>
-          {flows.map((flow) => (
-            <li key={flow.id}>
-              <FlowCard flow={flow} />
-            </li>
-          ))}
-        </ul>
+        <FlowCards flows={flows} />
       )}
     </div>
   );
 }
 
+export function FlowCards({ flows }: { flows: FlowSummary[] }) {
+  return (
+    <ul className="flow-cards" aria-label={t('flows.list.label')}>
+      {flows.map((flow) => (
+        <li key={flow.id}>
+          <FlowCard flow={flow} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// A paused flow's badge carries its reason; a late one says why beside the badge.
 function FlowCard({ flow }: { flow: FlowSummary }) {
-  const pause = pauseText(flow);
-  const side = pause ?? (flow.state === 'active' && !flow.running && flow.late ? t('flows.card.late') : null);
+  const side = flow.state === 'active' && !flow.running && flow.late ? t('flows.card.late') : null;
   // The link is named by the flow and its state; the rest describes it.
   const id = `flow-${flow.id}`;
   return (
     <Link className="card flow-card" href={`/flows/${flow.id}`} data-flow-id={flow.id} aria-labelledby={`${id}-name ${id}-state`} aria-describedby={`${id}-more`}>
       <span className="flow-card-head" id={`${id}-state`}>
-        <StateBadge state={flow.state} late={flow.late} running={flow.running} progress={flow.progress} />
-        {side === null ? null : <span className={pause === null ? 'flow-card-side' : 'flow-card-side warn'}>{side}</span>}
+        <StateBadge {...flow} withPause={flow.pauseReason} />
+        {side === null ? null : <span className="flow-card-side">{side}</span>}
       </span>
       <span className="flow-card-name" id={`${id}-name`}>
         {flow.name}

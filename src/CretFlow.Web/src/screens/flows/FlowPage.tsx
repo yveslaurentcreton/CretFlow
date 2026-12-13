@@ -2,10 +2,12 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { listConnections, type ApiAnswer, type Connection, type Problem } from '../../api/connections';
 import {
   actionType,
+  announceFlowsChanged,
   disableFlow,
   enableFlow,
   getFlow,
   listFlows,
+  listNodeTypes,
   runNow,
   saveDefinition,
   triggerType,
@@ -22,7 +24,7 @@ import { formatMoment } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
 import { InactiveNotice } from '../connections/parts';
 import { EmptyState } from '../NothingYet';
-import { FlowForm, fieldId } from './FlowForm';
+import { FlowForm, fieldToFocus } from './FlowForm';
 import { connectionLabel, ReauthorizeNotice, reauthorizeHref, type ReauthorizeVariant } from './notices';
 import { FailedNotice, LoadingLine, momentOrNever, pauseReasons, StateBadge, usePolling } from './parts';
 import {
@@ -31,14 +33,16 @@ import {
   definitionWith,
   errorsOfProblem,
   fieldOrder,
+  limitsOf,
   sameValues,
   settingsOfDefinition,
   valuesOf,
   type Errors,
   type FormValues,
+  type Limits,
 } from './values';
 
-type Loaded = { flow: Flow; summary: FlowSummary | null; connections: Connection[]; at: number };
+type Loaded = { flow: Flow; summary: FlowSummary | null; connections: Connection[]; limits: Limits; at: number };
 
 type PageState = { kind: 'loading' } | { kind: 'ready' } | { kind: 'inactive'; problem: Problem; retry?: () => void } | { kind: 'failed' } | { kind: 'not-found' };
 
@@ -76,7 +80,18 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const heading = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const runButton = useRef<HTMLButtonElement>(null);
+  // Every read of the list takes the next number; an answer is shown only when no later read was started, so an answer
+  // that was overtaken (a poll sent before a switch) cannot bring back an old state.
+  const listReads = useRef(0);
+  // "Try again" repeats an action through its own control, so it sends what the page holds now.
+  const form = useRef<HTMLFormElement>(null);
+  const switchButton = useRef<HTMLButtonElement>(null);
   const focusAfterRender = useFocusAfterRender();
+  // An action to repeat once the page is shown again, when its controls are back.
+  const [repeat, setRepeat] = useState<{ run: () => void } | null>(null);
+  useEffect(() => {
+    repeat?.run();
+  }, [repeat]);
 
   useEffect(() => {
     mounted.current = true;
@@ -102,7 +117,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             problem: answer.problem,
             retry: () => {
               setPage({ kind: 'ready' });
-              retry();
+              setRepeat({ run: retry });
             },
           });
           return true;
@@ -138,7 +153,11 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   // Reads the flow, its line of the list and the connections. The form takes the stored settings unless the owner
   // has changed them and keepChanges is set.
   const show = useCallback(
-    ([flow, flows, connections]: [ApiAnswer<Flow>, ApiAnswer<FlowSummary[]>, ApiAnswer<Connection[]>], keepChanges: boolean) => {
+    (
+      [flow, flows, connections, nodeTypes]: [ApiAnswer<Flow>, ApiAnswer<FlowSummary[]>, ApiAnswer<Connection[]>, ApiAnswer<{ settingsSchema: unknown }[]>],
+      keepChanges: boolean,
+      read: number,
+    ) => {
       if (!mounted.current) {
         return;
       }
@@ -159,7 +178,15 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       }
 
       const stored = storedValues(flow.value);
-      setData({ flow: flow.value, summary: flows.value.find((item) => item.id === flowId) ?? null, connections: connections.value, at: Date.now() });
+      const found = flows.value.find((item) => item.id === flowId) ?? null;
+      setData((current) => ({
+        flow: flow.value,
+        summary: read === listReads.current || current === null ? found : current.summary,
+        connections: connections.value,
+        // Without the node types the form checks whole numbers and leaves the ranges to the server.
+        limits: nodeTypes.kind === 'ok' ? limitsOf(nodeTypes.value) : (current?.limits ?? {}),
+        at: Date.now(),
+      }));
       setSaved(stored);
       setValues((current) => (keepChanges && current !== null ? current : stored));
       setPage({ kind: 'ready' });
@@ -168,7 +195,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   );
 
   const load = useCallback(
-    (keepChanges: boolean) => Promise.all([getFlow(flowId), listFlows(), listConnections()]).then((answers) => show(answers, keepChanges)),
+    (keepChanges: boolean) => {
+      const read = ++listReads.current;
+      return Promise.all([getFlow(flowId), listFlows(), listConnections(), listNodeTypes()]).then((answers) => show(answers, keepChanges, read));
+    },
     [flowId, show],
   );
 
@@ -193,8 +223,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
 
   // The state, the counts and a run's progress come from the list, read again while the page is visible.
   const poll = useCallback(async () => {
+    const read = ++listReads.current;
     const answer = await listFlows();
-    if (!mounted.current) {
+    if (!mounted.current || read !== listReads.current) {
       return;
     }
 
@@ -215,7 +246,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
 
   const summary = data?.summary ?? null;
   const isRunning = summary?.running ?? false;
-  usePolling(() => void poll(), isRunning, data?.at, page.kind === 'ready');
+  usePolling(poll, isRunning, data?.at, page.kind === 'ready');
 
   if (page.kind !== 'ready' || data === null || values === null || saved === null) {
     return (
@@ -233,7 +264,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     );
   }
 
-  const { flow, connections } = data;
+  const { flow, connections, limits } = data;
   const state: FlowState = summary?.state ?? flow.state;
   const pauseReason: PauseReason | null = summary === null ? flow.pauseReason : summary.pauseReason;
   const enabled = state === 'active' || state === 'paused';
@@ -283,10 +314,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         return;
       case 'sourceInUse':
         setErrors({ sourceConnectionId: t('flows.sourceInUse', { flow: problem.flowName ?? t('flows.route.unknown') }) });
-        focusAfterRender(() => document.getElementById(fieldId(idPrefix, 'sourceConnectionId')));
+        focusAfterRender(() => fieldToFocus(idPrefix, 'sourceConnectionId'));
         return;
       case 'definitionInvalid': {
-        const { errors: found, other } = errorsOfProblem(problem, flow.definition);
+        const { errors: found, other } = errorsOfProblem(problem, limits, flow.definition);
         setErrors(found);
         showNotice({ kind: 'definitionInvalid', other });
         return;
@@ -299,11 +330,11 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const save = async () => {
     setNotice(null);
     setSavedNote(null);
-    const local = checkValues(values, false);
+    const local = checkValues(values, false, limits);
     if (Object.keys(local).length > 0) {
       setErrors(local);
       const first = fieldOrder.find((field) => local[field] !== undefined);
-      focusAfterRender(() => (first === undefined ? null : document.getElementById(fieldId(idPrefix, first))));
+      focusAfterRender(() => (first === undefined ? null : fieldToFocus(idPrefix, first)));
       return;
     }
 
@@ -322,13 +353,13 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         void poll();
         return;
       case 'invalid': {
-        const { errors: found, other } = errorsOfProblem(answer.problem, definition);
+        const { errors: found, other } = errorsOfProblem(answer.problem, limits, definition);
         setErrors(found);
         if (other.length > 0 || Object.keys(found).length === 0) {
           showNotice({ kind: 'refused', text: other.length > 0 ? other.join(' ') : (answer.problem.title ?? t('flows.refused.other')) });
         } else {
           const first = fieldOrder.find((field) => found[field] !== undefined);
-          focusAfterRender(() => (first === undefined ? null : document.getElementById(fieldId(idPrefix, first))));
+          focusAfterRender(() => (first === undefined ? null : fieldToFocus(idPrefix, first)));
         }
 
         return;
@@ -337,7 +368,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         conflict(answer.problem, 'save', 'save');
         return;
       default:
-        common(answer, () => void act('save', save), 'flows.failed.save');
+        common(answer, () => form.current?.requestSubmit(), 'flows.failed.save');
     }
   };
 
@@ -349,6 +380,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     }
 
     if (answer.kind === 'ok') {
+      announceFlowsChanged();
       await load(true);
       if (mounted.current) {
         setNotice({ kind: 'switched', enabled: !enabled });
@@ -362,7 +394,14 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       return;
     }
 
-    common(answer, () => void act('switch', toggle), 'flows.failed.switch');
+    if (!common(answer, () => switchButton.current?.click(), 'flows.failed.switch')) {
+      refusedNotice(answer, true);
+    }
+  };
+
+  // A refusal that has no words of its own (a 400): the server's title, or a plain one.
+  const refusedNotice = (answer: ApiAnswer<unknown>, focus: boolean) => {
+    showNotice({ kind: 'refused', text: (answer.kind === 'invalid' ? answer.problem.title : null) ?? t('flows.refused.other') }, focus);
   };
 
   const startRun = async () => {
@@ -401,7 +440,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       }
     }
 
-    common(answer, () => void act('run', startRun), 'flows.failed.run');
+    if (!common(answer, () => runButton.current?.click(), 'flows.failed.run')) {
+      refusedNotice(answer, false);
+    }
   };
 
   const clickRun = () => {
@@ -433,7 +474,14 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
           <h1 ref={heading} tabIndex={-1}>
             {flow.name}
           </h1>
-          <StateBadge state={state} late={summary?.late ?? false} running={isRunning} progress={summary?.progress ?? null} />
+          <StateBadge
+            state={state}
+            late={summary?.late ?? false}
+            running={isRunning}
+            progress={summary?.progress ?? null}
+            lastRunAt={summary?.lastRunAt ?? flow.lastRunAt}
+            lastSuccessAt={summary?.lastSuccessAt ?? flow.lastSuccessAt}
+          />
           <span className="chip" title={t('flows.fact.version')}>
             {t('flows.versionChip', { version: flow.version })}
           </span>
@@ -445,6 +493,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
           </span>
           <span className="vsep" aria-hidden="true" />
           <button
+            ref={switchButton}
             type="button"
             className="switch"
             aria-pressed={enabled}
@@ -514,7 +563,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         </dl>
       </section>
 
-      <form className="card flow-form" onSubmit={submit} noValidate aria-labelledby={`${idPrefix}-settings`}>
+      <form ref={form} className="card flow-form" onSubmit={submit} noValidate aria-labelledby={`${idPrefix}-settings`}>
         <h2 className="flow-form-title" id={`${idPrefix}-settings`}>
           {t('flows.page.settings')}
         </h2>
@@ -729,7 +778,7 @@ function PauseNotice({ reason, sourceId, targetId, connections, pausedAt }: Paus
     <div className="banner warn notice-block flow-pause" role="status">
       <Icon name={icon} />
       <div className="grow">
-        <b>{reason === null ? t('flows.pause.unknown') : t(pauseReasons[reason])}</b>
+        <b>{t((reason === null ? undefined : pauseReasons[reason]) ?? 'flows.pause.unknown')}</b>
         <p>
           {t(body, { connection: connectionLabel(connections, connection) })}
           {pausedAt === null ? null : ` ${t('flows.pause.since', { time: formatMoment(pausedAt) })}`}

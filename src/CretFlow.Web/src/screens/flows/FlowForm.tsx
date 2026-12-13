@@ -4,7 +4,7 @@ import { Icon } from '../../app/Icon';
 import { Link } from '../../app/Link';
 import { t, type MessageKey } from '../../messages/messages';
 import { FieldError } from '../connections/parts';
-import { markMaximumLength, nameMaximumLength, type Errors, type Field, type FormValues } from './values';
+import type { Errors, Field, FormValues } from './values';
 
 type FormProps = {
   idPrefix: string;
@@ -19,6 +19,14 @@ type FormProps = {
 
 export function fieldId(idPrefix: string, field: Field): string {
   return `${idPrefix}-${field}`;
+}
+
+// A field to move the focus to, scrolled clear of the sticky footer first: a field under the footer is inside the
+// viewport, so the focus alone would leave it hidden.
+export function fieldToFocus(idPrefix: string, field: Field): HTMLElement | null {
+  const element = document.getElementById(fieldId(idPrefix, field));
+  element?.scrollIntoView?.({ block: 'nearest' });
+  return element;
 }
 
 // The settings of the calendar mirror template, in the sections of the concept's node settings: connections, window
@@ -42,7 +50,6 @@ export function FlowForm({ idPrefix, values, onChange, errors, connections, flow
               id={id('name')}
               className={errors.name === undefined ? 'input' : 'input invalid'}
               value={values.name}
-              maxLength={nameMaximumLength}
               autoComplete="off"
               aria-invalid={errors.name !== undefined}
               aria-describedby={described('name', `${id('name')}-hint`)}
@@ -271,7 +278,6 @@ function MarkField(props: { idPrefix: string; field: Field; labelKey: MessageKey
         id={id}
         className={error === undefined ? 'input mono' : 'input mono invalid'}
         value={values[field]}
-        maxLength={markMaximumLength}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={error !== undefined}

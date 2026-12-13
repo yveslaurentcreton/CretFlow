@@ -54,4 +54,5 @@
   .health { display: none; }
   .page { padding: var(--cf-space-5) var(--cf-space-4) var(--cf-space-6); }
   .page-head { flex-wrap: wrap; }
+  .content .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

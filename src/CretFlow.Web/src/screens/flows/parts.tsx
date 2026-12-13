@@ -14,11 +14,18 @@ export const pauseReasons: Record<PauseReason, MessageKey> = {
 
 type BadgeTone = 'ok' | 'warn' | 'neutral' | 'accent' | 'danger';
 
-type StateFacts = { state: FlowState; late: boolean; running: boolean; progress: RunProgress | null };
+type StateFacts = {
+  state: FlowState;
+  late: boolean;
+  running: boolean;
+  progress: RunProgress | null;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+};
 
 // The state in words, so the badge does not rely on its colour: a run in progress before the stored state, since a
-// running flow is active.
-export function stateBadge({ state, late, running, progress }: StateFacts): { text: string; tone: BadgeTone } {
+// running flow is active. An active flow is "Healthy" only once a check succeeded and it is not late.
+export function stateBadge({ state, late, running, progress, lastRunAt, lastSuccessAt }: StateFacts): { text: string; tone: BadgeTone } {
   if (state === 'deleting') {
     return { text: t('flows.state.deleting'), tone: 'neutral' };
   }
@@ -36,26 +43,37 @@ export function stateBadge({ state, late, running, progress }: StateFacts): { te
     case 'disabled':
       return { text: t('flows.state.disabled'), tone: 'neutral' };
     default:
-      return late ? { text: t('flows.state.late'), tone: 'warn' } : { text: t('flows.state.healthy'), tone: 'ok' };
+      if (late) {
+        return { text: t('flows.state.late'), tone: 'warn' };
+      }
+
+      if (lastSuccessAt === null) {
+        return lastRunAt === null ? { text: t('flows.state.notChecked'), tone: 'neutral' } : { text: t('flows.state.noSuccess'), tone: 'warn' };
+      }
+
+      return { text: t('flows.state.healthy'), tone: 'ok' };
   }
 }
 
-export function StateBadge(facts: StateFacts) {
+// What the top bar counts: a flow that is paused or late, or whose checks never succeeded, needs the owner.
+export function needsAttention(flow: FlowSummary): boolean {
+  return flow.state === 'paused' || (flow.state === 'active' && !flow.running && stateBadge(flow).tone === 'warn');
+}
+
+// The badge; withPause puts a paused flow's reason in it, as the list's cards show it.
+export function StateBadge({ withPause = null, ...facts }: StateFacts & { withPause?: PauseReason | null }) {
   const badge = stateBadge(facts);
+  const reason = withPause === null ? undefined : pauseReasons[withPause];
+  if (facts.state === 'paused' && !facts.running && reason !== undefined) {
+    badge.text = t(reason);
+  }
+
   return (
     <span className={`badge ${badge.tone}`}>
       {facts.running ? <span className="spin" aria-hidden="true" /> : null}
       {badge.text}
     </span>
   );
-}
-
-export function pauseText(flow: { state: FlowState; pauseReason: PauseReason | null }): string | null {
-  if (flow.state !== 'paused') {
-    return null;
-  }
-
-  return flow.pauseReason === null ? t('flows.pause.unknown') : t(pauseReasons[flow.pauseReason]);
 }
 
 export function momentOrNever(moment: string | null): string {
@@ -113,8 +131,10 @@ export const slowPoll = 30000;
 
 // Reads again every 5 seconds while a run is in progress, else every 30, and only while the page is visible; a page
 // that becomes visible again reads at once. `loaded` changes with every answer, so the next read waits a full period.
-export function usePolling(poll: () => void, running: boolean, loaded: unknown, active = true): void {
+// One read at a time: a page shown again while a read is under way sends no second one.
+export function usePolling(poll: () => Promise<unknown>, running: boolean, loaded: unknown, active = true): void {
   const latest = useRef(poll);
+  const reading = useRef(false);
   useEffect(() => {
     latest.current = poll;
   });
@@ -124,17 +144,27 @@ export function usePolling(poll: () => void, running: boolean, loaded: unknown, 
       return;
     }
 
+    const read = () => {
+      if (reading.current) {
+        return;
+      }
+
+      reading.current = true;
+      void latest.current().finally(() => {
+        reading.current = false;
+      });
+    };
     const timer = window.setTimeout(
       () => {
         if (document.visibilityState !== 'hidden') {
-          latest.current();
+          read();
         }
       },
       running ? fastPoll : slowPoll,
     );
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        latest.current();
+        read();
       }
     };
     document.addEventListener('visibilitychange', onVisible);

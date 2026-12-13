@@ -117,6 +117,23 @@ export function listTemplates(): Promise<ApiAnswer<FlowTemplate[]>> {
   );
 }
 
+// A node type and the JSON Schema of its settings, where the ranges of its numbers and texts are declared.
+export type NodeTypeSchema = { key: string; settingsSchema: unknown };
+
+export function listNodeTypes(): Promise<ApiAnswer<NodeTypeSchema[]>> {
+  return call(
+    () => get('/api/node-types'),
+    async (response) => ((await response.json()) as { nodeTypes: NodeTypeSchema[] }).nodeTypes,
+  );
+}
+
+// The top bar reads the flows again when a screen announces that one was created, enabled or disabled.
+export const flowsChangedEvent = 'cretflow:flows-changed';
+
+export function announceFlowsChanged(): void {
+  window.dispatchEvent(new Event(flowsChangedEvent));
+}
+
 export function createFlow(flow: NewFlow): Promise<ApiAnswer<CreatedFlow>> {
   return call(() => sendJson('POST', base, flow), json<CreatedFlow>);
 }

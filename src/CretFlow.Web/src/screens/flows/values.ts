@@ -62,31 +62,82 @@ const settingPaths: Record<string, Field> = {
   'guard.percent': 'guardPercent',
 };
 
-// The ranges the node types declare (S-027); the server checks them again.
-type NumberRule = { minimum: number; maximum: number; message: MessageKey };
-const numberRules: Partial<Record<Field, NumberRule>> = {
-  daysBack: { minimum: 0, maximum: 90, message: 'flows.form.error.daysBack' },
-  daysAhead: { minimum: 1, maximum: 365, message: 'flows.form.error.daysAhead' },
-  intervalMinutes: { minimum: 1, maximum: 1440, message: 'flows.form.error.intervalMinutes' },
-  markerDelayMinutes: { minimum: 5, maximum: 1440, message: 'flows.form.error.markerDelayMinutes' },
-  guardMinimum: { minimum: 1, maximum: 10000, message: 'flows.form.error.guardMinimum' },
-  guardPercent: { minimum: 1, maximum: 100, message: 'flows.form.error.guardPercent' },
+// The ranges come from the node types' declared settings (GET /api/node-types), never from numbers copied here: a
+// field whose range is not declared is checked only for its form, and the server's own words name the range.
+export type Limit = { minimum: number; maximum: number };
+export type Limits = Partial<Record<Field, Limit>>;
+
+type Kind = 'days' | 'minutes' | 'events' | 'percent';
+const numberFields: Partial<Record<Field, Kind>> = {
+  daysBack: 'days',
+  daysAhead: 'days',
+  intervalMinutes: 'minutes',
+  markerDelayMinutes: 'minutes',
+  guardMinimum: 'events',
+  guardPercent: 'percent',
 };
 
+const numberTexts: Record<Kind, { plain: MessageKey; range: MessageKey }> = {
+  days: { plain: 'flows.form.error.days', range: 'flows.form.error.days.range' },
+  minutes: { plain: 'flows.form.error.minutes', range: 'flows.form.error.minutes.range' },
+  events: { plain: 'flows.form.error.events', range: 'flows.form.error.events.range' },
+  percent: { plain: 'flows.form.error.percent', range: 'flows.form.error.percent.range' },
+};
+
+const markFields = ['unansweredMark', 'tentativeMark', 'declinedMark'] as const;
+
 const fieldMessages: Partial<Record<Field, MessageKey>> = {
-  name: 'flows.form.error.name',
   sourceConnectionId: 'flows.form.error.source',
   targetConnectionId: 'flows.form.error.target',
-  unansweredMark: 'flows.form.error.mark',
-  tentativeMark: 'flows.form.error.mark',
-  declinedMark: 'flows.form.error.mark',
   detailLevel: 'flows.form.error.choice',
   privateAppointments: 'flows.form.error.choice',
   reminders: 'flows.form.error.choice',
 };
 
-export const nameMaximumLength = 60;
-export const markMaximumLength = 8;
+// The declared ranges of the form's fields: an integer's minimum and maximum, a text's length.
+export function limitsOf(nodeTypes: { settingsSchema: unknown }[]): Limits {
+  const limits: Limits = {};
+  const visit = (schema: unknown, path: string) => {
+    const properties = (schema as { properties?: Record<string, unknown> } | null)?.properties;
+    if (properties === undefined || properties === null || typeof properties !== 'object') {
+      return;
+    }
+
+    for (const [name, property] of Object.entries(properties)) {
+      const setting = property as { type?: unknown; minimum?: unknown; maximum?: unknown; minLength?: unknown; maxLength?: unknown };
+      const field = settingPaths[path + name];
+      if (setting.type === 'object') {
+        visit(setting, `${path}${name}.`);
+      } else if (field !== undefined && setting.type === 'integer' && typeof setting.minimum === 'number' && typeof setting.maximum === 'number') {
+        limits[field] = { minimum: setting.minimum, maximum: setting.maximum };
+      } else if (field !== undefined && setting.type === 'string' && typeof setting.maxLength === 'number') {
+        limits[field] = { minimum: typeof setting.minLength === 'number' ? setting.minLength : 1, maximum: setting.maxLength };
+      }
+    }
+  };
+
+  for (const type of nodeTypes) {
+    visit(type.settingsSchema, '');
+  }
+
+  return limits;
+}
+
+// The form's words for a field, with its declared range when there is one.
+function formMessage(field: Field, limits: Limits): string | undefined {
+  const limit = limits[field];
+  const kind = numberFields[field];
+  if (kind !== undefined) {
+    return limit === undefined ? t(numberTexts[kind].plain) : t(numberTexts[kind].range, limit);
+  }
+
+  if ((markFields as readonly Field[]).includes(field)) {
+    return limit === undefined ? t('flows.form.error.mark') : t('flows.form.error.mark.range', limit);
+  }
+
+  const key = fieldMessages[field];
+  return key === undefined ? undefined : t(key);
+}
 
 export function valuesOf(settings: TemplateSettings, name = '', sourceConnectionId = '', targetConnectionId = ''): FormValues {
   return {
@@ -127,10 +178,11 @@ export function settingsOf(values: FormValues): TemplateSettings {
   };
 }
 
-// The form's own checks, before anything is sent.
-export function checkValues(values: FormValues, withName: boolean): Errors {
+// The form's own checks, before anything is sent: a name, the connections, whole numbers and one-line marks, each
+// inside its declared range where one is known.
+export function checkValues(values: FormValues, withName: boolean, limits: Limits): Errors {
   const errors: Errors = {};
-  if (withName && (values.name.trim() === '' || values.name.trim().length > nameMaximumLength)) {
+  if (withName && values.name.trim() === '') {
     errors.name = t('flows.form.error.name');
   }
 
@@ -142,26 +194,35 @@ export function checkValues(values: FormValues, withName: boolean): Errors {
     errors.targetConnectionId = t('flows.form.error.target');
   }
 
-  for (const [field, rule] of Object.entries(numberRules) as [Field, NumberRule][]) {
+  for (const field of Object.keys(numberFields) as Field[]) {
     if (field === 'markerDelayMinutes' && !values.markerEnabled) {
       continue;
     }
 
-    const text = values[field].trim();
+    const text = String(values[field]).trim();
+    const limit = limits[field];
     const value = Number(text);
-    if (!/^\d+$/.test(text) || value < rule.minimum || value > rule.maximum) {
-      errors[field] = t(rule.message);
+    if (!/^\d+$/.test(text) || (limit !== undefined && (value < limit.minimum || value > limit.maximum))) {
+      errors[field] = formMessage(field, limits);
     }
   }
 
-  for (const field of ['unansweredMark', 'tentativeMark', 'declinedMark'] as const) {
+  for (const field of markFields) {
     const mark = values[field];
-    if (mark.trim() === '' || mark.length > markMaximumLength) {
-      errors[field] = t('flows.form.error.mark');
+    const limit = limits[field];
+    const length = [...mark].length;
+    if (mark.trim() === '' || [...mark].some(isControl) || (limit !== undefined && (length < limit.minimum || length > limit.maximum))) {
+      errors[field] = formMessage(field, limits);
     }
   }
 
   return errors;
+}
+
+// The control characters and the line and paragraph separators, which a one-line mark cannot hold.
+function isControl(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0;
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
 }
 
 // The form field a problem's path names: "settings.daysAhead" from create, "definition.nodes[0].settings.daysAhead"
@@ -182,8 +243,9 @@ export function fieldOfPath(path: string, definition?: FlowDefinition): Field | 
   return settingPaths[setting];
 }
 
-// A refusal's problems, each at its field in the form's own words, and the rest as the server wrote them.
-export function errorsOfProblem(problem: Problem, definition?: FlowDefinition): { errors: Errors; other: string[] } {
+// A refusal's problems, each at its field in the form's own words when the form knows the field's range, else in the
+// server's words; problems of other fields as the server wrote them.
+export function errorsOfProblem(problem: Problem, limits: Limits, definition?: FlowDefinition): { errors: Errors; other: string[] } {
   const errors: Errors = {};
   const other: string[] = [];
   const issues: DefinitionProblem[] =
@@ -198,21 +260,20 @@ export function errorsOfProblem(problem: Problem, definition?: FlowDefinition): 
         other.push(issue.message);
       }
     } else if (errors[field] === undefined) {
-      errors[field] = fieldMessage(field, issue.message);
+      errors[field] = fieldMessage(field, issue.message, limits);
     }
   }
 
   return { errors, other };
 }
 
-function fieldMessage(field: Field, serverMessage: string): string {
-  const rule = numberRules[field];
-  if (rule !== undefined) {
-    return t(rule.message);
+function fieldMessage(field: Field, serverMessage: string, limits: Limits): string {
+  const known = limits[field] !== undefined || fieldMessages[field] !== undefined;
+  if (!known && serverMessage !== '') {
+    return serverMessage;
   }
 
-  const key = fieldMessages[field];
-  return key === undefined ? serverMessage : t(key);
+  return formMessage(field, limits) ?? (serverMessage === '' ? t('flows.form.error.name') : serverMessage);
 }
 
 // The template's settings in a flow's definition: every node's settings by name, and the flow's own (the guard). The
