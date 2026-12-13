@@ -719,6 +719,36 @@ describe('Activity', () => {
     expect(page.querySelector('.act-nochange')).toBeNull();
   });
 
+  // Added in the review: a title or location without its value after the change reads "not kept", never empty.
+  it('showItems_TitleAndLocationWhoseNewValueWasNotKept_ReadNotKept', async () => {
+    // Arrange
+    const notKept = item({
+      action: 'updated',
+      title: null,
+      fields: [
+        { field: 'title', before: 'Contoso review', after: null, beforeKept: true },
+        { field: 'location', before: 'Room 1', after: null, beforeKept: true },
+      ],
+    });
+    server({
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry()], next: null } },
+      [`GET /api/runs/${runId}`]: { status: 200, body: runWithItems([notKept]) },
+    });
+    const page = await renderAt('/activity');
+
+    // Act
+    await click(button(page, 'Show items'));
+
+    // Assert
+    expect(sentences(page)).toEqual(['An event: location changed']);
+    const values = [...page.querySelectorAll('.act-field dd')].map((element) => element.textContent);
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      expect(value).toContain('not kept');
+      expect(value).not.toContain('none');
+    }
+  });
+
   it('poll_RunInProgress_ReadsTheFirstPageAgainAfterFiveSeconds', async () => {
     // Arrange
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
