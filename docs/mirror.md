@@ -133,9 +133,9 @@ account, as the current development version reads them:
 
 An appointment that could not be read or written is tried again at a later
 run, read again from Microsoft 365 so that a change made in the meantime is
-the one written: after 1 minute, then 2, 4, 8, 16 and 32 minutes, then every
-hour. An appointment deleted in the meantime removes its mirror. After the
-eighth failure CretFlow stops trying and lists the appointment's date and
+the one written: at the first run after 1 minute, then after 2, 4, 8, 16, 32
+and 60 minutes. An appointment deleted in the meantime removes its mirror.
+After the eighth failure CretFlow stops trying and lists the appointment's date and
 error code under the flow's attention item; trying again starts the count
 from the beginning, at once. At most 50 appointments are tried again in one
 run.

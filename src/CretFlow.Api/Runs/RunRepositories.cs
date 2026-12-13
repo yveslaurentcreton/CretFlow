@@ -28,6 +28,9 @@ internal interface IRetryItemRepository
 
     Task<IReadOnlyList<RetryItem>> ListAbandonedAsync(Guid flowId, CancellationToken cancellationToken);
 
+    // The flow's abandoned items as stored, the one given left out.
+    Task<int> CountAbandonedAsync(Guid flowId, Guid except, CancellationToken cancellationToken);
+
     void Add(RetryItem item);
 
     void Remove(RetryItem item);
@@ -90,6 +93,9 @@ internal sealed class RetryItemRepository(CretFlowDbContext database) : IRetryIt
 
     public async Task<IReadOnlyList<RetryItem>> ListAbandonedAsync(Guid flowId, CancellationToken cancellationToken) =>
         await _database.RetryItems.Where(item => item.FlowId == flowId && item.Abandoned).ToListAsync(cancellationToken);
+
+    public Task<int> CountAbandonedAsync(Guid flowId, Guid except, CancellationToken cancellationToken) =>
+        _database.RetryItems.CountAsync(item => item.FlowId == flowId && item.Abandoned && item.Id != except, cancellationToken);
 
     public void Add(RetryItem item) => _database.RetryItems.Add(item);
 

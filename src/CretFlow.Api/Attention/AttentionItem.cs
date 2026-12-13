@@ -126,12 +126,11 @@ internal sealed record AttentionDetails
 
     public string? Action { get; init; }
 
-    public IReadOnlyList<AttentionFailedItem>? FailedItems { get; init; }
+    // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042).
+    // The item stores the number only, never a list, so its details stay within their limit; the list is built from the
+    // subject's own records when it is read.
+    public int? Count { get; init; }
 }
-
-// One abandoned item of a flow: its retry item, the code of its last failure (a step and a type or a provider's code,
-// never content) and the start of its event when the run knew it.
-internal sealed record AttentionFailedItem(Guid RetryItemId, string ErrorCode, DateTime? EventStartUtc);
 
 // The actions that resolve an item, as the API names them.
 internal static class AttentionActions

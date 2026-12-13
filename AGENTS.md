@@ -711,12 +711,15 @@ catalogue and the endpoints.
   was empty and that retried items is recorded with the reason `retry`. The
   backoff is 1 minute, doubling, at most 1 hour; the eighth failure
   (`RetryItem.MaximumAttempts`) abandons the item, and `FlowFailureAttention`
-  adds it to the flow's `flow.itemFailed` attention item (one entry per
-  abandoned item: its code and its event's start) in the same save; an
-  abandoned item that is later applied or settled leaves the entry, and the
-  last one resolves the item. `POST /api/flows/{id}/retry-items/retry` resets
-  every abandoned item to attempt 0, due now, resolves the item and makes an
-  active flow due now (`204`, `404`).
+  raises the flow's `flow.itemFailed` attention item in the same save. The
+  item stores only the number of abandoned items (`AttentionDetails.Count`),
+  so its details stay within their 2,000 characters; `FlowAttentionSubjects`
+  builds the list's `failedItems` (each one's code and its event's start)
+  from the retry set when the list is read. An abandoned item that is later
+  applied or settled is no longer counted, and the last one resolves the
+  item. `POST /api/flows/{id}/retry-items/retry` resets every abandoned item
+  to attempt 0, due now, resolves the item and makes an active flow due now
+  (`204`, `404`; a flow being deleted `409` `flowDeleting`).
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
   except `ThrottleBudgetSpent`; the cursor stays. A pause for `GoogleQuota`
   raises `flow.googleUsageLimit` (provider code `quotaExceeded`) in the same
