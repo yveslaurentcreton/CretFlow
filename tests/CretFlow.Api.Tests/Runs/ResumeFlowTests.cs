@@ -64,6 +64,38 @@ public sealed class ResumeFlowTests : IDisposable
         Assert.Equal(FlowState.Paused, (await _world.FlowAsync(flowId)).State);
     }
 
+    // A flow being deleted is neither resumed nor made to try its items again: its retry items stay as they are.
+    [Theory]
+    [InlineData("resume", "notPaused")]
+    [InlineData("retry-items/retry", "flowDeleting")]
+    public async Task Post_FlowBeingDeleted_AnswersConflictAndChangesNothing(string action, string reason)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await _world.ActiveFlowAsync();
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        _world.Source.ReadOne = key => SyntheticSource.Upsert(key, "Contoso planning", RunWorld.At(14, 10));
+        _world.Target.Script = (_, _) => Task.FromResult<ApplyOutcome?>(new ApplyOutcome.Failed("google.503"));
+        for (var attempt = 1; attempt <= Api.Runs.RetryItem.MaximumAttempts; attempt++)
+        {
+            await _world.RunAsync(flowId);
+            _world.Clock.Advance(TimeSpan.FromHours(1));
+        }
+
+        await _world.ChangeFlowAsync(flowId, flow => flow.StartDeleting(DeletionChoice.Remove));
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/{action}");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await FlowManagementSeed.JsonAsync(response);
+        Assert.Equal((reason, "deleting"), (problem.GetProperty("reason").GetString(), problem.GetProperty("state").GetString()));
+        var retry = Assert.Single(await _world.RetryItemsAsync(flowId));
+        Assert.Equal((Api.Runs.RetryItem.MaximumAttempts, true), (retry.Attempts, retry.Abandoned));
+        Assert.Equal(FlowState.Deleting, (await _world.FlowAsync(flowId)).State);
+    }
+
     [Theory]
     [InlineData("resume")]
     [InlineData("retry-items/retry")]

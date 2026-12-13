@@ -53,7 +53,7 @@ internal sealed partial class ResumeFlow(
 }
 
 // Tries every abandoned item of a flow again (REQ-042): each from attempt 0 and due now, the flow's item for them
-// resolved, and an active flow due now, all in one save.
+// resolved, and an active flow due now, all in one save. A flow being deleted answers flowDeleting.
 internal sealed partial class RetryAbandonedItems(
     IFlowRepository flows,
     IRetryItemRepository retryItems,
@@ -78,6 +78,13 @@ internal sealed partial class RetryAbandonedItems(
         if (flow is null)
         {
             return new RetrySetOutcome.NotFound();
+        }
+
+        // A flow being deleted removes its mirrors and then itself: nothing is tried again for it.
+        if (flow.State is FlowState.Deleting)
+        {
+            _unitOfWork.DiscardChanges();
+            return new RetrySetOutcome.FlowDeleting(flow.State);
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -114,6 +121,8 @@ internal abstract record RetrySetOutcome
 
     public sealed record NotPaused(FlowState State, PauseReason? PauseReason) : RetrySetOutcome;
 
+    public sealed record FlowDeleting(FlowState State) : RetrySetOutcome;
+
     // Another writer saved the flow twice while it was changed.
     public sealed record Conflict : RetrySetOutcome;
 }
@@ -148,11 +157,14 @@ internal static class RetrySetEndpoints
 {
     public const string NotPaused = "notPaused";
 
+    public const string FlowDeleting = "flowDeleting";
+
     public static IServiceCollection AddRetrySet(this IServiceCollection services)
     {
         services.AddScoped<FlowFailureAttention>();
         services.AddScoped<ResumeFlow>();
         services.AddScoped<RetryAbandonedItems>();
+        services.AddScoped<Attention.IAttentionSubjects, FlowAttentionSubjects>();
         return services;
     }
 
@@ -181,6 +193,14 @@ internal static class RetrySetEndpoints
                 ["reason"] = NotPaused,
                 ["state"] = ConnectionApiValues.Of(notPaused.State),
                 ["pauseReason"] = ConnectionApiValues.Of(notPaused.PauseReason),
+            }),
+        RetrySetOutcome.FlowDeleting deleting => TypedResults.Problem(
+            title: "The flow is being deleted.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?>
+            {
+                ["reason"] = FlowDeleting,
+                ["state"] = ConnectionApiValues.Of(deleting.State),
             }),
         RetrySetOutcome.Conflict => TypedResults.Problem(
             title: "The flow changed while this request ran. Reload it and try again.",
