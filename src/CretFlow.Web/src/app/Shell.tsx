@@ -51,7 +51,7 @@ export function Shell({ owner, onSessionEnded }: { owner: Owner; onSessionEnded:
 function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owner: Owner; onSessionEnded: () => void }) {
   switch (screen) {
     case 'overview':
-      return <Overview />;
+      return <Overview onSessionEnded={onSessionEnded} />;
     case 'flows':
       return <Flows onSessionEnded={onSessionEnded} />;
     case 'connections':

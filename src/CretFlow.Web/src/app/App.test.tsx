@@ -67,6 +67,45 @@ function currentNavLink(page: HTMLElement): string | undefined {
   return page.querySelector('.nav a[aria-current="page"]')?.textContent ?? undefined;
 }
 
+const flowId = '00000000-0000-0000-0000-000000000041';
+const otherFlowId = '00000000-0000-0000-0000-000000000042';
+const thirdFlowId = '00000000-0000-0000-0000-000000000043';
+const fourthFlowId = '00000000-0000-0000-0000-000000000044';
+
+// One line of GET /api/flows.
+function flowLine(overrides: Record<string, unknown> = {}) {
+  return {
+    id: flowId,
+    name: 'Contoso to Clients',
+    state: 'active',
+    pauseReason: null,
+    pausedAt: null,
+    sourceConnectionId: '00000000-0000-0000-0000-000000000011',
+    sourceConnectionLabel: 'Contoso',
+    targetConnectionId: '00000000-0000-0000-0000-000000000021',
+    targetConnectionLabel: 'Personal Google',
+    targetCalendarName: 'Clients',
+    lastRunAt: '2026-12-10T09:58:00Z',
+    lastSuccessAt: '2026-12-10T09:58:00Z',
+    lastChangeAt: '2026-12-10T09:40:00Z',
+    mirroredCount: 184,
+    unansweredCount: 2,
+    late: false,
+    lastRebaselineAt: '2026-12-10T03:00:00Z',
+    running: false,
+    progress: null,
+    ...overrides,
+  };
+}
+
+async function settle() {
+  for (let round = 0; round < 6; round++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
 const attentionItem = {
   id: '00000000-0000-0000-0000-000000000021',
   kind: 'connection.reauthorizationRequired',
@@ -123,18 +162,96 @@ describe('App', () => {
     expect(document.title).toBe('CretFlow · Activity');
   });
 
-  it('render_SessionAtRoot_ShowsTheEmptyOverview', async () => {
+  it('render_SessionAtRootWithoutFlows_ShowsTheEmptyOverview', async () => {
     // Arrange
-    serverAnswers({ status: 200, body: owner });
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/flows': { status: 200, body: { flows: [] } } });
 
     // Act
     const page = await renderAt('/');
+    await settle();
 
     // Assert
     expect(currentNavLink(page)).toBe('Overview');
     expect(page.querySelector('h1')?.textContent).toBe('Overview');
     expect(page.querySelectorAll('.stat')).toHaveLength(4);
-    expect(page.querySelector('.empty h2')?.textContent).toBe('No flows yet');
+    expect(page.querySelector('.empty h2')?.textContent).toBe('Mirror your first calendar');
+    expect(page.querySelector('.empty a[href="/flows/new"]')?.textContent).toBe('New flow');
+    expect(page.querySelector('.health')?.textContent).toBe('No flows yet');
+  });
+
+  it('render_OverviewWithFlows_ShowsTheirCardsAndSaysNothingOfNoFlows', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'GET /api/flows': { status: 200, body: { flows: [flowLine(), flowLine({ id: otherFlowId, name: 'Fabrikam to Clients', state: 'paused', pauseReason: 'removalsHeld' })] } },
+    });
+
+    // Act
+    const page = await renderAt('/');
+    await settle();
+
+    // Assert
+    expect(page.textContent).not.toContain('No flows yet');
+    expect(page.textContent).not.toContain('nothing has run');
+    const cards = [...page.querySelectorAll<HTMLAnchorElement>('main a.flow-card')];
+    expect(cards.map((card) => card.getAttribute('href'))).toEqual([`/flows/${flowId}`, `/flows/${otherFlowId}`]);
+    expect(cards.map((card) => card.querySelector('.badge')?.textContent)).toEqual(['Healthy', 'Paused: waiting for confirmation']);
+    expect(page.querySelector('main .section-head .muted')?.textContent).toBe('2 flows');
+    expect(page.querySelector('main .section-head a')?.getAttribute('href')).toBe('/flows');
+  });
+
+  it('render_TopBarWithFlows_SaysWhatTheListSupports', async () => {
+    // Arrange
+    server({
+      'GET /api/session': { status: 200, body: owner },
+      'GET /api/flows': {
+        status: 200,
+        body: {
+          flows: [
+            flowLine(),
+            flowLine({ id: otherFlowId, state: 'paused', pauseReason: 'googleQuota' }),
+            flowLine({ id: thirdFlowId, late: true }),
+            flowLine({ id: fourthFlowId, state: 'disabled' }),
+          ],
+        },
+      },
+    });
+
+    // Act
+    const page = await renderAt('/connections');
+    await settle();
+
+    // Assert
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['2 need attention', '1 healthy', '1 disabled']);
+  });
+
+  it('render_TopBarFlowsUnreadable_MakesNoClaim', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/flows': { status: 500 } });
+
+    // Act
+    const page = await renderAt('/settings');
+    await settle();
+
+    // Assert
+    expect(page.querySelector('.health')).toBeNull();
+  });
+
+  it('render_TopBarFlowCreated_ReadsTheFlowsAgain', async () => {
+    // Arrange
+    let flows: unknown[] = [];
+    server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/flows': () => ({ status: 200, body: { flows } }) });
+    const page = await renderAt('/settings');
+    await settle();
+    expect(page.querySelector('.health')?.textContent).toBe('No flows yet');
+    flows = [flowLine({ state: 'disabled' })];
+
+    // Act
+    await act(async () => window.dispatchEvent(new Event('cretflow:flows-changed')));
+    await settle();
+
+    // Assert
+    expect(page.querySelector('.health')?.textContent).toBe('1 disabled');
   });
 
   it('render_OpenAttentionItems_ListsThemOnTheOverviewWithCodeAndTimesAndCountsThemOnConnections', async () => {
@@ -142,10 +259,12 @@ describe('App', () => {
     server({
       'GET /api/session': { status: 200, body: owner },
       'GET /api/attention?state=open': { status: 200, body: { items: [attentionItem] } },
+      'GET /api/flows': { status: 200, body: { flows: [] } },
     });
 
     // Act
     const page = await renderAt('/');
+    await settle();
 
     // Assert
     const items = page.querySelectorAll('.attention-item');
