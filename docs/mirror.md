@@ -126,6 +126,19 @@ account, as the current development version reads them:
   as Google asks), at most 5 minutes in one run, and continues at the next run.
   When Google's daily usage limit is reached, or the target calendar is gone,
   or the Google connection needs re-authorization, the flow pauses.
+  A flow paused for the usage limit makes no request to Google until you
+  resume it; it then runs at once.
+
+## When an appointment fails
+
+An appointment that could not be read or written is tried again at a later
+run, read again from Microsoft 365 so that a change made in the meantime is
+the one written: after 1 minute, then 2, 4, 8, 16 and 32 minutes, then every
+hour. An appointment deleted in the meantime removes its mirror. After the
+eighth failure CretFlow stops trying and lists the appointment's date and
+error code under the flow's attention item; trying again starts the count
+from the beginning, at once. At most 50 appointments are tried again in one
+run.
 
 ## What CretFlow keeps
 

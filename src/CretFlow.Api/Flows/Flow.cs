@@ -159,6 +159,9 @@ internal sealed class Flow
         NextDueAt = nextDueAt;
     }
 
+    // The owner wants the next run now: after a resume, or to try abandoned items again.
+    public void MakeDue(DateTime now) => NextDueAt = now;
+
     // Stores the trigger's new cursor once every item of its batch is applied or in the retry set. After a
     // re-baseline, both of its times are given; otherwise neither.
     public void MoveCursor(string cursorJson, DateTime? rebaselinedAt, DateTime? nextRebaselineAt)

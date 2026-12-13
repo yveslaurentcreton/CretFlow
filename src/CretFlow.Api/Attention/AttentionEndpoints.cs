@@ -49,6 +49,7 @@ internal static class AttentionEndpoints
                 Scope = details.Scope,
                 TestingHint = details.TestingHint ?? false,
                 SecretExpiresOn = details.SecretExpiresOn,
+                FailedItems = details.FailedItems?.Select(failed => new ListAttentionItemsResponse.FailedItem(failed.ErrorCode, failed.EventStartUtc)).ToList(),
             },
             Explanation = described.Description is { Explanation: { } explanation } description
                 ? new ListAttentionItemsResponse.ProviderExplanation(explanation, description.ExplanationAction, description.GuideSection)
@@ -99,7 +100,11 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
         public required bool TestingHint { get; init; }
 
         public required DateOnly? SecretExpiresOn { get; init; }
+
+        public IReadOnlyList<FailedItem>? FailedItems { get; init; }
     }
+
+    internal sealed record FailedItem(string ErrorCode, DateTime? EventStartUtc);
 
     internal sealed record ProviderExplanation(string Text, string? Action, string? GuideSection);
 

@@ -23,6 +23,11 @@ internal interface IRetryItemRepository
 {
     Task<RetryItem?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
 
+    // The flow's items that are not abandoned and whose next attempt has passed, the longest due first.
+    Task<IReadOnlyList<RetryItem>> ListDueAsync(Guid flowId, DateTime now, int limit, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RetryItem>> ListAbandonedAsync(Guid flowId, CancellationToken cancellationToken);
+
     void Add(RetryItem item);
 
     void Remove(RetryItem item);
@@ -74,6 +79,17 @@ internal sealed class RetryItemRepository(CretFlowDbContext database) : IRetryIt
 
     public Task<RetryItem?> FindAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken) =>
         _database.RetryItems.FirstOrDefaultAsync(item => item.FlowId == flowId && item.SourceKey == sourceKey, cancellationToken);
+
+    public async Task<IReadOnlyList<RetryItem>> ListDueAsync(Guid flowId, DateTime now, int limit, CancellationToken cancellationToken) =>
+        await _database.RetryItems
+            .Where(item => item.FlowId == flowId && !item.Abandoned && item.NextAttemptAt <= now)
+            .OrderBy(item => item.NextAttemptAt)
+            .ThenBy(item => item.SourceKey)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<RetryItem>> ListAbandonedAsync(Guid flowId, CancellationToken cancellationToken) =>
+        await _database.RetryItems.Where(item => item.FlowId == flowId && item.Abandoned).ToListAsync(cancellationToken);
 
     public void Add(RetryItem item) => _database.RetryItems.Add(item);
 

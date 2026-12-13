@@ -10,6 +10,7 @@ internal static class RunsServiceCollectionExtensions
         services.AddSingleton<RunProgress>();
         services.AddSingleton<IRunHooks, NoRunHooks>();
         services.AddRunSteps();
+        services.AddRetrySet();
         services.AddScoped<ExecuteRun>();
         services.AddScheduler();
         return services;

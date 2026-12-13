@@ -20,6 +20,7 @@ internal static class FlowEndpoints
         flows.MapPut("/{id:guid}/definition", SaveDefinitionAsync);
         flows.MapGet("/{id:guid}/versions", ListVersionsAsync);
         flows.MapRunNow();
+        flows.MapRetrySet();
         endpoints.MapFlowManagementEndpoints(flows);
         return endpoints;
     }
