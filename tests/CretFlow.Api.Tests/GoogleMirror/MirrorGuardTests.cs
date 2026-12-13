@@ -395,6 +395,119 @@ public sealed class MirrorGuardTests
         Assert.Equal(events.Order(StringComparer.Ordinal), (await world.World.LinksAsync(world.FlowId)).Select(link => link.SourceKey).Order(StringComparer.Ordinal));
     }
 
+    // A kill after a confirmed candidate's mirror was deleted and before its link was saved: the old delta link stays,
+    // the next re-baseline lacks the event again, reads it again and finishes the removal (Google's 404 on the delete
+    // counts as done).
+    [Fact]
+    public async Task Rebaseline_ProcessKilledAfterACandidatesMirrorWasDeleted_TheNextRunConfirmsItAgainAndFinishesTheRemoval()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var ids = Enumerable.Range(0, 10).Select(index => world.Graph.Add($"Contoso review {index}", Start(index), TimeSpan.FromHours(1))).ToList();
+        await world.RunExpectingAsync();
+        await NextRebaselineAsync(world);
+        var cursorBefore = (await world.World.FlowAsync(world.FlowId)).CursorJson;
+        world.Graph.Delete(ids[0]);
+        world.Graph.Delete(ids[1]);
+        var kill = ProcessKill.At(world.World, RunHook.AfterTargetWrite, occurrence: 1);
+        await Assert.ThrowsAsync<ProcessKilledException>(() => world.RunAsync());
+        world.World.AtHook = null;
+        world.World.RestartOn(kill.Copy!);
+        Assert.Equal(cursorBefore, (await world.World.FlowAsync(world.FlowId)).CursorJson);
+        Assert.Equal(10, (await world.World.LinksAsync(world.FlowId)).Count);
+
+        // Act
+        var reads = await GraphReadsByIdDuringAsync(world, () => world.RunExpectingAsync());
+
+        // Assert
+        Assert.Equal(ids.Take(2).Order(StringComparer.Ordinal), reads.Order(StringComparer.Ordinal));
+        Assert.NotEqual(cursorBefore, (await world.World.FlowAsync(world.FlowId)).CursorJson);
+        Assert.Equal(8, world.Visible.Count);
+        Assert.Equal(ids.Skip(2).Order(StringComparer.Ordinal), (await world.World.LinksAsync(world.FlowId)).Select(link => link.SourceKey).Order(StringComparer.Ordinal));
+    }
+
+    // A kill while a run that the guard will hold is in progress writes nothing: after the restart the flow is active
+    // with its old cursor and no marks, and the next run holds again. The hold itself is all on disk: after another
+    // restart "Remove them" lets the next run remove the 30 mirrors.
+    [Fact]
+    public async Task HeldRun_ProcessKilledBeforeItsFinish_LeavesNothingAndTheHoldThatFollowsSurvivesARestart()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var (singles, _, _) = Seed100(world);
+        await world.RunExpectingAsync();
+        await NextRebaselineAsync(world);
+        var cursorBefore = (await world.World.FlowAsync(world.FlowId)).CursorJson;
+        foreach (var id in singles.Take(30))
+        {
+            world.Graph.Delete(id);
+        }
+
+        var kill = ProcessKill.At(world.World, RunHook.AfterBatchRead);
+        await Assert.ThrowsAsync<ProcessKilledException>(() => world.RunAsync());
+        world.World.AtHook = null;
+        world.World.RestartOn(kill.Copy!);
+        var afterKill = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Active, cursorBefore), (afterKill.State, afterKill.CursorJson));
+        Assert.DoesNotContain(await world.World.LinksAsync(world.FlowId), link => link.HeldForRemovalAt is not null || link.State != LinkState.Active);
+
+        // Act
+        await world.RunExpectingAsync(RunOutcome.Held);
+        world.World.Restart(TimeSpan.FromMinutes(5));
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        var held = Assert.Single(await AttentionItemsAsync(browser));
+        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/held-removals/remove");
+        await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal(30, held.GetProperty("details").GetProperty("count").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.Equal(70, world.Visible.Count);
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Active, false), (flow.State, flow.GuardWaivedForNextRun));
+        Assert.DoesNotContain(await world.World.LinksAsync(world.FlowId), link => link.HeldForRemovalAt is not null);
+    }
+
+    // A re-baseline whose read fails after its first page has no snapshot: the run fails, nothing is a candidate, no
+    // event is read by id, no mirror is touched and the old cursor stays.
+    [Fact]
+    public async Task Rebaseline_ReadFailsAfterItsFirstPage_MakesNoCandidateAndTouchesNothing()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        Seed100(world);
+        await world.RunExpectingAsync();
+        await NextRebaselineAsync(world);
+        var cursorBefore = (await world.World.FlowAsync(world.FlowId)).CursorJson;
+        var deltaRequests = 0;
+        world.Graph.WhileInFlight = (request, _) =>
+        {
+            if (request.Call == GraphCall.Delta && Interlocked.Increment(ref deltaRequests) == 2)
+            {
+                world.Graph.FailNext(GraphFault.Forbidden, GraphCall.Delta);
+            }
+
+            return Task.CompletedTask;
+        };
+
+        // Act
+        Run? run = null;
+        var reads = await GraphReadsByIdDuringAsync(world, async () =>
+        {
+            var google = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync(RunOutcome.Failed));
+            Assert.Empty(google);
+        });
+
+        // Assert
+        Assert.Equal(2, deltaRequests);
+        Assert.Empty(reads);
+        Assert.Empty(await world.ItemsAsync(run!));
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal((FlowState.Active, cursorBefore), (flow.State, flow.CursorJson));
+        Assert.All(await world.World.LinksAsync(world.FlowId), link => Assert.Equal((LinkState.Active, (DateTime?)null), (link.State, link.HeldForRemovalAt)));
+        Assert.Equal(100, world.Visible.Count);
+    }
+
     private static DateTime Start(int index) => Today.AddDays(2).AddHours(8 + (index * 12));
 
     // 80 single events and a daily series of 20 occurrences, all inside the window.
