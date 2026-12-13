@@ -66,8 +66,14 @@ public sealed class Microsoft365AuthorizationProfile : IAuthorizationProfile
             : new AuthorizationRedirect(RegisteredLocalhostRedirect, RegisteredLocalhostRedirect, RedirectCompletion.PasteBack);
     }
 
-    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings) =>
-        FrozenSet.Create(StringComparer.Ordinal, Microsoft365Scopes.OfflineAccess, Microsoft365Scopes.OpenId, Microsoft365Scopes.CalendarsReadBasic);
+    // Calendars.Read replaces Calendars.ReadBasic for the detail level "full"; it is never required beside it, since a
+    // grant of Calendars.Read does not count as Calendars.ReadBasic.
+    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings, CalendarDetail calendarDetail) =>
+        FrozenSet.Create(
+            StringComparer.Ordinal,
+            Microsoft365Scopes.OfflineAccess,
+            Microsoft365Scopes.OpenId,
+            calendarDetail is CalendarDetail.Full ? Microsoft365Scopes.CalendarsRead : Microsoft365Scopes.CalendarsReadBasic);
 
     // Calendars.Read replaces Calendars.ReadBasic when the connection requires it (detail level "full", M-003).
     // Nothing for another resource.

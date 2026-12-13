@@ -14,8 +14,9 @@ public interface IAuthorizationProfile
 
     AuthorizationRedirect GetRedirect(ProviderSettings settings, Uri publicUrl);
 
-    // The scopes a new connection with these settings must be granted; stored as the connection's required scopes.
-    IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings);
+    // The scopes a connection with these settings must be granted for the calendar detail its flows read; stored as
+    // the connection's required scopes.
+    IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings, CalendarDetail calendarDetail);
 
     // The scopes to ask for, given the connection's required scopes; granted scopes are reported in the same form.
     IReadOnlyList<string> GetRequestedScopes(ProviderSettings settings, IReadOnlySet<string> requiredScopes);

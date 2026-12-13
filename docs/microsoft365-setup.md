@@ -171,6 +171,16 @@ Graph, delegated)**, each marked **Required**:
 Calendars.Read takes the place of Calendars.ReadBasic only when a flow on the
 connection uses the detail level “Full”. Add it only then.
 
+A flow switched to the detail level “Full” on a connection that holds only
+Calendars.ReadBasic is not saved: the connection must first be re-authorized
+for Calendars.Read, after you add that permission to the app registration.
+Until that sign-in succeeds, the flow keeps running with its previous
+settings, and a sign-in that does not grant Calendars.Read changes nothing.
+After it, the connection asks for Calendars.Read in place of
+Calendars.ReadBasic.
+A connection goes back to Calendars.ReadBasic only when no flow on it uses
+the detail level “Full” any more.
+
 A new registration may already list `User.Read`. CretFlow does not ask for it;
 you can leave it or remove it.
 

@@ -278,6 +278,11 @@ endpoints under `/api/connections`.
   decrypt to `ReauthorizationRequired` with reason `keysMissing`, and connects
   one set aside for that reason again once they decrypt. It never deletes or
   overwrites a stored value.
+- Connection responses carry `usedBy`, the flows that use the connection
+  (`IConnectionUsage`, answered by the Flows part's `FlowConnectionUsage` from
+  the connections named in each flow's definition); one in use is not removed.
+  Creating a flow, saving a definition and removing a connection check how
+  the connections are used and write under `ConnectionUseGate`, one at a time.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
   entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
@@ -309,7 +314,14 @@ endpoints under `/api/connections`.
   (`POST /api/connections/{id}/authorization`) stores a pending authorization
   with the SHA-256 of a random `state` and of the browser binding cookie
   `CretFlow.Authorization`, and the PKCE verifier protected; app details given
-  for a re-authorization take effect only on success. Their secret is an
+  for a re-authorization take effect only on success, and so do new required
+  scopes: an optional `calendarDetail` (`basic`, `full`; without it the
+  connection's current one) goes to `IAuthorizationProfile.GetRequiredScopes`,
+  for which Microsoft 365 requires `Calendars.Read` in place of
+  `Calendars.ReadBasic` at `full`, and a change of the required scopes makes
+  a `ConnectionReconfiguration` applied only when the sign-in succeeds;
+  `basic` while a flow at detail level `full` reads the connection is `409`
+  `fullDetailInUse` with those `flows`. Their secret is an
   intention (`ReconfiguredSecret`: new, none or keep); keep means the secret
   and expiry date stored when the authorization completes, never a copy. `CompleteAuthorization`
   is the completion for the redirect endpoint (`/oauth/callback` and
@@ -525,8 +537,9 @@ catalogue and the endpoints.
   calendar scope the shape's detail level needs is
   `ReauthorizationRequired`. Saving answers `400` with `problems` (field,
   code, message, node id), `409` with `reason` `versionChanged`,
-  `reauthorizationRequired` (with `connectionId` and `scopes`), `flowChanged`
-  or `illegalTransition`.
+  `reauthorizationRequired` (with `connectionId` and `scopes`), `sourceInUse`
+  (a trigger moved onto a source that another flow reads, with `flowId` and
+  `flowName`), `flowChanged` or `illegalTransition`.
 - `Flow`'s states change only through its methods; a transition the state
   diagram does not allow throws `FlowTransitionException`, which the flows
   group answers with `409`. `Flow.Version` is a concurrency token that the
@@ -537,6 +550,29 @@ catalogue and the endpoints.
   `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
   `FlowsInstanceNotActiveTests` fails for an endpoint without it.
   `GET /api/node-types` reads nothing stored and is outside the gate.
+- `CalendarMirrorTemplate` (`calendarMirror`) builds a new flow: its settings
+  are one object of every setting with a default of the three nodes, by the
+  name its node declares, and the flow's `guard`; the action's calendar is
+  copied from the target connection. `GET /api/flow-templates` answers it
+  with the current defaults; `POST /api/flows` (`CreateFlow`) creates a
+  disabled flow at version 1 from the defaults and the optional `settings`
+  overrides (`400` with `settings.<field>` problems; `409` `sourceInUse`,
+  `connectionNeedsReauthorization` or `reauthorizationRequired`; `400`
+  `noTargetCalendar`), under `ConnectionUseGate`.
+- `GET /api/flows` (`ListFlows`) answers every flow with the fields of the
+  overview's cards: counts of active links in the trigger's window around now,
+  `late` for an active flow whose last success is older than three intervals,
+  `lastChangeAt` from the last applied run item, and `RunProgress`.
+  `POST /api/flows/{id}/enable` checks the stored definition with the
+  validator first; `.../disable` answers `204` too.
+- `GET` and `PUT /api/settings/flow-defaults` read and replace every default
+  and the title retention (0 to 365 days), checked by the node types' own
+  declarations; no existing flow changes. They and the templates sit on
+  gated groups of their own (`FlowManagementRoutes`), which
+  `FlowsInstanceNotActiveTests` covers with the flows group.
+- `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
+  newest first, 50 a page (at most 100), with `nextBefore`. No count limits
+  the earlier versions; S-028's retention removes them by age.
 - The flows group reads at most 256 KB of a request body
   (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
   The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and

@@ -50,6 +50,31 @@ internal sealed class FlowDefaults
 
     public int TitleRetentionDays { get; private set; }
 
+    // Settings the template checked, and a title retention within its range. No existing flow changes with it.
+    public void Change(FlowDefaultsChange change)
+    {
+        if (change.TitleRetentionDays is < TitleRetentionMinimumDays or > TitleRetentionMaximumDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(change), $"The title retention is {TitleRetentionMinimumDays} to {TitleRetentionMaximumDays} days.");
+        }
+
+        DaysBack = change.Window.DaysBack;
+        DaysAhead = change.Window.DaysAhead;
+        IntervalMinutes = change.Window.IntervalMinutes;
+        DetailLevel = change.Shape.DetailLevel;
+        UnansweredMark = change.Shape.UnansweredMark;
+        TentativeMark = change.Shape.TentativeMark;
+        DeclinedMark = change.Shape.DeclinedMark;
+        MirrorDeclined = change.Shape.MirrorDeclined;
+        PrivateAppointments = change.Shape.PrivateAppointments;
+        Reminders = change.Reminders;
+        MarkerEnabled = change.MarkerEnabled;
+        MarkerDelayMinutes = change.MarkerDelayMinutes;
+        GuardMinimum = change.Flow.GuardMinimum;
+        GuardPercent = change.Flow.GuardPercent;
+        TitleRetentionDays = change.TitleRetentionDays;
+    }
+
     // The row the FlowKernel migration seeds: the defaults of REQ-015, REQ-028, REQ-059 and REQ-078.
     public static FlowDefaults Initial() => new()
     {

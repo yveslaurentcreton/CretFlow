@@ -60,7 +60,7 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
         return new AuthorizationRedirect(redirectUri, redirectUri, RedirectCompletion.Automatic);
     }
 
-    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings) => FrozenSet.Create(StringComparer.Ordinal, RequiredScope);
+    public IReadOnlySet<string> GetRequiredScopes(ProviderSettings settings, CalendarDetail calendarDetail) => FrozenSet.Create(StringComparer.Ordinal, RequiredScope);
 
     public IReadOnlyList<string> GetRequestedScopes(ProviderSettings settings, IReadOnlySet<string> requiredScopes) => [.. requiredScopes, "openid"];
 

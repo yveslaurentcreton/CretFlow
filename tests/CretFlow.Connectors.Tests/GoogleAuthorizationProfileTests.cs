@@ -125,10 +125,10 @@ public sealed class GoogleAuthorizationProfileTests
         var owned = Settings() with { CalendarAccess = CalendarAccess.Owned };
 
         // Assert
-        Assert.Equal(CreatedScopes, _profile.GetRequestedScopes(created, _profile.GetRequiredScopes(created)));
-        Assert.Equal(OwnedScopes, _profile.GetRequestedScopes(owned, _profile.GetRequiredScopes(owned)));
-        Assert.Equal([GoogleScopes.CalendarAppCreated, "openid"], _profile.GetRequiredScopes(created).Order(StringComparer.Ordinal));
-        Assert.Equal([GoogleScopes.CalendarListReadOnly, GoogleScopes.CalendarEventsOwned, "openid"], _profile.GetRequiredScopes(owned).Order(StringComparer.Ordinal));
+        Assert.Equal(CreatedScopes, _profile.GetRequestedScopes(created, _profile.GetRequiredScopes(created, CalendarDetail.Basic)));
+        Assert.Equal(OwnedScopes, _profile.GetRequestedScopes(owned, _profile.GetRequiredScopes(owned, CalendarDetail.Basic)));
+        Assert.Equal([GoogleScopes.CalendarAppCreated, "openid"], _profile.GetRequiredScopes(created, CalendarDetail.Basic).Order(StringComparer.Ordinal));
+        Assert.Equal([GoogleScopes.CalendarListReadOnly, GoogleScopes.CalendarEventsOwned, "openid"], _profile.GetRequiredScopes(owned, CalendarDetail.Basic).Order(StringComparer.Ordinal));
         Assert.Empty(_profile.GetTokenParameters(created, CreatedScopes));
         Assert.True(_profile.UsesPkce);
     }

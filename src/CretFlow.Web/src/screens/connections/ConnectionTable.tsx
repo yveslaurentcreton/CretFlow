@@ -77,7 +77,7 @@ export function ConnectionTable({ connections, focusId, onFocused, onAction }: T
                 <StateCell connection={connection} />
               </td>
               <td>
-                <span className="muted used-by">{t('connections.usedBy.none')}</span>
+                <UsedByCell connection={connection} />
               </td>
               <td className="actions">
                 <RowActions connection={connection} onAction={onAction} />
@@ -88,6 +88,14 @@ export function ConnectionTable({ connections, focusId, onFocused, onAction }: T
       </table>
     </div>
   );
+}
+
+function UsedByCell({ connection }: { connection: Connection }) {
+  if (connection.usedBy.length === 0) {
+    return <span className="muted used-by">{t('connections.usedBy.none')}</span>;
+  }
+
+  return <span className="used-by">{connection.usedBy.map((flow) => flow.name).join(', ')}</span>;
 }
 
 function ConnectionCell({ connection }: { connection: Connection }) {

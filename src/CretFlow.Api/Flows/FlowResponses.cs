@@ -41,7 +41,8 @@ internal sealed record GetFlowResponse
 
 internal sealed record SaveFlowDefinitionResponse(long Version);
 
-internal sealed record ListFlowVersionsResponse(IReadOnlyList<ListFlowVersionsResponse.Item> Versions)
+// Newest first; NextBefore is the value of "before" for the next page, null on the last.
+internal sealed record ListFlowVersionsResponse(IReadOnlyList<ListFlowVersionsResponse.Item> Versions, long? NextBefore)
 {
     public sealed record Item(long Version, DateTime SavedAt, JsonElement Definition);
 }
