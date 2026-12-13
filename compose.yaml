@@ -13,6 +13,9 @@ services:
     # A fixed name, so `docker logs cretflow` shows the setup code of the first start.
     container_name: cretflow
     restart: unless-stopped
+    # A stop waits up to 30 seconds for a run's write already sent to the calendar.
+    # Docker kills the container 10 seconds after the stop signal unless told otherwise.
+    stop_grace_period: 40s
     ports:
       - "127.0.0.1:8080:8080"
     environment:

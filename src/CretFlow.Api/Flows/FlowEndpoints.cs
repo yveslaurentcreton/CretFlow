@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CretFlow.Api.Connections;
+using CretFlow.Api.Runs;
 using FluentValidation;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -18,6 +19,7 @@ internal static class FlowEndpoints
         flows.MapGet("/{id:guid}", GetAsync);
         flows.MapPut("/{id:guid}/definition", SaveDefinitionAsync);
         flows.MapGet("/{id:guid}/versions", ListVersionsAsync);
+        flows.MapRunNow();
         endpoints.MapFlowManagementEndpoints(flows);
         return endpoints;
     }

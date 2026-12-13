@@ -560,8 +560,8 @@ catalogue and the endpoints.
   database context advances on every save of a changed flow, as for
   connections. A definition that differs only in node positions keeps its
   version.
-- Endpoints under `/api/flows` are mapped on the group that
-  `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
+- Endpoints under `/api/flows` ("Run now" included, see Runs) are mapped on
+  the group that `MapFlowsGroup()` makes, which has `InstanceLeaseGate`;
   `FlowsInstanceNotActiveTests` fails for an endpoint without it.
   `GET /api/node-types` reads nothing stored and is outside the gate.
 - `CalendarMirrorTemplate` (`calendarMirror`) builds a new flow: its settings
@@ -595,10 +595,37 @@ catalogue and the endpoints.
 
 ## Runs
 
-`src/CretFlow.Api/Runs` holds the run executor, the link store (`Link`,
-`ILinkRepository`), the retry set (`RetryItem`, `IRetryItemRepository`) and
-the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
-`IRunRepository`).
+`src/CretFlow.Api/Runs` holds the scheduler, the run executor, the link store
+(`Link`, `ILinkRepository`), the retry set (`RetryItem`,
+`IRetryItemRepository`) and the run records (`Run`, `RunNode`, `RunItem`,
+`RunItemField`, `IRunRepository`).
+
+- `FlowScheduler` checks every 5 seconds (`ScheduleDueFlows`), while this
+  instance holds the instance lease, for active flows whose `NextDueAt` has
+  passed or is not set yet, and hands them to `RunSlots`: at most one run per
+  flow and 4 at once; a due flow without a free slot waits for the next check.
+  Each run executes in a scope of its own with the application's stopping
+  token. The scheduler is registered after the lease's service, so the host
+  stops it first, and its `StopAsync` waits for the runs under way, up to the
+  host's shutdown timeout, .NET's default of 30 seconds (logged, not thrown,
+  when it ends). `compose.yaml` therefore sets `stop_grace_period: 40s` and
+  `docs/installation.md` asks plain `docker run` for `--stop-timeout 40`;
+  `ContainerStopTests` keeps both above the host's timeout. A failed check,
+  whatever its exception, is logged by its type and made again at the next
+  tick; the scheduler never ends on it. Flows due longest go first (a flow
+  without `NextDueAt` before all others). A check skips a flow whose run ended
+  after the check read the due times (`RunSlots.Mark()`), and a flow whose run
+  threw past the executor is held back from the schedule for one default
+  interval with jitter ("Run now" is not held back).
+- `DueTimes` gives the next due time (the trigger's `intervalMinutes`, 2
+  minutes without one, with up to 25 percent jitter either way) and the next
+  re-baseline (24 hours, up to 2 hours either way), both from the end of the
+  run; the interval comes from the flow's definition as stored at the end, not
+  the one the run executed.
+- "Run now" is `POST /api/flows/{id}/run` (`RunFlowNow`, mapped by
+  `MapRunNow()` on the flows group): `202` with `startedAt`, `404`, or `409`
+  with `reason` `flowNotActive`, `runInProgress` or `noFreeSlot`; without the
+  lease the group's gate answers `503`.
 
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
   through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
@@ -620,6 +647,9 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   active link's makes no action call and records nothing. An item that needs
   no write (that upsert, a removal without an active link, an item filtered
   out without one) still deletes its key's retry item.
+- An exception the trigger throws while reading its batch fails the run with
+  the code `read.{exception type}` and leaves the cursor; nothing escapes
+  `ExecuteAsync` from a node.
 - An exception a processor or the action throws for one item fails that item,
   not the run: a failed run item and a retry item with the code
   `{step}.{exception type}` (`shape.ArgumentOutOfRangeException`,
@@ -640,7 +670,18 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   `FakeTimeProvider` and the run hooks (`IRunHooks`, a no-op in production).
   `ProcessKill.At(world, hook, occurrence)` copies the data directory with the
   online backup at that hook and aborts the run; `world.RestartOn(copy)`
-  starts a fresh application on the copy with the same fakes.
+  starts a fresh application on the copy with the same fakes, and
+  `world.Restart(downtime)` stops and starts it on the same directory.
+  `new RunWorld(configure, keepPeriodic)` adds what a test's real nodes need
+  to every application of the world (`configure`) and keeps periodic services
+  beside the lease's (`keepPeriodic`). The scheduler's timer is off unless a
+  test keeps it (`new RunWorld(keepPeriodic: typeof(FlowScheduler))`): tests check for due flows themselves with
+  `world.TicksAsync(count)`, one check per 5 seconds of the fake clock, and
+  wait for the runs with `world.RunsEndedAsync()`. The scheduler's timer runs
+  on the application's `TimeProvider`: in an application on the real clock
+  that keeps its periodic services, an active flow gets a run within 5
+  seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`
+  or `WithoutPeriodicServices`).
 
 ## Resources
 
