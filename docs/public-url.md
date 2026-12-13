@@ -30,20 +30,33 @@ already run:
 2. Let the reverse proxy terminate HTTPS and forward the requests to
    CretFlow's port, with the headers `X-Forwarded-For` and
    `X-Forwarded-Proto`. Caddy and Traefik add them by themselves; nginx does
-   not, so add to its `location`:
+   not. For nginx on the same machine as CretFlow, a server block looks like
+   this (the certificate paths are examples):
 
    ```nginx
-   proxy_set_header Host $host;
-   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-   proxy_set_header X-Forwarded-Proto $scheme;
+   server {
+       listen 443 ssl;
+       server_name cretflow.example.com;
+       ssl_certificate     /etc/ssl/cretflow.example.com/fullchain.pem;
+       ssl_certificate_key /etc/ssl/cretflow.example.com/privkey.pem;
+
+       location / {
+           proxy_pass http://127.0.0.1:8080;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
    ```
 
    The proxy needs a certificate for the host name that your browsers trust.
    When the name resolves only inside your network, a certificate authority
-   such as Let's Encrypt cannot reach the proxy to check it over HTTP; use
-   the DNS challenge with your DNS provider instead, or a certificate from a
+   such as Let's Encrypt cannot reach the proxy to check it over HTTP. Use
+   its DNS challenge instead, which needs a DNS provider for your domain that
+   your proxy or certificate tool can update, or a certificate from a
    certificate authority of your own that every device that opens CretFlow
-   trusts.
+   trusts. A certificate from a public certificate authority makes the host
+   name public in the certificate transparency logs, but not its address.
 3. Set `CRETFLOW_PUBLIC_URL` to `https://cretflow.example.com`.
 4. Set `CRETFLOW_TRUSTED_PROXIES` to the address or network of the reverse
    proxy, so CretFlow trusts the `X-Forwarded-For` and `X-Forwarded-Proto`
@@ -55,10 +68,21 @@ already run:
    CretFlow sees is the proxy's address on the Docker network, for example
    the network of the compose project; `docker network inspect` shows it.
    A container can get another address when it is created again, so you may
-   list the network's `Subnet` instead. When the proxy runs on the same
-   machine but outside Docker and forwards to the published port, CretFlow
-   does not see `127.0.0.1`: it sees the `Gateway` of the compose project's
-   network, which `docker network inspect cretflow_default` shows.
+   list the network's subnet instead.
+
+   When the proxy runs on the same machine but outside Docker, as in the
+   nginx example, CretFlow does not see `127.0.0.1`: it sees the gateway of
+   the compose project's network. This command shows the network's subnet
+   and gateway:
+
+   ```sh
+   docker network inspect cretflow_default --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}}'
+   ```
+
+   It prints the subnet and then the gateway. Set
+   `CRETFLOW_TRUSTED_PROXIES` to the second value, the gateway. After
+   `docker compose down` the network is created again and can get another
+   subnet, so run the command again after each `down` and check the value.
 
 When the public URL starts with `https`, CretFlow marks its cookies `Secure`,
 so the browser sends them only over HTTPS.
