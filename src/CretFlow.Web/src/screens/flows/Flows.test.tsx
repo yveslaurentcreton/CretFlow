@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Connection } from '../../api/connections';
 import type { Flow, FlowSummary, TemplateSettings } from '../../api/flows';
 import { Flows } from './Flows';
+import { needsAttention } from './parts';
 
 // The flows screens against a fake API: fetch is replaced and answers per "METHOD /path", as in the connections tests.
 
@@ -110,6 +111,8 @@ function summary(overrides: Partial<FlowSummary> = {}): FlowSummary {
     lastChangeAt: '2026-12-10T09:40:00Z',
     mirroredCount: 184,
     unansweredCount: 2,
+    linkCount: 186,
+    deletionStuck: false,
     late: false,
     lastRebaselineAt: '2026-12-10T03:00:00Z',
     running: false,
@@ -244,7 +247,7 @@ function field(scope: ParentNode, label: string): HTMLInputElement {
 
 // The radio of a connection, found by its label in a group named by its legend.
 function choice(scope: ParentNode, legend: string, label: string): HTMLInputElement {
-  const group = [...scope.querySelectorAll('fieldset')].find((candidate) => candidate.querySelector('legend')?.textContent === legend);
+  const group = [...scope.querySelectorAll('fieldset')].find((candidate) => candidate.querySelector(':scope > legend')?.textContent === legend);
   const option = [...(group?.querySelectorAll('label') ?? [])].find((candidate) => candidate.querySelector('b')?.textContent === label);
   const input = option?.querySelector('input');
   if (!(input instanceof HTMLInputElement)) {
@@ -260,7 +263,7 @@ function errorOf(input: HTMLElement): string | undefined {
 }
 
 function groupErrorOf(scope: ParentNode, legend: string): string | undefined {
-  const group = [...scope.querySelectorAll('fieldset')].find((candidate) => candidate.querySelector('legend')?.textContent === legend);
+  const group = [...scope.querySelectorAll('fieldset')].find((candidate) => candidate.querySelector(':scope > legend')?.textContent === legend);
   return group === undefined ? undefined : errorOf(group);
 }
 
@@ -335,7 +338,7 @@ describe('Flows list', () => {
 
     // Assert
     const cards = [...page.querySelectorAll('a.flow-card')];
-    expect(cards.map((card) => card.querySelector('.badge')?.textContent)).toEqual(['Paused: waiting for confirmation', 'Running (12 of 40)', 'Disabled', 'Deleting']);
+    expect(cards.map((card) => card.querySelector('.badge')?.textContent)).toEqual(['Paused: waiting for confirmation', 'Running (12 of 40)', 'Disabled', 'Deleting: 186 events left']);
     expect(cards[0].textContent?.match(/Paused/g)).toHaveLength(1);
   });
 
@@ -1263,5 +1266,322 @@ describe('Flow page', () => {
 
     // Assert
     expect(page.querySelector('h1')?.textContent).toBe('Page not found');
+  });
+});
+
+describe('Deleting a flow', () => {
+  const deletePath = `DELETE /api/flows/${flowId}`;
+
+  async function openDeleteDialog(page: HTMLElement): Promise<HTMLElement> {
+    await click(page.querySelector('[aria-label="More actions for Contoso to Clients"]') as HTMLElement);
+    await click(button(document.body, 'Delete'));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (dialog === null) {
+      throw new Error('No dialog.');
+    }
+
+    return dialog;
+  }
+
+  function dialogChoice(dialog: HTMLElement, label: string): HTMLInputElement {
+    return choice(dialog, 'What happens to its events on Google', label);
+  }
+
+  async function press(key: string) {
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    await settle();
+  }
+
+  it.each([
+    ['remove', 'Remove its 186 events from Google', { status: 202, body: { remaining: 186 } }],
+    ['keep', 'Keep the events on Google as ordinary events', { status: 204 }],
+  ] as const)('delete_%sChosen_SendsTheChoiceAndGoesToTheFlows', async (mirrors, label, answer) => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: answer, 'GET /api/flows': { status: 200, body: { flows: [summary()] } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+
+    // Act
+    await click(dialogChoice(dialog, label));
+    await click(button(dialog, 'Delete'));
+
+    // Assert
+    expect(calls(deletePath)).toEqual([{ mirrors }]);
+    expect(window.location.pathname).toBe('/flows');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('dialog_Opened_NamesTheFlowAndTheCountGivesTheFirstChoiceFocusAndChoosesNothing', async () => {
+    // Arrange
+    flowServer(flow(), summary({ linkCount: 1 }));
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    const dialog = await openDeleteDialog(page);
+
+    // Assert
+    expect(dialog.querySelector('h2')?.textContent).toBe('Delete Contoso to Clients?');
+    const remove = dialogChoice(dialog, 'Remove its 1 event from Google');
+    expect(document.activeElement).toBe(remove);
+    expect([remove, dialogChoice(dialog, 'Keep the events on Google as ordinary events')].map((input) => input.checked)).toEqual([false, false]);
+    expect(button(dialog, 'Cancel')).toBeDefined();
+  });
+
+  it('dialog_DeleteWithoutAChoice_SendsNothingAndAsksForOne', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: { status: 204 } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+
+    // Act
+    await click(button(dialog, 'Delete'));
+    await press('Enter');
+
+    // Assert
+    expect(calls(deletePath)).toHaveLength(0);
+    expect(groupErrorOf(dialog, 'What happens to its events on Google')).toBe('Choose whether to remove or keep the events.');
+    expect(document.activeElement).toBe(dialogChoice(dialog, 'Remove its 186 events from Google'));
+    expect(window.location.pathname).toBe(`/flows/${flowId}`);
+  });
+
+  it('dialog_DoubleClickOnDelete_SendsOneRequest', async () => {
+    // Arrange: the answer waits, so the second click lands while the first request is under way.
+    let answer: (value: Answer) => void = () => undefined;
+    flowServer(flow(), summary(), { [deletePath]: () => new Promise<Answer>((resolve) => (answer = resolve)) });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Remove its 186 events from Google'));
+    const deleteButton = button(dialog, 'Delete');
+
+    // Act
+    await act(async () => {
+      deleteButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+      deleteButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await settle();
+    answer({ status: 202, body: { remaining: 186 } });
+    await settle();
+
+    // Assert
+    expect(calls(deletePath)).toEqual([{ mirrors: 'remove' }]);
+    expect(window.location.pathname).toBe('/flows');
+  });
+
+  it('dialog_Escape_ClosesSendsNothingAndGivesTheMenuButtonTheFocusBack', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: { status: 204 } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Keep the events on Google as ordinary events'));
+
+    // Act
+    await press('Escape');
+
+    // Assert
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(calls(deletePath)).toHaveLength(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('More actions for Contoso to Clients');
+  });
+
+  it('dialog_TabFromTheLastControl_StaysInsideTheDialog', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    const deleteButton = button(dialog, 'Delete') as HTMLButtonElement;
+    deleteButton.focus();
+
+    // Act
+    await press('Tab');
+
+    // Assert
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(deleteButton);
+  });
+
+  it.each([
+    ['runInProgress', 'A run of this flow is in progress. Try again when it has ended.'],
+    ['illegalTransition', 'This flow is being deleted already.'],
+    ['flowChanged', 'The flow changed at the same moment, so nothing was deleted. Try again.'],
+  ])('dialog_Answered%s_SaysSoInTheDialogAndStays', async (reason, text) => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: { status: 409, body: { reason } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Remove its 186 events from Google'));
+
+    // Act
+    await click(button(dialog, 'Delete'));
+
+    // Assert
+    expect(dialog.querySelector('.form-error')?.textContent).toBe(text);
+    expect(window.location.pathname).toBe(`/flows/${flowId}`);
+  });
+
+  it('dialog_InstanceNotActiveThenFailedThenDone_ShowsEachStateAndTryAgainSendsTheChoiceAgain', async () => {
+    // Arrange
+    const answers: Answer[] = [inactive, { status: 500 }, { status: 204 }];
+    flowServer(flow(), summary(), { [deletePath]: () => answers.shift() ?? { status: 204 } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Keep the events on Google as ordinary events'));
+
+    // Act
+    await click(button(dialog, 'Delete'));
+    const inactiveText = dialog.querySelector('.body')?.textContent;
+    await click(button(dialog, 'Try again'));
+    const failedText = dialog.querySelector('[role="alert"]')?.textContent;
+    await click(button(dialog, 'Try again'));
+
+    // Assert
+    expect(inactiveText).toContain('This CretFlow instance is not active.');
+    expect(failedText).toContain('Could not delete the flow.');
+    expect(calls(deletePath)).toEqual([{ mirrors: 'keep' }, { mirrors: 'keep' }, { mirrors: 'keep' }]);
+    expect(window.location.pathname).toBe('/flows');
+  });
+
+  it('dialog_FlowGoneOrSessionEnded_ShowsTheFlowGoneOrEndsTheSession', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: { status: 404 } });
+    const page = await renderAt(`/flows/${flowId}`);
+    let dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Remove its 186 events from Google'));
+
+    // Act: gone
+    await click(button(dialog, 'Delete'));
+
+    // Assert
+    expect(page.textContent).toContain('This flow no longer exists.');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    // Act: signed out
+    act(() => root?.unmount());
+    flowServer(flow(), summary(), { [deletePath]: { status: 401 } });
+    const again = await renderAt(`/flows/${flowId}`);
+    dialog = await openDeleteDialog(again);
+    await click(dialogChoice(dialog, 'Remove its 186 events from Google'));
+    await click(button(dialog, 'Delete'));
+
+    // Assert
+    expect(sessionEnded).toHaveBeenCalled();
+  });
+
+  it('deleting_RemovalUnderWay_ShowsTheEventsLeftWithoutActionsOrMenu', async () => {
+    // Arrange
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25, running: true, progress: { read: 0, applied: 15, total: 40 } }));
+
+    // Act
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    const notice = page.querySelector('.flow-deleting');
+    expect(notice?.querySelector('b')?.textContent).toBe('Removing events: 25 left');
+    expect(notice?.querySelectorAll('button')).toHaveLength(0);
+    expect(page.querySelector('.flow-head .badge')?.textContent).toBe('Deleting: 25 events left');
+    expect(page.querySelector('[aria-haspopup="menu"]')).toBeNull();
+    expect(button(page, 'Run now').getAttribute('aria-disabled')).toBe('true');
+    expect(page.querySelector('.flow-head-note')?.textContent).toBe('The flow is being deleted');
+    expect(page.querySelector<HTMLFieldSetElement>('fieldset.flow-form-lock')?.disabled).toBe(true);
+  });
+
+  it('deleting_Stuck_ShowsTheEventsLeftWithRetryAndKeepTheRest', async () => {
+    // Arrange
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25, deletionStuck: true }), {
+      [`POST /api/flows/${flowId}/deletion/retry`]: { status: 202, body: { remaining: 25 } },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    const notice = page.querySelector<HTMLElement>('.flow-deleting') ?? page;
+    const title = notice.querySelector('b')?.textContent;
+    const badge = page.querySelector('.flow-head .badge')?.textContent;
+    await click(button(notice, 'Retry'));
+
+    // Assert
+    expect(title).toBe('Removing events stopped: 25 left');
+    expect(badge).toBe('Deletion stopped: 25 events left');
+    expect(button(notice, 'Keep the rest')).toBeDefined();
+    expect(calls(`POST /api/flows/${flowId}/deletion/retry`)).toHaveLength(1);
+  });
+
+  it('deleting_KeepTheRestConfirmed_SendsKeepAndGoesToTheFlows', async () => {
+    // Arrange
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25, deletionStuck: true }), {
+      [`POST /api/flows/${flowId}/deletion/keep`]: { status: 204 },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+    await click(button(page.querySelector('.flow-deleting') ?? page, 'Keep the rest'));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]') ?? document.body;
+    const body = dialog.querySelector('.body')?.textContent;
+    const focused = document.activeElement?.textContent;
+
+    // Act
+    await click(button(dialog, 'Keep the rest and delete'));
+
+    // Assert
+    expect(body).toBe('Contoso to Clients is deleted now. Its 25 events that were not removed stay on Google as ordinary events.');
+    expect(focused).toBe('Cancel');
+    expect(calls(`POST /api/flows/${flowId}/deletion/keep`)).toHaveLength(1);
+    expect(window.location.pathname).toBe('/flows');
+  });
+
+  it('deleting_RemovalFinished_GoesToTheFlows', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let flows = [summary({ state: 'deleting', linkCount: 2, running: true })];
+    flowServer(flow({ state: 'deleting' }), summary(), { 'GET /api/flows': () => ({ status: 200, body: { flows } }) });
+    await renderAt(`/flows/${flowId}`);
+
+    // Act
+    flows = [];
+    await act(async () => vi.advanceTimersByTime(5000));
+    await settle();
+
+    // Assert
+    expect(window.location.pathname).toBe('/flows');
+  });
+
+  // S-050 with S-052: the header keeps the menu with Delete and the facts keep the link to the flow's activity; while
+  // the flow is being deleted the menu goes and the link stays, since its runs stay in the activity.
+  it('page_MenuAndActivityLink_BothShownAndOnlyTheLinkWhileDeleting', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+    const page = await renderAt(`/flows/${flowId}`);
+    const before = [page.querySelector('[aria-haspopup="menu"]') !== null, page.querySelector('.flow-facts-link')?.getAttribute('href')];
+    act(() => root?.unmount());
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25 }));
+
+    // Act
+    const deleting = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    expect(before).toEqual([true, `/activity?flow=${flowId}`]);
+    expect([deleting.querySelector('[aria-haspopup="menu"]') !== null, deleting.querySelector('.flow-facts-link')?.getAttribute('href')]).toEqual([false, `/activity?flow=${flowId}`]);
+  });
+
+  it('needsAttention_StoppedRemoval_CountsAndARemovalUnderWayDoesNot', () => {
+    // Act
+    const stopped = needsAttention(summary({ state: 'deleting', deletionStuck: true }));
+    const underWay = needsAttention(summary({ state: 'deleting', running: true }));
+
+    // Assert
+    expect([stopped, underWay]).toEqual([true, false]);
+  });
+
+  it('list_FlowsBeingDeleted_ShowTheEventsLeftAndAStoppedRemovalNeedsAttention', async () => {
+    // Arrange
+    server({
+      'GET /api/flows': {
+        status: 200,
+        body: { flows: [summary({ state: 'deleting', linkCount: 25 }), summary({ id: otherFlowId, name: 'Fabrikam to Clients', state: 'deleting', linkCount: 3, deletionStuck: true })] },
+      },
+    });
+
+    // Act
+    const page = await renderAt('/flows');
+
+    // Assert
+    expect([...page.querySelectorAll('.flow-card .badge')].map((badge) => badge.textContent)).toEqual(['Deleting: 25 events left', 'Deletion stopped: 3 events left']);
+    expect(page.querySelectorAll('.flow-card .badge.warn')).toHaveLength(1);
   });
 });

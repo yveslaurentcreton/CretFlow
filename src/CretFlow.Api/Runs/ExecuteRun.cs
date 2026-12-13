@@ -1,4 +1,5 @@
 using CretFlow.Api.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Runs;
 
@@ -52,7 +53,23 @@ internal sealed partial class ExecuteRun(
                     continue;
                 }
 
-                await step.RunAsync(run, cancellationToken);
+                try
+                {
+                    await step.RunAsync(run, cancellationToken);
+                }
+                catch (Exception exception) when (exception is DbUpdateException or ConcurrentUpdateException && run.Run is not null)
+                {
+                    // A flow deleted during its run (S-050) takes its links and retry items with it, so the run's next
+                    // save of one fails. The run ends as interrupted, as far as it got; any other failure is not ours.
+                    if (await FlowExistsAsync(flowId))
+                    {
+                        throw;
+                    }
+
+                    LogFlowGone(_logger, flowId, run.Run.Id);
+                    run.Interrupt();
+                    break;
+                }
             }
 
             if (run.Result is RunExecution.Interrupted interrupted)
@@ -67,6 +84,15 @@ internal sealed partial class ExecuteRun(
             _progress.Finish(flowId);
         }
     }
+
+    private async Task<bool> FlowExistsAsync(Guid flowId)
+    {
+        _services.GetRequiredService<IUnitOfWork>().DiscardChanges();
+        return await _services.GetRequiredService<CretFlowDbContext>().Flows.AsNoTracking().AnyAsync(flow => flow.Id == flowId, CancellationToken.None);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of flow {FlowId} ended because the flow was deleted during the run")]
+    private static partial void LogFlowGone(ILogger logger, Guid flowId, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of flow {FlowId} ended before its end: the instance lease was lost, the application is stopping, or the flow was saved during each attempt to record the end; the cursor stays")]
     private static partial void LogInterrupted(ILogger logger, Guid flowId, Guid runId);

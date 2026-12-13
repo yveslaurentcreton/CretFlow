@@ -102,6 +102,10 @@ internal static class AttentionKinds
 
     // A flow paused by Google's quotaExceeded; resolved by resumeFlow (REQ-045).
     public const string FlowGoogleUsageLimit = "flow.googleUsageLimit";
+
+    // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
+    // (REQ-018).
+    public const string FlowDeletionIncomplete = "flow.deletionIncomplete";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
@@ -133,8 +137,9 @@ internal sealed record AttentionDetails
     public IReadOnlyList<string>? Actions { get; init; }
 
     // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042),
-    // the removals a run would apply for flow.removalsHeld (REQ-028). The item stores the number only, never a list, so
-    // its details stay within their limit; the list is built from the subject's own records when it is read.
+    // the removals a run would apply for flow.removalsHeld (REQ-028), the mirrors a stuck deletion left for
+    // flow.deletionIncomplete (REQ-018). The item stores the number only, never a list, so its details stay within their
+    // limit; the list is built from the subject's own records when it is read.
     public int? Count { get; init; }
 
     // The guard's threshold that the held removals were above (REQ-028).
@@ -150,4 +155,9 @@ internal static class AttentionActions
     public const string KeepHeld = "keepHeld";
     public const string RetryItems = "retryItems";
     public const string ResumeFlow = "resumeFlow";
+
+    // A stuck deletion: try the removal again (POST /api/flows/{id}/deletion/retry), or delete the flow and keep the
+    // remaining mirrors (POST /api/flows/{id}/deletion/keep).
+    public const string RetryDeletion = "retryDeletion";
+    public const string KeepRemaining = "keepRemaining";
 }

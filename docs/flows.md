@@ -48,12 +48,13 @@ of them are unanswered invitations. The states:
 | **Running (12 of 40)** | A run is under way: items written of the items to write. |
 | **Paused** | Enabled, but stopped; the badge names the reason. |
 | **Disabled** | Switched off. It keeps its mirrors and continues where it stopped when you enable it again. |
-| **Deleting** | Being deleted. |
+| **Deleting: 25 events left** | Being deleted: its events are being removed from Google, and the flow goes once they are. |
+| **Deletion stopped: 25 events left** | The removal stopped; the flow page offers **Retry** and **Keep the rest**. |
 
 The list reads the states again every 5 seconds while a run is under way, and
 every 30 seconds otherwise. The **Overview** shows the same cards, and the
-state in the top bar counts the flows that need attention (paused, late, or
-without a successful check), the healthy ones and the disabled ones.
+state in the top bar counts the flows that need attention (paused, late,
+without a successful check, or with a stopped deletion), the healthy ones and the disabled ones.
 
 ## The flow page
 
@@ -76,3 +77,26 @@ the settings, which **Save** stores as a new version.
   then asks for `Calendars.Read`.
 - When the flow was changed elsewhere since you opened it, the save is
   refused; **Reload** shows the current settings.
+
+## Delete a flow
+
+**Delete** is in the menu beside **Run now** on the flow page. CretFlow asks
+what happens to the events the flow put on Google; nothing is chosen for you,
+and nothing is deleted until you choose and select **Delete**.
+
+- **Remove its events from Google**: CretFlow deletes the events this flow
+  created, and then the flow. It finds them only through the flow's own
+  record of what it wrote, so your own events and other flows' events on the
+  same calendar are never touched. The removal runs in the background at the
+  pace Google allows; the flow shows **Removing events: 25 left** meanwhile.
+- **Keep the events on Google as ordinary events**: the flow is deleted at
+  once (an enabled flow is switched off first), and its events stay as they
+  are. No flow changes or removes them afterwards.
+
+A flow cannot be deleted while it runs; try again when the run has ended.
+When the removal stops, for example because the Google connection must be
+signed in again, the flow stays in **Deleting** with the number of events that
+remain, and an attention item says so. **Retry** starts the removal again once
+the cause is resolved; **Keep the rest** deletes the flow and leaves the
+remaining events on Google. A deleted flow's runs stay in **Activity** until
+their retention ends, and its Microsoft 365 connection is free for a new flow.

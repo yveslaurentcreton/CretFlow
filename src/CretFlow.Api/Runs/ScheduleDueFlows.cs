@@ -25,14 +25,17 @@ internal sealed class ScheduleDueFlows(CretFlowDbContext database, InstanceLease
         // Taken before the read: a run that ends after it may have moved the due time this read still sees.
         var mark = _slots.Mark();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        // A flow in Deleting is due only for the removal of its mirrors (S-050), and only while that removal is not stuck.
         var due = await _database.Flows.AsNoTracking()
-            .Where(flow => flow.State == FlowState.Active && (flow.NextDueAt == null || flow.NextDueAt <= now))
+            .Where(flow => (flow.State == FlowState.Active && (flow.NextDueAt == null || flow.NextDueAt <= now))
+                || (flow.State == FlowState.Deleting && flow.NextDueAt != null && flow.NextDueAt <= now))
             .OrderBy(flow => flow.NextDueAt)
-            .Select(flow => flow.Id)
+            .Select(flow => new { flow.Id, flow.State })
             .ToListAsync(cancellationToken);
-        foreach (var flowId in due)
+        foreach (var flow in due)
         {
-            if (_slots.TryStart(flowId, RunReason.Schedule, mark) is RunSlotStart.NoFreeSlot or RunSlotStart.Stopping)
+            var start = flow.State is FlowState.Deleting ? _slots.TryStartDeletion(flow.Id, mark) : _slots.TryStart(flow.Id, RunReason.Schedule, mark);
+            if (start is RunSlotStart.NoFreeSlot or RunSlotStart.Stopping)
             {
                 return;
             }

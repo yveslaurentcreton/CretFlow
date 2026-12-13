@@ -22,6 +22,7 @@ internal static class FlowEndpoints
         flows.MapRunNow();
         flows.MapHeldRemovals();
         flows.MapRetrySet();
+        flows.MapFlowDeletion();
         endpoints.MapFlowManagementEndpoints(flows);
         return endpoints;
     }

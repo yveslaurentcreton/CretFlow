@@ -1,0 +1,222 @@
+using CretFlow.Api.Attention;
+using CretFlow.Api.Connections;
+using CretFlow.Api.Data;
+using CretFlow.Api.Runs;
+using Microsoft.EntityFrameworkCore;
+
+namespace CretFlow.Api.Flows;
+
+// Deleting a flow (REQ-018). "Keep" deletes the flow at once and leaves its mirrors on the target as ordinary events
+// that CretFlow no longer touches; an active or paused flow is disabled first, as the flow's states require. "Remove"
+// moves the flow to Deleting and makes it due now: DeletionRun removes the mirrors and then deletes the flow. A stuck
+// removal is retried, or turned into "keep".
+//
+// The check for a run in progress and the change are one step: the use case claims the flow in RunProgress, under the
+// instance lease, before it reads the flow, so no run can start between the check and the delete (ExecuteRun and the
+// run slots refuse a flow that is claimed), and a run that holds the claim makes the delete answer runInProgress. A
+// delete changes which connections are used, so it runs under ConnectionUseGate, as creating a flow, saving a definition
+// and removing a connection do. A save that loses to another writer of the flow is made once more on fresh data.
+internal sealed partial class DeleteFlow(
+    IFlowRepository flows,
+    FlowDeletion deletion,
+    CretFlowDbContext database,
+    IUnitOfWork unitOfWork,
+    AttentionItems attention,
+    ConnectionUseGate gate,
+    FlowRunClaim claim,
+    TimeProvider timeProvider,
+    ILogger<DeleteFlow> logger)
+{
+    private readonly IFlowRepository _flows = flows;
+    private readonly FlowDeletion _deletion = deletion;
+    private readonly CretFlowDbContext _database = database;
+    private readonly IUnitOfWork _unitOfWork = unitOfWork;
+    private readonly AttentionItems _attention = attention;
+    private readonly ConnectionUseGate _gate = gate;
+    private readonly FlowRunClaim _claim = claim;
+    private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<DeleteFlow> _logger = logger;
+
+    // DELETE /api/flows/{id}: keep or remove the mirrors.
+    public Task<FlowDeletionOutcome> ExecuteAsync(Guid id, DeletionChoice choice, CancellationToken cancellationToken) =>
+        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => choice is DeletionChoice.Keep ? KeepAsync(id, onlyDeleting: false, cancellationToken) : RemoveAsync(id, cancellationToken))), cancellationToken);
+
+    // POST /api/flows/{id}/deletion/keep: a flow in Deleting is deleted, and the mirrors that remain stay.
+    public Task<FlowDeletionOutcome> KeepRemainingAsync(Guid id, CancellationToken cancellationToken) =>
+        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => KeepAsync(id, onlyDeleting: true, cancellationToken))), cancellationToken);
+
+    // POST /api/flows/{id}/deletion/retry: a stuck removal is due now, and its attention item is resolved.
+    public Task<FlowDeletionOutcome> RetryAsync(Guid id, CancellationToken cancellationToken) =>
+        _claim.RunAsync(id, () => TwiceAsync(async () =>
+        {
+            var flow = await _flows.FindAsync(id, cancellationToken);
+            if (flow is null)
+            {
+                return new FlowDeletionOutcome.NotFound();
+            }
+
+            if (flow is not { State: FlowState.Deleting, DeletionChoice: DeletionChoice.Remove })
+            {
+                return new FlowDeletionOutcome.NotDeleting(flow.State);
+            }
+
+            var now = Now;
+            flow.DeletionDue(now);
+            await _attention.ResolveAsync(AttentionKinds.FlowDeletionIncomplete, AttentionSubject.Flow(id), now, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            LogRetried(_logger, id);
+            return new FlowDeletionOutcome.RemovalStarted(await RemainingAsync(id, cancellationToken));
+        }));
+
+    private async Task<FlowDeletionOutcome> KeepAsync(Guid id, bool onlyDeleting, CancellationToken cancellationToken)
+    {
+        var flow = await _flows.FindAsync(id, cancellationToken);
+        if (flow is null)
+        {
+            return new FlowDeletionOutcome.NotFound();
+        }
+
+        if (onlyDeleting && flow.State is not FlowState.Deleting)
+        {
+            return new FlowDeletionOutcome.NotDeleting(flow.State);
+        }
+
+        if (flow.State is FlowState.Active or FlowState.Paused)
+        {
+            flow.Disable();
+        }
+
+        flow.StartDeleting(DeletionChoice.Keep);
+        var kept = await RemainingAsync(id, cancellationToken);
+        await _deletion.DeleteAsync(flow, cancellationToken);
+        LogDeleted(_logger, id, kept);
+        return new FlowDeletionOutcome.Deleted();
+    }
+
+    private async Task<FlowDeletionOutcome> RemoveAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var flow = await _flows.FindAsync(id, cancellationToken);
+        if (flow is null)
+        {
+            return new FlowDeletionOutcome.NotFound();
+        }
+
+        flow.StartDeleting(DeletionChoice.Remove);
+        flow.DeletionDue(Now);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        var remaining = await RemainingAsync(id, cancellationToken);
+        LogRemovalStarted(_logger, id, remaining);
+        return new FlowDeletionOutcome.RemovalStarted(remaining);
+    }
+
+    // Every mirror the flow's link store holds, active or retired: the flow's own events on the target.
+    private Task<int> RemainingAsync(Guid id, CancellationToken cancellationToken) =>
+        _database.Links.AsNoTracking().CountAsync(link => link.FlowId == id, cancellationToken);
+
+    private async Task<FlowDeletionOutcome> TwiceAsync(Func<Task<FlowDeletionOutcome>> change)
+    {
+        try
+        {
+            return await change();
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+        }
+
+        try
+        {
+            return await change();
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            return new FlowDeletionOutcome.Conflict();
+        }
+    }
+
+    private DateTime Now => _timeProvider.GetUtcNow().UtcDateTime;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId} deleted; its {Kept} mirrors stay on the target")]
+    private static partial void LogDeleted(ILogger logger, Guid flowId, int kept);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId} is being deleted; {Remaining} mirrors are to be removed")]
+    private static partial void LogRemovalStarted(ILogger logger, Guid flowId, int remaining);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The removal of the mirrors of flow {FlowId} is tried again")]
+    private static partial void LogRetried(ILogger logger, Guid flowId);
+}
+
+// Deletes a flow, read and tracked by the caller, with its links, retry items and earlier versions (the foreign keys
+// cascade) and its attention items, in one save. Runs and run items stay until their retention (S-028).
+internal sealed class FlowDeletion(CretFlowDbContext database, IUnitOfWork unitOfWork)
+{
+    private readonly CretFlowDbContext _database = database;
+    private readonly IUnitOfWork _unitOfWork = unitOfWork;
+
+    public async Task DeleteAsync(Flow flow, CancellationToken cancellationToken)
+    {
+        var items = await _database.AttentionItems
+            .Where(item => item.SubjectKind == AttentionSubjectKinds.Flow && item.SubjectId == flow.Id)
+            .ToListAsync(cancellationToken);
+        _database.AttentionItems.RemoveRange(items);
+        _database.Flows.Remove(flow);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+}
+
+// The claim of a flow in RunProgress for a change that must not meet a run of the flow: while it is held, ExecuteRun and
+// the run slots start no run of the flow, and a run that holds it makes the claim fail. Only under the instance lease.
+internal sealed class FlowRunClaim(RunProgress progress, InstanceLeaseHolder lease)
+{
+    private readonly RunProgress _progress = progress;
+    private readonly InstanceLeaseHolder _lease = lease;
+
+    public async Task<FlowDeletionOutcome> RunAsync(Guid flowId, Func<Task<FlowDeletionOutcome>> work)
+    {
+        if (!_lease.IsHeld)
+        {
+            return new FlowDeletionOutcome.InstanceNotActive();
+        }
+
+        if (!_progress.TryStart(flowId))
+        {
+            return new FlowDeletionOutcome.RunInProgress();
+        }
+
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _progress.Finish(flowId);
+        }
+    }
+}
+
+internal abstract record FlowDeletionOutcome
+{
+    private FlowDeletionOutcome()
+    {
+    }
+
+    // Deleted with its mirrors kept.
+    public sealed record Deleted : FlowDeletionOutcome;
+
+    // The flow is Deleting and its removal is due; Remaining mirrors are to be removed.
+    public sealed record RemovalStarted(int Remaining) : FlowDeletionOutcome;
+
+    public sealed record NotFound : FlowDeletionOutcome;
+
+    // A run of the flow, or its removal, is in progress: the owner tries again when it ends.
+    public sealed record RunInProgress : FlowDeletionOutcome;
+
+    // A retry or "keep the rest" for a flow that is not being deleted.
+    public sealed record NotDeleting(FlowState State) : FlowDeletionOutcome;
+
+    public sealed record InstanceNotActive : FlowDeletionOutcome;
+
+    // Another writer saved the flow twice while it was changed.
+    public sealed record Conflict : FlowDeletionOutcome;
+}

@@ -285,6 +285,35 @@ public sealed class GoogleMirrorScriptedTests
         Assert.Empty(calendars.Reads);
     }
 
+    // A removal deletes only an event whose id proves it is this flow's mirror of this source event at the link's
+    // generation (REQ-036, S-050): a link with any other id, such as another flow's mirror or another source event's,
+    // sends nothing and fails the item.
+    [Theory]
+    [InlineData("another flow")]
+    [InlineData("another source event")]
+    [InlineData("another generation")]
+    [InlineData("an id of the owner's")]
+    public async Task Apply_RemovalOfALinkWhoseIdIsNotThisFlowsOwn_SendsNothingAndFailsTheItem(string whose)
+    {
+        // Arrange
+        var targetId = whose switch
+        {
+            "another flow" => MirrorEventId.For(new Guid("00000000-0000-0000-0000-000000000099"), SourceKey, 0),
+            "another source event" => MirrorEventId.For(FlowId, SourceKey + "-other", 0),
+            "another generation" => MirrorEventId.For(FlowId, SourceKey, 1),
+            _ => "handmade00001",
+        };
+        var link = Link(generation: 0) with { TargetId = targetId };
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.Deleted() };
+
+        // Act
+        var outcome = await Action(events, new ScriptedCalendars()).ApplyAsync(Request(null, link), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("google.notOwnMirror", Assert.IsType<ApplyOutcome.Failed>(outcome).ErrorCode);
+        Assert.Empty(events.Calls);
+    }
+
     // 404 on a delete is either an event Google purged or a calendar that is gone (REQ-014): the calendar is read, and only
     // a calendar that is there makes the removal done. A deleted calendar must not drop the flow's links one by one.
     [Theory]

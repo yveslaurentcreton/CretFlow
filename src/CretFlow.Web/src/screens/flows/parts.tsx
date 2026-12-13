@@ -21,13 +21,23 @@ type StateFacts = {
   progress: RunProgress | null;
   lastRunAt: string | null;
   lastSuccessAt: string | null;
+  // A flow being deleted: its events that remain on Google, and whether their removal is stuck.
+  linkCount?: number;
+  deletionStuck?: boolean;
 };
 
 // The state in words, so the badge does not rely on its colour: a run in progress before the stored state, since a
 // running flow is active. An active flow is "Healthy" only once a check succeeded and it is not late.
-export function stateBadge({ state, late, running, progress, lastRunAt, lastSuccessAt }: StateFacts): { text: string; tone: BadgeTone } {
+export function stateBadge({ state, late, running, progress, lastRunAt, lastSuccessAt, linkCount, deletionStuck }: StateFacts): { text: string; tone: BadgeTone } {
   if (state === 'deleting') {
-    return { text: t('flows.state.deleting'), tone: 'neutral' };
+    if (linkCount === undefined) {
+      return { text: t('flows.state.deleting'), tone: 'neutral' };
+    }
+
+    const one = linkCount === 1;
+    return deletionStuck === true
+      ? { text: one ? t('flows.state.deletionStuck.one') : t('flows.state.deletionStuck', { remaining: linkCount }), tone: 'warn' }
+      : { text: one ? t('flows.state.deletingLeft.one') : t('flows.state.deletingLeft', { remaining: linkCount }), tone: 'neutral' };
   }
 
   if (running) {
@@ -55,9 +65,10 @@ export function stateBadge({ state, late, running, progress, lastRunAt, lastSucc
   }
 }
 
-// What the top bar counts: a flow that is paused or late, or whose checks never succeeded, needs the owner.
+// What the top bar counts: a flow that is paused or late, or whose checks never succeeded, or whose deletion is stuck,
+// needs the owner.
 export function needsAttention(flow: FlowSummary): boolean {
-  return flow.state === 'paused' || (flow.state === 'active' && !flow.running && stateBadge(flow).tone === 'warn');
+  return flow.state === 'paused' || (flow.state === 'active' && !flow.running && stateBadge(flow).tone === 'warn') || (flow.state === 'deleting' && flow.deletionStuck);
 }
 
 // The badge; withPause puts a paused flow's reason in it, as the list's cards show it.
