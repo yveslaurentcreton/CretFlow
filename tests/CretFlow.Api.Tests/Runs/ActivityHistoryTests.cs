@@ -4,6 +4,7 @@ using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Flows;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Api.Tests.Runs;
 
@@ -365,5 +366,105 @@ public sealed class ActivityHistoryTests : IDisposable
         Assert.Equal(JsonValueKind.Null, entry.GetProperty("durationMilliseconds").ValueKind);
         Assert.Equal("interrupted", run.GetProperty("outcome").GetString());
         Assert.Equal(runId, interrupted.GetProperty("id").GetGuid());
+    }
+
+    // S-052: the running window. While a newer run of the flow has stored nothing yet, the older interrupted run is the
+    // flow's newest stored run; it stays interrupted, and the newer run is running once it is stored.
+    [Fact]
+    public async Task List_InterruptedRunWhileANewerRunOfItsFlowHasStoredNothingYet_IsInterrupted()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        _world.Source.Batch(
+            null,
+            "cursor-1",
+            SyntheticSource.Upsert("event-1", "Contoso weekly sync", RunWorld.At(14, 10)),
+            SyntheticSource.Upsert("event-2", "Contoso planning", RunWorld.At(15, 10)),
+            SyntheticSource.Upsert("event-3", "Contoso retro", RunWorld.At(16, 10)),
+            SyntheticSource.Upsert("event-4", "Contoso review", RunWorld.At(17, 10)));
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _world.Target.Script = async (_, number) =>
+        {
+            if (number == 2)
+            {
+                await stopping.CancelAsync();
+            }
+
+            return null;
+        };
+        var interruptedId = (await _world.RunUntilStoppedAsync(flowId, RunReason.Schedule, stopping.Token)).RunId();
+        _world.Clock.Advance(TimeSpan.FromMinutes(2));
+        List<(Guid Id, string? Outcome)>? beforeItsFirstSave = null;
+        List<(Guid Id, string? Outcome)>? afterItsFirstSave = null;
+        string? interruptedRunBeforeItsFirstSave = null;
+        var calls = 0;
+        _world.Target.Script = async (_, _) =>
+        {
+            var entries = (await HistoryApi.EntriesAsync(browser)).Select(entry => (entry.GetProperty("id").GetGuid(), entry.GetProperty("outcome").GetString())).ToList();
+            if (++calls == 1)
+            {
+                beforeItsFirstSave = entries;
+                interruptedRunBeforeItsFirstSave = (await HistoryApi.GetAsync(browser, $"/api/runs/{interruptedId}")).GetProperty("outcome").GetString();
+            }
+            else if (calls == 2)
+            {
+                afterItsFirstSave = entries;
+            }
+
+            return null;
+        };
+
+        // Act
+        var newerId = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal([(interruptedId, "interrupted")], beforeItsFirstSave);
+        Assert.Equal("interrupted", interruptedRunBeforeItsFirstSave);
+        Assert.Equal([(newerId, "running"), (interruptedId, "interrupted")], afterItsFirstSave);
+    }
+
+    // S-052 with S-050: a flow claimed in the run progress by something other than a run (the removal of a deleted
+    // flow's mirrors) shows no run as running.
+    [Fact]
+    public async Task List_InterruptedRunWhileItsFlowIsClaimedWithoutARun_IsInterrupted()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        _world.Source.Batch(
+            null,
+            "cursor-1",
+            SyntheticSource.Upsert("event-1", "Contoso weekly sync", RunWorld.At(14, 10)),
+            SyntheticSource.Upsert("event-2", "Contoso planning", RunWorld.At(15, 10)),
+            SyntheticSource.Upsert("event-3", "Contoso retro", RunWorld.At(16, 10)));
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _world.Target.Script = async (_, number) =>
+        {
+            if (number == 2)
+            {
+                await stopping.CancelAsync();
+            }
+
+            return null;
+        };
+        var runId = (await _world.RunUntilStoppedAsync(flowId, RunReason.Schedule, stopping.Token)).RunId();
+        var progress = _world.Application.Services.GetRequiredService<RunProgress>();
+        Assert.True(progress.TryStart(flowId));
+
+        try
+        {
+            // Act
+            var entry = Assert.Single(await HistoryApi.EntriesAsync(browser));
+            var run = await HistoryApi.GetAsync(browser, $"/api/runs/{runId}");
+
+            // Assert
+            Assert.Equal((runId, "interrupted"), (entry.GetProperty("id").GetGuid(), entry.GetProperty("outcome").GetString()));
+            Assert.Equal("interrupted", run.GetProperty("outcome").GetString());
+        }
+        finally
+        {
+            progress.Finish(flowId);
+        }
     }
 }

@@ -7,11 +7,14 @@ namespace CretFlow.Api.Runs;
 
 // The in-memory state of one run, which the steps pass on: this is the flow's "Running" state, never stored, so a
 // crash never leaves a flow running.
-internal sealed class RunState(Guid flowId, RunReason reason, long startTimestamp, DateTime startedAt, CancellationToken stopping)
+internal sealed class RunState(Guid flowId, Guid runId, RunReason reason, long startTimestamp, DateTime startedAt, CancellationToken stopping)
 {
     private readonly Dictionary<string, NodeTally> _tallies = new(StringComparer.Ordinal);
 
     public Guid FlowId { get; } = flowId;
+
+    // The id the run's record gets; the run progress holds it while the run is in progress.
+    public Guid RunId { get; } = runId;
 
     public RunReason RequestedReason { get; } = reason;
 
