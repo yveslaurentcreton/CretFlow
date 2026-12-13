@@ -3,6 +3,11 @@ namespace CretFlow.Connectors.Authorization;
 public interface IAccessTokenSource
 {
     Task<AccessTokenResult> GetAccessTokenAsync(Guid connectionId, CancellationToken cancellationToken);
+
+    // A token other than the one the provider refused (a 401 before its expiry): the refused token is dropped and the
+    // connection refreshed, unless another caller holds a newer token already. A refresh that fails for good answers
+    // ReauthorizationRequired, as GetAccessTokenAsync does.
+    Task<AccessTokenResult> GetFreshAccessTokenAsync(Guid connectionId, string refusedAccessToken, CancellationToken cancellationToken);
 }
 
 public abstract record AccessTokenResult

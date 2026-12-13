@@ -209,13 +209,13 @@ internal sealed class FakeGraphMailbox
 
     // The item lists below are called by the fake under the model's lock.
 
-    internal List<Dictionary<string, object?>> Snapshot(FakeWindow window, SeriesShape shape, bool masterFirst)
+    internal List<Dictionary<string, object?>> Snapshot(FakeWindow window, SeriesShape shape, bool masterFirst, bool singlesWithoutDetails = false)
     {
         var items = new List<(DateTime Start, Dictionary<string, object?> Item)>();
         var masters = new List<Dictionary<string, object?>>();
         foreach (var single in _singles.Values.Where(single => single.IsListed && window.Overlaps(single.Start, single.End)))
         {
-            items.Add((single.Start, Full(single)));
+            items.Add((single.Start, singlesWithoutDetails ? Stub(single) : Full(single)));
         }
 
         foreach (var series in _series.Values.Where(series => !series.Deleted))
@@ -233,13 +233,13 @@ internal sealed class FakeGraphMailbox
 
     // What changed after the given sequence number, as the next delta read lists it. A changed event outside the window
     // is listed under @removed, as Graph does.
-    internal List<Dictionary<string, object?>> ChangesSince(long since, FakeWindow window, SeriesShape shape, bool seriesChangeListsOccurrences, bool seriesDeletionRemovesMasterOnly, bool masterFirst)
+    internal List<Dictionary<string, object?>> ChangesSince(long since, FakeWindow window, SeriesShape shape, bool seriesChangeListsOccurrences, bool seriesDeletionRemovesMasterOnly, bool masterFirst, bool singlesWithoutDetails = false)
     {
         var items = new List<(DateTime Start, Dictionary<string, object?> Item)>();
         var masters = new List<Dictionary<string, object?>>();
         foreach (var single in _singles.Values.Where(single => single.Calendar == DefaultCalendar && single.ChangedAt > since))
         {
-            items.Add((single.Start, single.IsListed && window.Overlaps(single.Start, single.End) ? Full(single) : Removed(single.Id)));
+            items.Add((single.Start, !single.IsListed || !window.Overlaps(single.Start, single.End) ? Removed(single.Id) : singlesWithoutDetails ? Stub(single) : Full(single)));
         }
 
         foreach (var series in _series.Values.Where(series => series.ChangedAt > since || series.Overrides.Values.Any(occurrence => occurrence.ChangedAt > since)))
@@ -481,6 +481,14 @@ internal sealed class FakeGraphMailbox
         ["seriesMasterId"] = series.Id,
         ["start"] = Time(occurrence.Start),
         ["end"] = Time(occurrence.End),
+    };
+
+    private static Dictionary<string, object?> Stub(FakeSingle single) => new()
+    {
+        ["id"] = single.Id,
+        ["type"] = "singleInstance",
+        ["start"] = Time(single.Start),
+        ["end"] = Time(single.End),
     };
 
     private static Dictionary<string, object?> Removed(string id) => new()
