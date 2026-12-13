@@ -12,7 +12,8 @@ namespace CretFlow.Connectors.Google.Flows;
 //   is inserted, as long as its id exists too. Outcome Created.
 // - an active link and another hash: update with the stored etag; on 412 the event is read and updated once more with
 //   its new etag; 404, 410 or a cancelled event inserts the next generation. Outcome Updated, or Recreated.
-// - a removal, or an upsert the shape filtered out, with an active link: delete; 404 and 410 count as done. Removed.
+// - a removal, or an upsert the shape filtered out, with an active link: delete; 410 counts as done, and 404 too once the
+//   calendar was read and is there (a 404 for a calendar that is gone stops the run). Removed.
 //
 // The executor never calls the action for an unchanged hash, and the past-side retirement is the reconcile's. The
 // handler retries every request after a 5xx or a timeout, so a write whose first attempt succeeded may come back as 409,
@@ -62,7 +63,11 @@ internal sealed class GoogleMirrorApply(
         return call switch
         {
             { End: { } end } => end,
-            { Answer: GoogleEventAnswer.Deleted or GoogleEventAnswer.NotFound or GoogleEventAnswer.Gone } => new ApplyOutcome.Removed(),
+            { Answer: GoogleEventAnswer.Deleted or GoogleEventAnswer.Gone } => new ApplyOutcome.Removed(),
+
+            // A purged event, or a calendar that is gone: only a calendar that is there makes the removal done, so that a
+            // deleted calendar stops the run instead of dropping the flow's links one by one (REQ-014).
+            { Answer: GoogleEventAnswer.NotFound } => await UnexplainedNotFoundAsync(new ApplyOutcome.Removed(), cancellationToken),
             _ => Failed(call.Answer!),
         };
     }
@@ -119,7 +124,7 @@ internal sealed class GoogleMirrorApply(
                             // Cancelled, or not this flow's mirror of this source event: left alone.
                             continue;
                         case { Answer: GoogleEventAnswer.NotFound }:
-                            return await UnexplainedNotFoundAsync(cancellationToken);
+                            return await UnexplainedNotFoundAsync(new ApplyOutcome.Failed(GoogleMirrorCodes.Status(404, null)), cancellationToken);
                         default:
                             return Failed(read.Answer!);
                     }
@@ -133,7 +138,9 @@ internal sealed class GoogleMirrorApply(
     }
 
     // An update of an existing event with its etag (read first when none is known); on 412 the event is read and updated
-    // once more with its new etag. Gone is set when the event is not there to update: 404, 410, or found cancelled.
+    // once more with its new etag. The stored etag proves the event is the mirror this flow wrote; an event read instead is
+    // updated only when it is this flow's own (cf.flow and cf.src). Gone is set when the event is not there to update: 404,
+    // 410, found cancelled, or found and not this flow's own.
     private async Task<Overwrite> WriteOverAsync(GoogleEventBody body, string? etag, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
@@ -145,10 +152,12 @@ internal sealed class GoogleMirrorApply(
                 {
                     case { End: { } end }:
                         return new Overwrite(null, end);
-                    case { Answer: GoogleEventAnswer.Found { Event: { IsCancelled: false, ETag: { } current } } }:
+                    case { Answer: GoogleEventAnswer.Found { Event: { IsCancelled: false, ETag: { } current } found } } when IsOwn(found):
                         etag = current;
                         break;
                     case { Answer: GoogleEventAnswer.Found or GoogleEventAnswer.NotFound or GoogleEventAnswer.Gone }:
+                        // Cancelled, no longer tagged as this flow's mirror of this source event, or not there: never
+                        // written, the next generation is inserted (and an insert that answers 404 finds a missing calendar).
                         return Overwrite.Gone;
                     default:
                         return new Overwrite(null, Failed(read.Answer!));
@@ -175,9 +184,10 @@ internal sealed class GoogleMirrorApply(
         }
     }
 
-    // A 404 on an event that a 409 has just shown to exist: the calendar may be gone. Read with the method its calendar
-    // access allows; only a calendar that is not found stops the run, anything else fails the item for the retry.
-    private async Task<ApplyOutcome> UnexplainedNotFoundAsync(CancellationToken cancellationToken)
+    // A 404 that may mean the calendar is gone: on the read of an event that a 409 has just shown to exist, or on a delete.
+    // The calendar is read with the method its calendar access allows: not found stops the run, found gives the outcome
+    // the caller names, and anything else fails the item for the retry.
+    private async Task<ApplyOutcome> UnexplainedNotFoundAsync(ApplyOutcome calendarFound, CancellationToken cancellationToken)
     {
         if (await _calendarAccess.FindCalendarAccessAsync(_request.ConnectionId, cancellationToken) is not { } access)
         {
@@ -188,7 +198,7 @@ internal sealed class GoogleMirrorApply(
         return calendar switch
         {
             GoogleCalendarAnswer.NotFound => new ApplyOutcome.Stop(StopReason.TargetCalendarMissing),
-            GoogleCalendarAnswer.Calendar => new ApplyOutcome.Failed(GoogleMirrorCodes.Status(404, null)),
+            GoogleCalendarAnswer.Calendar => calendarFound,
             _ => new ApplyOutcome.Failed(GoogleMirrorCodes.Unavailable),
         };
     }

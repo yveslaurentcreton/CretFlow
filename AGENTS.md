@@ -538,8 +538,11 @@ catalogue and the endpoints.
   and a `409` reads the event (this flow's own by `cf.flow` and `cf.src` and
   not cancelled is updated with its etag; otherwise the next generation is
   inserted); an active link updates with the stored etag, a `412` reads and
-  updates once more, `404`, `410` or a cancelled event inserts the next
-  generation (`Recreated`); a removal deletes, `404` and `410` count as done.
+  updates once more (only an event still tagged as this flow's own; a second
+  `412` fails with `google.412`), `404`, `410`, a cancelled event or one that
+  is not its own inserts the next generation (`Recreated`); a removal deletes,
+  `410` counts as done, and `404` only once the calendar was read and is
+  there. An apply tries at most 20 generations (`google.generationsExhausted`).
   `MirrorEventMapping` builds the body: the id from `MirrorEventId.For`, the
   tags, the reminders from the action's own `reminders` setting (the shape
   gives none; a change reaches a mirror at its next change), and the
@@ -550,8 +553,9 @@ catalogue and the endpoints.
   `WaitForThrottleAsync`; a `401` asks for one fresh token. `QuotaExceeded`,
   a target token that needs re-authorization, and a `404` on an insert stop
   the run (`GoogleQuota`, `TargetReauthorization`, `TargetCalendarMissing`); a
-  `404` on the read after a `409` asks `IGoogleCalendarListClient` for the
-  calendar, with the access that `IGoogleCalendarAccessSource` (the host's
+  `404` on the read after a `409` or on a delete asks
+  `IGoogleCalendarListClient` for the calendar, so that a deleted calendar
+  pauses the flow and never drops its links one by one, with the access that `IGoogleCalendarAccessSource` (the host's
   `GoogleCalendarAccessSource`) reads from the connection. Anything else
   fails the item with a code (`google.{status}[.{reason}]`,
   `google.unavailable`, `token.unavailable`). It sets neither the series id
