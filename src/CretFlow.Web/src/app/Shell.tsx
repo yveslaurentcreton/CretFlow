@@ -2,11 +2,11 @@ import { useEffect, useRef } from 'react';
 import type { Owner } from '../api/session';
 import { t, type MessageKey } from '../messages/messages';
 import { Account } from '../screens/Account';
+import { Activity } from '../screens/activity/Activity';
 import { Connections } from '../screens/connections/Connections';
 import { Flows } from '../screens/flows/Flows';
 import { Overview } from '../screens/Overview';
 import { NotFound } from '../screens/NotFound';
-import { NothingYet } from '../screens/NothingYet';
 import { Settings } from '../screens/Settings';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -57,7 +57,7 @@ function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owne
     case 'connections':
       return <Connections onSessionEnded={onSessionEnded} />;
     case 'activity':
-      return <NothingYet title={t('nav.activity')} intro={t('screen.activity.intro')} />;
+      return <Activity onSessionEnded={onSessionEnded} />;
     case 'settings':
       return <Settings />;
     case 'account':

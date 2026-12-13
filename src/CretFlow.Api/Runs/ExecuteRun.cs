@@ -29,7 +29,9 @@ internal sealed partial class ExecuteRun(
             return new RunExecution.NotStarted(RunNotStartedReason.NoLease);
         }
 
-        if (!_progress.TryStart(flowId))
+        // The run's id is chosen before it claims its flow, so the activity history knows which run is in progress.
+        var runId = Guid.NewGuid();
+        if (!_progress.TryStart(flowId, runId))
         {
             return new RunExecution.NotStarted(RunNotStartedReason.AlreadyRunning);
         }
@@ -37,7 +39,7 @@ internal sealed partial class ExecuteRun(
         try
         {
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.ApplicationStopping);
-            var run = new RunState(flowId, reason, _timeProvider.GetTimestamp(), _timeProvider.GetUtcNow().UtcDateTime, stopping.Token);
+            var run = new RunState(flowId, runId, reason, _timeProvider.GetTimestamp(), _timeProvider.GetUtcNow().UtcDateTime, stopping.Token);
             foreach (var stepType in RunSteps.InOrder)
             {
                 var step = (IRunStep)_services.GetRequiredService(stepType);

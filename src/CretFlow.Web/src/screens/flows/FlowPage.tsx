@@ -632,6 +632,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
           <Fact label={t('flows.fact.version')}>{t('flows.fact.versionValue', { version: flow.version, time: formatMoment(flow.definitionSavedAt) })}</Fact>
           {state === 'active' && flow.nextDueAt !== null && !isRunning ? <Fact label={t('flows.fact.nextCheck')}>{formatMoment(flow.nextDueAt)}</Fact> : null}
         </dl>
+        <Link className="flow-facts-link" href={`/activity?flow=${flow.id}`}>
+          <Icon name="activity" size="xs" />
+          {t('flows.page.activity')}
+        </Link>
       </section>
 
       <form ref={form} className="card flow-form" onSubmit={submit} noValidate aria-labelledby={`${idPrefix}-settings`}>
