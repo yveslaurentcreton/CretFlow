@@ -1,7 +1,8 @@
 # The calendar mirror
 
-The calendar mirror is not released yet, and its screens are still being
-built. This page describes what a mirror will show of each appointment and how
+The calendar mirror runs in the current development version, but it is not
+released yet, and the **Activity** page that will show what each run did has
+no content yet. This page describes what a mirror will show of each appointment and how
 it reaches Google, as the current development version does it. Its other parts
 (the target check against manual changes in Google, pauses and deletion)
 follow.
