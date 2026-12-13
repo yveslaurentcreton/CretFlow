@@ -93,8 +93,10 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
       } else if (id !== null && authorization !== null && guidValue.test(authorization)) {
         setOpen({ kind: 'wizard', start: { kind: 'outcome', connectionId: id, authorizationId: authorization }, opener: null });
       } else if (id !== null && reauthorize) {
-        // A flow sends the owner here to re-authorize a connection, with Calendars.Read for the detail level Full.
-        setReauthorizeFor({ id, calendarDetail: detail === 'full' || detail === 'basic' ? detail : undefined });
+        // A flow sends the owner here to re-authorize a connection, with Calendars.Read for the detail level Full. The
+        // visit only opens the dialog; the sign-in starts when the owner continues. Only "full" is taken from an address:
+        // nothing in CretFlow links to a narrower permission, which the dialog would not announce.
+        setReauthorizeFor({ id, calendarDetail: detail === 'full' ? 'full' : undefined });
       } else if (id !== null) {
         setFocusId(id);
       }
@@ -121,7 +123,8 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
       if (connection === undefined) {
         setNotice({ kind: 'gone' });
       } else {
-        setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection, calendarDetail: reauthorizeFor.calendarDetail }, opener: null });
+        const calendarDetail = connection.provider === 'microsoft365' ? reauthorizeFor.calendarDetail : undefined;
+        setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection, calendarDetail }, opener: null });
       }
     });
   }, [reauthorizeFor, list]);

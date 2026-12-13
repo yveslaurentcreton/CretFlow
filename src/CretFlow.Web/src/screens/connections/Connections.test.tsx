@@ -866,10 +866,12 @@ describe('Re-authorize from a flow', () => {
     // Act
     await renderAt(`/connections/${fabrikamId}?reauthorize=1&calendarDetail=full`);
     const opened = dialog().textContent;
+    const sentBeforeTheClick = calls(`POST /api/connections/${fabrikamId}/authorization`).length;
     await submitDetails();
 
     // Assert
     expect(window.location.search).toBe('');
+    expect(sentBeforeTheClick).toBe(0);
     expect(opened).toContain('This re-authorization asks for Calendars.Read');
     expect(calls(`POST /api/connections/${fabrikamId}/authorization`)).toEqual([{ redirectChoice: 'public', calendarDetail: 'full' }]);
   });
@@ -886,11 +888,47 @@ describe('Re-authorize from a flow', () => {
     });
 
     // Act
-    await renderAt(`/connections/${fabrikamId}?reauthorize=1&calendarDetail=basic`);
+    await renderAt(`/connections/${fabrikamId}?reauthorize=1`);
     await submitDetails();
 
     // Assert
     expect(dialog().textContent).toContain('Flows mirror this connection with the detail level Full, which needs Calendars.Read: Fabrikam mirror. Change their detail level first.');
+  });
+
+  it.each(['basic', 'everything', ''])('address_CalendarDetail%s_IsIgnoredAndAsksForNothingMore', async (detail) => {
+    // Arrange
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [connection()] } },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: setup },
+      [`POST /api/connections/${fabrikamId}/authorization`]: { status: 200, body: started },
+    });
+
+    // Act
+    await renderAt(`/connections/${fabrikamId}?reauthorize=1&calendarDetail=${detail}`);
+    const opened = dialog().textContent;
+    await submitDetails();
+
+    // Assert
+    expect(window.location.search).toBe('');
+    expect(opened).not.toContain('This re-authorization asks for Calendars.Read');
+    expect(calls(`POST /api/connections/${fabrikamId}/authorization`)).toEqual([{ redirectChoice: 'public' }]);
+  });
+
+  it('address_ReauthorizeNotOne_OpensNothing', async () => {
+    // Arrange
+    Element.prototype.scrollIntoView = vi.fn();
+    server({
+      'GET /api/connections': { status: 200, body: { connections: [connection()] } },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: setup },
+    });
+
+    // Act
+    await renderAt(`/connections/${fabrikamId}?reauthorize=yes&calendarDetail=full`);
+
+    // Assert
+    expect(window.location.search).toBe('');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toEqual([]);
   });
 });
 
