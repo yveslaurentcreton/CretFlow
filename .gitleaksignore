@@ -1,3 +1,0 @@
-# Findings gitleaks reports for values that are no secret, by fingerprint (commit:file:rule:line).
-# A synthetic event id in a test, replaced in the next commit of the same pull request (S-045).
-3845b8c746323f3ac5e0c5249af25fbe3a0a6a41:tests/CretFlow.Connectors.Tests/Flows/Microsoft365TriggerPartsTests.cs:generic-api-key:50
