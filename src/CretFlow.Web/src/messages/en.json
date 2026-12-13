@@ -390,7 +390,7 @@
   "flows.title": "Flows",
   "flows.intro": "Each flow mirrors one Microsoft 365 calendar to a Google calendar.",
   "flows.new": "New flow",
-  "flows.empty.title": "No flows yet",
+  "flows.empty.title": "Mirror your first calendar",
   "flows.empty": "No flows yet. Create one from the template.",
   "flows.loading": "Loading the flows…",
   "flows.list.label": "Flows",

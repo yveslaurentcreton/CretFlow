@@ -124,19 +124,25 @@ export function FlowList({ onSessionEnded, focusHeading }: { onSessionEnded: () 
 function FlowCard({ flow }: { flow: FlowSummary }) {
   const pause = pauseText(flow);
   const side = pause ?? (flow.state === 'active' && !flow.running && flow.late ? t('flows.card.late') : null);
+  // The link is named by the flow and its state; the rest describes it.
+  const id = `flow-${flow.id}`;
   return (
-    <Link className="card flow-card" href={`/flows/${flow.id}`} data-flow-id={flow.id}>
-      <span className="flow-card-head">
+    <Link className="card flow-card" href={`/flows/${flow.id}`} data-flow-id={flow.id} aria-labelledby={`${id}-name ${id}-state`} aria-describedby={`${id}-more`}>
+      <span className="flow-card-head" id={`${id}-state`}>
         <StateBadge state={flow.state} late={flow.late} running={flow.running} progress={flow.progress} />
         {side === null ? null : <span className={pause === null ? 'flow-card-side' : 'flow-card-side warn'}>{side}</span>}
       </span>
-      <span className="flow-card-name">{flow.name}</span>
-      <Route flow={flow} />
-      <span className="flow-metrics">
-        <Metric label={t('flows.fact.lastCheck')} value={momentOrNever(flow.lastRunAt)} />
-        <Metric label={t('flows.fact.lastChange')} value={momentOrNever(flow.lastChangeAt)} />
-        <Metric label={t('flows.fact.mirrored')} value={String(flow.mirroredCount)} />
-        <Metric label={t('flows.fact.unanswered')} value={String(flow.unansweredCount)} />
+      <span className="flow-card-name" id={`${id}-name`}>
+        {flow.name}
+      </span>
+      <span className="flow-card-more" id={`${id}-more`}>
+        <Route flow={flow} />
+        <span className="flow-metrics">
+          <Metric label={t('flows.fact.lastCheck')} value={momentOrNever(flow.lastRunAt)} />
+          <Metric label={t('flows.fact.lastChange')} value={momentOrNever(flow.lastChangeAt)} />
+          <Metric label={t('flows.fact.mirrored')} value={String(flow.mirroredCount)} />
+          <Metric label={t('flows.fact.unanswered')} value={String(flow.unansweredCount)} />
+        </span>
       </span>
       <span className="flow-card-foot">
         <Icon name="clock" size="xs" />
