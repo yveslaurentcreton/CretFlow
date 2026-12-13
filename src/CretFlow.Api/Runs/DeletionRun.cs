@@ -182,7 +182,7 @@ internal sealed partial class DeletionRun(
         {
             var remaining = await RemainingAsync(flowId);
             flow.DeletionStuck();
-            var details = new AttentionDetails { Reason = code, Count = remaining, Action = AttentionActions.RetryDeletion };
+            var details = new AttentionDetails { Reason = code, Count = remaining, Action = AttentionActions.RetryDeletion, Actions = [AttentionActions.RetryDeletion, AttentionActions.KeepRemaining] };
             await _attention.RaiseAsync(AttentionKinds.FlowDeletionIncomplete, AttentionSubject.Flow(flowId), details, Now, CancellationToken.None);
             await _unitOfWork.SaveChangesAsync(CancellationToken.None);
             LogStuck(_logger, flowId, code, remaining);

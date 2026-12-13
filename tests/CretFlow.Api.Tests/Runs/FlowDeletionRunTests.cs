@@ -206,6 +206,7 @@ public sealed class FlowDeletionRunTests : IDisposable
         Assert.Equal((FlowState.Deleting, true), (stuck.State, stuck.IsDeletionStuck));
         Assert.Equal((AttentionKinds.FlowDeletionIncomplete, AttentionSubjectKinds.Flow, flowId), (item.Kind, item.SubjectKind, item.SubjectId));
         Assert.Equal(("synthetic.refused", (int?)2, AttentionActions.RetryDeletion), (item.Details.Reason, item.Details.Count, item.Details.Action));
+        Assert.Equal([AttentionActions.RetryDeletion, AttentionActions.KeepRemaining], item.Details.Actions);
         Assert.Equal(2, retried.Remaining);
         Assert.Empty(itemsAfterRetry);
         Assert.False(await _world.ReadAsync(database => database.Flows.AnyAsync(flow => flow.Id == flowId)));
@@ -469,6 +470,40 @@ public sealed class FlowDeletionRunTests : IDisposable
         // Assert
         Assert.Equal(["interrupted", "succeeded"], during);
         Assert.Equal(["interrupted", "succeeded"], after);
+    }
+
+    // S-050 with S-025: "remove" on a flow paused for removals the guard held removes every mirror, the held ones too
+    // (the owner chose to remove every event of the flow, with their number in the dialog, so the guard is not asked
+    // again), and leaves no held mark and no attention item.
+    [Fact]
+    public async Task Remove_FlowPausedForHeldRemovals_RemovesEveryMirrorAndLeavesNothingHeld()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(3);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Pause(PauseReason.RemovalsHeld, _world.Clock.GetUtcNow().UtcDateTime));
+        await using (var scope = _world.Application.Services.CreateAsyncScope())
+        {
+            var now = _world.Clock.GetUtcNow().UtcDateTime;
+            foreach (var link in await scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().Links.Where(link => link.FlowId == flowId).ToListAsync(TestContext.Current.CancellationToken))
+            {
+                link.Hold(now);
+            }
+
+            var details = new AttentionDetails { Reason = RunNotes.RemovalsHeld, Count = 3, Threshold = 20, Action = AttentionActions.RemoveHeld, Actions = [AttentionActions.RemoveHeld, AttentionActions.KeepHeld] };
+            await scope.ServiceProvider.GetRequiredService<AttentionItems>().RaiseAsync(AttentionKinds.FlowRemovalsHeld, AttentionSubject.Flow(flowId), details, now, TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // Act
+        Assert.IsType<FlowDeletionOutcome.RemovalStarted>(await DeleteAsync(flowId, DeletionChoice.Remove));
+        var end = await RemoveMirrorsAsync(flowId);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Deleted, end);
+        Assert.Equal(["event-1", "event-2", "event-3"], _world.Target.Requests.Skip(3).Select(request => request.SourceKey).Order());
+        Assert.Empty(_world.Target.Events);
+        Assert.Empty(await _world.LinksAsync(flowId));
+        Assert.Empty(await _world.ReadAsync(database => database.AttentionItems.Where(item => item.SubjectId == flowId).ToListAsync()));
     }
 
     // A stuck removal starts again only by the owner's retry, also when the deletion run is asked to start.

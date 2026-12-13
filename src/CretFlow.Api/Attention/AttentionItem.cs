@@ -156,6 +156,8 @@ internal static class AttentionActions
     public const string RetryItems = "retryItems";
     public const string ResumeFlow = "resumeFlow";
 
-    // A stuck deletion: try the removal again, or delete the flow and keep the remaining mirrors.
+    // A stuck deletion: try the removal again (POST /api/flows/{id}/deletion/retry), or delete the flow and keep the
+    // remaining mirrors (POST /api/flows/{id}/deletion/keep).
     public const string RetryDeletion = "retryDeletion";
+    public const string KeepRemaining = "keepRemaining";
 }

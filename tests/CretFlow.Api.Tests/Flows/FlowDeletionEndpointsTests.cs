@@ -262,6 +262,55 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
             await database.AttentionItems.CountAsync(item => item.SubjectKind == AttentionSubjectKinds.Flow))));
     }
 
+    // S-050 with S-025: a flow paused for removals the guard held, deleted with "keep", leaves no held mark and no
+    // attention item behind ("remove": FlowDeletionRunTests.Remove_FlowPausedForHeldRemovals_…).
+    [Fact]
+    public async Task Delete_KeepFlowPausedForHeldRemovals_LeavesNoHeldMarkAndNoAttentionItem()
+    {
+        const string mirrors = "keep";
+
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await IntoAsync(application, flowId, FlowState.Active);
+        await MirrorsAsync(application, flowId, 3);
+        await HeldRemovalsAsync(application, flowId);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal((0, 0, 0), await ReadAsync(application, async database => (
+            await database.Flows.CountAsync(),
+            await database.Links.CountAsync(),
+            await database.AttentionItems.CountAsync(item => item.SubjectKind == AttentionSubjectKinds.Flow))));
+    }
+
+    // S-050 with S-025: the guard's two answers refuse a flow being deleted, and its stuck removal stays stuck.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovalCalls_FlowBeingDeleted_AreRefusedAndTheStuckRemovalStays(string choice)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await MirrorsAsync(application, flowId, 2);
+        await StuckAsync(application, flowId);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}");
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "nothingHeld"), (response.StatusCode, await ReasonAsync(response)));
+        var flow = await ReadAsync(application, database => database.Flows.AsNoTracking().SingleAsync(candidate => candidate.Id == flowId));
+        Assert.Equal((FlowState.Deleting, true, false), (flow.State, flow.IsDeletionStuck, flow.GuardWaivedForNextRun));
+        Assert.Equal(2, await ReadAsync(application, database => database.Links.CountAsync(link => link.FlowId == flowId && link.State == LinkState.Active)));
+    }
+
     // S-050 with S-026: the usage-limit resume and the retry of abandoned items refuse a flow being deleted, and leave its
     // stuck removal stuck; the flow's deletion item is listed with the flow's name and the mirrors that remain.
     [Fact]
@@ -288,6 +337,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         Assert.Equal(
             (AttentionKinds.FlowDeletionIncomplete, "Contoso mirror", 2, AttentionActions.RetryDeletion),
             (item.GetProperty("kind").GetString(), item.GetProperty("subject").GetProperty("label").GetString(), item.GetProperty("details").GetProperty("count").GetInt32(), item.GetProperty("action").GetProperty("kind").GetString()));
+        Assert.Equal([AttentionActions.RetryDeletion, AttentionActions.KeepRemaining], item.GetProperty("actions").EnumerateArray().Select(action => action.GetProperty("kind").GetString()));
     }
 
     // The deletion's calls change state: without a session, without the anti-forgery token or with a body over the
@@ -363,6 +413,23 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    // The flow paused for removals the guard held: every link held, and the flow.removalsHeld item, as a held run leaves
+    // them.
+    private async Task HeldRemovalsAsync(CretFlowApplication application, Guid flowId)
+    {
+        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Pause(PauseReason.RemovalsHeld, _clock.GetUtcNow().UtcDateTime));
+        await using var scope = application.Services.CreateAsyncScope();
+        var now = _clock.GetUtcNow().UtcDateTime;
+        foreach (var link in await scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().Links.Where(link => link.FlowId == flowId).ToListAsync(TestContext.Current.CancellationToken))
+        {
+            link.Hold(now);
+        }
+
+        var details = new AttentionDetails { Reason = RunNotes.RemovalsHeld, Count = 3, Threshold = 20, Action = AttentionActions.RemoveHeld, Actions = [AttentionActions.RemoveHeld, AttentionActions.KeepHeld] };
+        await scope.ServiceProvider.GetRequiredService<AttentionItems>().RaiseAsync(AttentionKinds.FlowRemovalsHeld, AttentionSubject.Flow(flowId), details, now, TestContext.Current.CancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
     // A retry item abandoned at its eighth failure, with the flow's flow.itemFailed item, as the apply step leaves them.
     private async Task AbandonedItemAsync(CretFlowApplication application, Guid flowId)
     {
@@ -414,7 +481,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         }
 
         flow.DeletionStuck();
-        var details = new AttentionDetails { Reason = "targetReauthorization", Count = 2, Action = AttentionActions.RetryDeletion };
+        var details = new AttentionDetails { Reason = "targetReauthorization", Count = 2, Action = AttentionActions.RetryDeletion, Actions = [AttentionActions.RetryDeletion, AttentionActions.KeepRemaining] };
         await scope.ServiceProvider.GetRequiredService<AttentionItems>().RaiseAsync(AttentionKinds.FlowDeletionIncomplete, AttentionSubject.Flow(flowId), details, _clock.GetUtcNow().UtcDateTime, TestContext.Current.CancellationToken);
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
