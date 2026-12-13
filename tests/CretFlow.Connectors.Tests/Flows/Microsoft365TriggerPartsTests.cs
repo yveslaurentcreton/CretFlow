@@ -11,15 +11,19 @@ public sealed class Microsoft365TriggerPartsTests
     private static readonly DateTime Monday = new(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc);
     private static readonly Microsoft365CalendarChangesSettings Defaults = new(7, 120, 2);
 
+    private const string OccurrenceId = "synthetic-occurrence-1";
+    private const string SeriesId = "synthetic-series-1";
+    private const string SingleId = "synthetic-single-1";
+
     [Fact]
     public void ToCalendarEvent_EventWithEveryDetail_MapsEachOne()
     {
         // Arrange
         var graphEvent = new GraphEvent
         {
-            Id = "AAMkSyntheticOccurrence=",
+            Id = OccurrenceId,
             Type = GraphEventType.Exception,
-            SeriesMasterId = "AAMkSyntheticMaster=",
+            SeriesMasterId = SeriesId,
             ChangeKey = "ck-000001",
             StartUtc = Monday,
             EndUtc = Monday.AddHours(1),
@@ -47,8 +51,8 @@ public sealed class Microsoft365TriggerPartsTests
         Assert.Equal(
             new CalendarEvent
             {
-                SourceKey = "AAMkSyntheticOccurrence=",
-                SeriesId = "AAMkSyntheticMaster=",
+                SourceKey = OccurrenceId,
+                SeriesId = SeriesId,
                 ChangeKey = "ck-000001",
                 Subject = "Contoso review",
                 StartUtc = Monday,
@@ -77,7 +81,7 @@ public sealed class Microsoft365TriggerPartsTests
         // Arrange
         var graphEvent = new GraphEvent
         {
-            Id = "AAMkSyntheticSingle=",
+            Id = SingleId,
             Type = GraphEventType.SingleInstance,
             StartUtc = Monday,
             EndUtc = Monday.AddHours(1),
