@@ -54,10 +54,8 @@ internal sealed partial class DatabaseBackup(
     private void WriteOnlineBackup(string targetPath)
     {
         var targetConnectionString = new SqliteConnectionStringBuilder { DataSource = targetPath, Pooling = false }.ToString();
-        using var source = new SqliteConnection(_options.Value.ConnectionString());
-        using var target = new SqliteConnection(targetConnectionString);
-        source.Open();
-        target.Open();
+        using var source = DatabaseConnection.Open(_options.Value.ConnectionString());
+        using var target = DatabaseConnection.Open(targetConnectionString);
         source.BackupDatabase(target);
 
         // A rollback journal keeps the backup in one self-contained file, which is what a restore copies.

@@ -1,14 +1,24 @@
 using System.Text.Json;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Flows;
+using CretFlow.Connectors.Google.Events;
 
 namespace CretFlow.Connectors.Google.Flows;
 
 // The action of the calendar mirror: one mirror per source event on one Google calendar. The calendar is copied from
 // the connection's target calendar when the flow is created; a later change of the connection's target does not move
-// the flow. Its run behaviour (IActionNode) is added to this class by S-047.
-public sealed class GoogleCalendarMirrorNodeType : INodeType
+// the flow. ApplyAsync applies one shaped item against its link entry as the apply table says (GoogleMirrorApply).
+public sealed class GoogleCalendarMirrorNodeType(
+    IGoogleCalendarEventsClient events,
+    IGoogleCalendarListClient calendars,
+    IGoogleCalendarAccessSource calendarAccess,
+    GoogleWritePacer pacer) : IActionNode
 {
+    private readonly IGoogleCalendarEventsClient _events = events;
+    private readonly IGoogleCalendarListClient _calendars = calendars;
+    private readonly IGoogleCalendarAccessSource _calendarAccess = calendarAccess;
+    private readonly GoogleWritePacer _pacer = pacer;
+
     public const string TypeKey = "google.calendar.mirror";
 
     // Google's calendar ids and the names CretFlow keeps of them, as the connection stores its target calendar.
@@ -36,6 +46,14 @@ public sealed class GoogleCalendarMirrorNodeType : INodeType
     public JsonElement DefaultSettings => Declaration.Defaults;
 
     public IReadOnlyList<NodeSettingsProblem> Validate(JsonElement settings) => Declaration.Validate(settings);
+
+    public Task<ApplyOutcome> ApplyAsync(ApplyRequest request, INodeRunContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = GoogleCalendarMirrorSettings.Read(request.Settings);
+        return new GoogleMirrorApply(_events, _calendars, _calendarAccess, _pacer, context, request, settings).ApplyAsync(cancellationToken);
+    }
 }
 
 // The settings of a node that passed validation.

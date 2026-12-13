@@ -59,8 +59,9 @@ internal sealed partial class FakeGoogleCalendar
 
     public FakeEvent? Event(string calendarId, string id) => Events(calendarId).SingleOrDefault(calendarEvent => calendarEvent.Id == id);
 
-    // An event the owner made in Google, untagged unless the test gives tags (another flow's mirror, say).
-    public FakeEvent AddOwnEvent(string calendarId, string title, GoogleEventTime start, GoogleEventTime end, IReadOnlyDictionary<string, string>? tags = null)
+    // An event the owner made in Google, untagged unless the test gives tags (another flow's mirror, say), with an id of
+    // Google's unless the test gives one.
+    public FakeEvent AddOwnEvent(string calendarId, string title, GoogleEventTime start, GoogleEventTime end, IReadOnlyDictionary<string, string>? tags = null, string? id = null)
     {
         var resource = new JsonObject
         {
@@ -83,7 +84,7 @@ internal sealed partial class FakeGoogleCalendar
 
         lock (_calendarsLock)
         {
-            var id = $"handmade{++_handmade:D5}";
+            id ??= $"handmade{++_handmade:D5}";
             var stored = Stored(resource, id, created: null, "confirmed");
             EventsOf(calendarId)[id] = stored;
             return FakeEvent.From(calendarId, stored);

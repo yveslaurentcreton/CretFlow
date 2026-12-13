@@ -13,7 +13,7 @@ internal static class DataServiceCollectionExtensions
     public static IServiceCollection AddData(this IServiceCollection services)
     {
         services.AddDbContextFactory<CretFlowDbContext>((provider, database) =>
-            database.UseSqlite(provider.GetRequiredService<IOptions<DataOptions>>().Value.ConnectionString()));
+            database.UseCretFlowDatabase(provider.GetRequiredService<IOptions<DataOptions>>().Value.ConnectionString()));
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CretFlowDbContext>());
 
         services.AddSingleton<DatabaseBackup>();

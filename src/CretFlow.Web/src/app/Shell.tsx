@@ -3,6 +3,7 @@ import type { Owner } from '../api/session';
 import { t, type MessageKey } from '../messages/messages';
 import { Account } from '../screens/Account';
 import { Connections } from '../screens/connections/Connections';
+import { Flows } from '../screens/flows/Flows';
 import { Overview } from '../screens/Overview';
 import { NotFound } from '../screens/NotFound';
 import { NothingYet } from '../screens/NothingYet';
@@ -50,9 +51,9 @@ export function Shell({ owner, onSessionEnded }: { owner: Owner; onSessionEnded:
 function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owner: Owner; onSessionEnded: () => void }) {
   switch (screen) {
     case 'overview':
-      return <Overview />;
+      return <Overview onSessionEnded={onSessionEnded} />;
     case 'flows':
-      return <NothingYet title={t('nav.flows')} intro={t('screen.flows.intro')} />;
+      return <Flows onSessionEnded={onSessionEnded} />;
     case 'connections':
       return <Connections onSessionEnded={onSessionEnded} />;
     case 'activity':

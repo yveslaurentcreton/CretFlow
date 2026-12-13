@@ -63,18 +63,22 @@ internal enum RunItemAction
 
 // A changed field of an item, as before and after. Time is an ISO 8601 interval in UTC ("2026-12-14T10:00:00Z/
 // 2026-12-14T10:30:00Z", or dates for an all-day event); the response state is its camel-case name; title and
-// location are content and follow the title retention (REQ-059). A creation has no before.
+// location are content and follow the title retention (REQ-059). A creation has no before. BeforeKept is false when the
+// value before the change was not kept: the retention cleared it, titles were off when it was recorded, or the items
+// that recorded it are gone; Before is then null without meaning "empty", and the field is recorded whether or not it
+// changed, as the value from which later changes are recorded.
 internal sealed class RunItemField
 {
     private RunItemField()
     {
     }
 
-    public RunItemField(RunItemFieldName field, string? before, string? after)
+    public RunItemField(RunItemFieldName field, string? before, string? after, bool beforeKept = true)
     {
         Field = field;
         Before = before;
         After = after;
+        BeforeKept = beforeKept;
     }
 
     public Guid RunItemId { get; private set; }
@@ -84,6 +88,8 @@ internal sealed class RunItemField
     public string? Before { get; set; }
 
     public string? After { get; set; }
+
+    public bool BeforeKept { get; private set; } = true;
 }
 
 internal enum RunItemFieldName

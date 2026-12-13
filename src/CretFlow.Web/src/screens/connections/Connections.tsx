@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { announceAttentionChanged } from '../../api/attention';
-import { listConnections, type Connection, type Problem } from '../../api/connections';
+import { listConnections, type CalendarDetail, type Connection, type Problem } from '../../api/connections';
 import { getPublicUrl, type PublicUrl } from '../../api/settings';
 import { Icon } from '../../app/Icon';
 import { replace, usePathname } from '../../app/router';
@@ -33,6 +33,7 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
   const [open, setOpen] = useState<Open>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reauthorizeFor, setReauthorizeFor] = useState<{ id: string; calendarDetail: CalendarDetail | undefined } | null>(null);
   const publicUrl = usePublicUrl();
   const mounted = useRef(true);
 
@@ -73,7 +74,10 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
   // the address once it is read, so a reload does not repeat it.
   useEffect(() => {
     const id = connectionPath.exec(pathname)?.[1] ?? null;
-    const authorization = new URLSearchParams(window.location.search).get('authorization');
+    const query = new URLSearchParams(window.location.search);
+    const authorization = query.get('authorization');
+    const reauthorize = query.get('reauthorize') === '1';
+    const detail = query.get('calendarDetail');
     if (window.location.search !== '') {
       replace(pathname);
     }
@@ -88,6 +92,11 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
         setNotice({ kind: 'invalid-sign-in' });
       } else if (id !== null && authorization !== null && guidValue.test(authorization)) {
         setOpen({ kind: 'wizard', start: { kind: 'outcome', connectionId: id, authorizationId: authorization }, opener: null });
+      } else if (id !== null && reauthorize) {
+        // A flow sends the owner here to re-authorize a connection, with Calendars.Read for the detail level Full. The
+        // visit only opens the dialog; the sign-in starts when the owner continues. Only "full" is taken from an address:
+        // nothing in CretFlow links to a narrower permission, which the dialog would not announce.
+        setReauthorizeFor({ id, calendarDetail: detail === 'full' ? 'full' : undefined });
       } else if (id !== null) {
         setFocusId(id);
       }
@@ -97,6 +106,28 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The re-authorization the address asked for opens once the connection is in the list.
+  useEffect(() => {
+    if (reauthorizeFor === null || list.kind !== 'loaded') {
+      return;
+    }
+
+    const connection = list.connections.find((candidate) => candidate.id.toLowerCase() === reauthorizeFor.id.toLowerCase());
+    void Promise.resolve().then(() => {
+      if (!mounted.current) {
+        return;
+      }
+
+      setReauthorizeFor(null);
+      if (connection === undefined) {
+        setNotice({ kind: 'gone' });
+      } else {
+        const calendarDetail = connection.provider === 'microsoft365' ? reauthorizeFor.calendarDetail : undefined;
+        setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection, calendarDetail }, opener: null });
+      }
+    });
+  }, [reauthorizeFor, list]);
 
   const reload = () => {
     setLoading(true);

@@ -1,9 +1,10 @@
 # The calendar mirror
 
-The calendar mirror is not available yet: a flow cannot be enabled. This page
-describes what a mirror will show of each appointment, as the current
-development version maps it. Its other parts (the window, the daily
-re-baseline, manual changes in Google, pauses and deletion) follow.
+The calendar mirror is not released yet, and its screens are still being
+built. This page describes what a mirror will show of each appointment and how
+it reaches Google, as the current development version does it. Its other parts
+(the target check against manual changes in Google, pauses and deletion)
+follow.
 
 ## What a mirror shows
 
@@ -74,7 +75,10 @@ the title is "Busy" here too.
   in Google; any other appointment does.
 - A mirror carries no attendees, so Google never sends an invitation or an
   update to anyone.
-- By default, a mirror has no reminder.
+- By default, a mirror has no reminder. With the flow's "Reminders" setting
+  at "calendar default", a mirror has the reminders of the Google calendar. A
+  change of the setting reaches a mirror the next time its appointment
+  changes; mirrors of appointments that do not change keep what they had.
 
 ## What CretFlow reads
 
@@ -101,10 +105,44 @@ account, as the current development version reads them:
 - When Microsoft 365 asks CretFlow to slow down, it waits, at most 5 minutes in
   one run, and continues at the next run where it stopped.
 
+## What CretFlow writes to Google
+
+- Each mirror has an event id of its own, derived from the flow and the
+  appointment, and two private tags that mark it as this flow's mirror of this
+  appointment. CretFlow changes and removes only events it tagged itself, so
+  your own events in the same calendar are never touched.
+- Every write sends the whole event, never an attendee, and tells Google to
+  notify no one.
+- The description is plain text. Google shows HTML in a description, so `&`,
+  `<` and `>` are sent escaped: a body or an organizer name that looks like a
+  link or a tag shows as text, never as a link.
+- A mirror you changed in Google is overwritten with the appointment's data the
+  next time the appointment changes. A mirror you deleted in Google is written
+  again as a new event (with a new id) the next time the appointment changes.
+- When a run stopped halfway, the next run finishes the work without a
+  duplicate: a mirror Google already holds is found by its id and updated.
+- CretFlow sends at most 5 writes a second to one calendar. When Google asks it
+  to slow down, it waits (from 1 second, doubling up to 64 seconds, or as long
+  as Google asks), at most 5 minutes in one run, and continues at the next run.
+  When Google's daily usage limit is reached, or the target calendar is gone,
+  or the Google connection needs re-authorization, the flow pauses.
+
 ## What CretFlow keeps
 
 A mirror is written only when what it shows, or your answer to the
 appointment, changes. A change that the mirror does not show, such as a
 category or another attendee's answer, writes nothing. The activity history may keep an appointment's subject and location,
 never its description, attendees, organizer or join link; at "Busy only" it
-keeps neither subject nor location.
+keeps neither subject nor location. Subjects and locations stay in the history
+for the title retention, 30 days unless you set another value from 0 (never
+kept) to 365 days; after that a daily job removes them, and the rest of the
+entry, such as a changed time or answer, stays. Runs and their entries are
+deleted after 180 days.
+
+What the daily job removes is gone from the database file and its `-wal` file,
+not only from the tables: CretFlow overwrites deleted data. A
+[backup](backup-and-restore.md) still holds what the database held when the
+backup was taken. A backup taken after the job holds nothing that the job
+removed. A backup taken before it keeps the subjects and locations it held
+until that backup is removed: a daily backup after seven days, a backup from
+before a schema upgrade, or a copy you made elsewhere, only when you remove it.

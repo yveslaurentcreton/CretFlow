@@ -92,8 +92,12 @@ export type NewConnection = {
   secretExpiresOn: string | null;
 };
 
+// The calendar permission a Microsoft 365 re-authorization asks for: Full needs Calendars.Read (REQ-007).
+export type CalendarDetail = 'basic' | 'full';
+
 export type AuthorizationRequest = {
   redirectChoice: 'public' | 'localhost';
+  calendarDetail?: CalendarDetail;
   providerSettings?: ProviderSettings;
   secret?: string;
   secretExpiresOn?: string | null;
@@ -135,7 +139,18 @@ export type Problem = {
   calendarMayExist: boolean;
   calendarCreated: boolean;
   calendarId: string | null;
+  // The flow answers (S-027, S-021): the flow and the connection a refusal names, the scopes a re-authorization needs,
+  // the flows that read a connection at the detail level Full, and a definition's problems with their codes.
+  flowId: string | null;
+  flowName: string | null;
+  connectionId: string | null;
+  scopes: string[];
+  flows: ConnectionUser[];
+  problems: DefinitionProblem[];
 };
+
+// One issue of a flow's settings or definition; the field is its path in the request, such as "settings.daysAhead".
+export type DefinitionProblem = { field: string; code: string; message: string; nodeId: string | null };
 
 export type ApiAnswer<T> =
   | { kind: 'ok'; value: T }
@@ -212,17 +227,18 @@ export function chooseTargetCalendar(id: string, calendarId: string): Promise<Ap
   return call(() => sendJson('PUT', `${base}/${id}/target-calendar`, { calendarId }), nothing);
 }
 
-function get(url: string): Promise<Response> {
+export function get(url: string): Promise<Response> {
   return fetch(url, { headers: { Accept: 'application/json' } });
 }
 
-async function json<T>(response: Response): Promise<T> {
+export async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function nothing(): Promise<void> {}
+export async function nothing(): Promise<void> {}
 
-async function call<T>(send: () => Promise<Response>, read: (response: Response) => Promise<T>): Promise<ApiAnswer<T>> {
+// Sends a request and turns every answer into an ApiAnswer; the flows wrappers use it too.
+export async function call<T>(send: () => Promise<Response>, read: (response: Response) => Promise<T>): Promise<ApiAnswer<T>> {
   try {
     const response = await send();
     if (response.ok) {
@@ -271,7 +287,28 @@ async function problemOf(response: Response): Promise<Problem> {
     calendarMayExist: body.calendarMayExist === true,
     calendarCreated: body.calendarCreated === true,
     calendarId: text(body.calendarId),
+    flowId: text(body.flowId),
+    flowName: text(body.flowName),
+    connectionId: text(body.connectionId),
+    scopes: Array.isArray(body.scopes) ? body.scopes.filter((scope): scope is string => typeof scope === 'string') : [],
+    flows: listOf(body.flows, (item) => (typeof item.id === 'string' && typeof item.name === 'string' ? { id: item.id, name: item.name } : null)),
+    problems: listOf(body.problems, (item) =>
+      typeof item.field === 'string' && typeof item.code === 'string'
+        ? { field: item.field, code: item.code, message: typeof item.message === 'string' ? item.message : '', nodeId: typeof item.nodeId === 'string' ? item.nodeId : null }
+        : null,
+    ),
   };
+}
+
+function listOf<T>(value: unknown, read: (item: Record<string, unknown>) => T | null): T[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item: unknown) => {
+    const found = item !== null && typeof item === 'object' ? read(item as Record<string, unknown>) : null;
+    return found === null ? [] : [found];
+  });
 }
 
 function text(value: unknown): string | null {

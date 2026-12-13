@@ -32,6 +32,7 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddScoped<ListConnectionCalendars>();
         services.AddScoped<CreateConnectionCalendar>();
         services.AddScoped<ChooseTargetCalendar>();
+        services.AddScoped<Connectors.Google.Flows.IGoogleCalendarAccessSource, GoogleCalendarAccessSource>();
         services.AddSingleton<ITokenEndpointClient, TokenEndpointClient>();
         services.AddSingleton<AccessTokenCache>();
         services.AddSingleton<IAccessTokenSource, ConnectionAccessTokenSource>();

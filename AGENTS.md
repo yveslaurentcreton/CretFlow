@@ -160,6 +160,25 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
 - Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The
   theme follows the system until the owner chooses one in the owner menu;
   the choice is kept in the browser's local storage.
+- The flows screens (`src/screens/flows/`) are the list (`/flows`), the
+  template form (`/flows/new`) and the flow page (`/flows/{id}`), picked by
+  `flowRouteFor` in the router. `src/api/flows.ts` wraps the flow endpoints
+  with the connections' `call`, so every answer is an `ApiAnswer`; a problem
+  carries the flow answers' extensions (`flowName`, `connectionId`, `scopes`,
+  `flows`, `problems`). Every refusal has its own text in `en.json`
+  (`flows.*`); a field problem is shown at its field in the form's own words
+  (`errorsOfProblem` maps `settings.<name>` and
+  `definition.nodes[i].settings.<name>` to the field). The list and the flow
+  page read `GET /api/flows` again every 5 seconds while a run is under way
+  and every 30 seconds otherwise, only while the page is visible
+  (`usePolling`, one read at a time). The form's ranges come from the node
+  types' declared settings (`GET /api/node-types`, `limitsOf`); no range is
+  copied into the frontend. The overview and the top bar's state read the
+  same list (`useFlowList`). `/connections/{id}?reauthorize=1&calendarDetail=full`
+  opens that connection's re-authorization asking for `Calendars.Read`; the
+  sign-in starts only when the owner continues, and no other value is taken
+  from the address.
+- Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
   TypeScript and React Hooks rules and `globals`, and the React type
@@ -185,6 +204,13 @@ file in a temporary directory per test (`CretFlowApplication`). Such an
 application stops only when its test disposes it: it does not listen to the
 process's stop signals, so a kill of a test run ends the whole run instead of
 failing the requests that happen to be in flight.
+
+Every connection to the database is opened through `DatabaseConnection`:
+`UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
+raw connection such as the online backup. Both turn on `secure_delete`, so
+SQLite overwrites what it deletes; `DatabaseConnectionTests` fails when code
+in `src/` names `SqliteConnection`, `SqliteFactory` or `UseSqlite` anywhere
+else.
 
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run
@@ -532,6 +558,39 @@ catalogue and the endpoints.
   `tests/CretFlow.Api.Tests/Microsoft365` run the real node in `RunWorld`
   (`TriggerWorld`: `FakeGraphCalendar`, `FakeTokenEndpoint`, a connected
   connection, the pass-through processor and the recording action).
+- `google.calendar.mirror` (`src/CretFlow.Connectors.Google/Flows`) is the
+  action over `IGoogleCalendarEventsClient`. `GoogleMirrorApply` applies one
+  item as the architecture's apply table says: no link inserts generation 0,
+  and a `409` reads the event (this flow's own by `cf.flow` and `cf.src` and
+  not cancelled is updated with its etag; otherwise the next generation is
+  inserted); an active link updates with the stored etag, a `412` reads and
+  updates once more (only an event still tagged as this flow's own; a second
+  `412` fails with `google.412`), `404`, `410`, a cancelled event or one that
+  is not its own inserts the next generation (`Recreated`); a removal deletes,
+  `410` counts as done, and `404` only once the calendar was read and is
+  there. An apply tries at most 20 generations (`google.generationsExhausted`).
+  `MirrorEventMapping` builds the body: the id from `MirrorEventId.For`, the
+  tags, the reminders from the action's own `reminders` setting (the shape
+  gives none; a change reaches a mirror at its next change), and the
+  description with `&`, `<` and `>` escaped and its line breaks kept, since
+  Google renders HTML there; the link keeps the shape's hash over the plain
+  text. Every write waits on `GoogleWritePacer`; a rate limit waits
+  `Retry-After` or 1 s doubling to 64 s with jitter, at least 1 s, through
+  `WaitForThrottleAsync`; a `401` asks for one fresh token. `QuotaExceeded`,
+  a target token that needs re-authorization, and a `404` on an insert stop
+  the run (`GoogleQuota`, `TargetReauthorization`, `TargetCalendarMissing`); a
+  `404` on the read after a `409` or on a delete asks
+  `IGoogleCalendarListClient` for the calendar, so that a deleted calendar
+  pauses the flow and never drops its links one by one, with the access that `IGoogleCalendarAccessSource` (the host's
+  `GoogleCalendarAccessSource`) reads from the connection. Anything else
+  fails the item with a code (`google.{status}[.{reason}]`,
+  `google.unavailable`, `token.unavailable`). It sets neither the series id
+  (`ApplyStep` does) nor the change key. Tests in
+  `tests/CretFlow.Api.Tests/GoogleMirror` run the whole chain in `RunWorld`
+  (`MirrorWorld`: both fakes, both connections, the three real nodes); its
+  runs move the fake clock to the pacer's next slot exactly, and otherwise a
+  step at a time while no request comes. `GoogleMirrorScriptedTests` script
+  the client for the waits, the token's answers and the codes.
 - `FlowDefinitionValidator` checks a definition as a whole and returns one
   problem per issue; a valid one whose Microsoft 365 connection lacks the
   calendar scope the shape's detail level needs is
@@ -668,6 +727,34 @@ catalogue and the endpoints.
   that keeps its periodic services, an active flow gets a run within 5
   seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`
   or `WithoutPeriodicServices`).
+- The activity history is read by `ReadActivityHistory` and served by
+  `ActivityHistoryEndpoints`, outside the instance lease since it only reads:
+  `GET /api/runs?flowId=&outcome=&before=&limit=` (newest first, at most 100
+  entries; a run, or `kind: "quiet"` for the succeeded runs of one flow and
+  UTC hour that changed, skipped and failed nothing; `next` is the `before` of
+  the next page), `GET /api/runs/{id}`, `GET /api/runs/search?q=` (titles,
+  within the retention) and `GET /api/links/{linkId}/history` (state `active`,
+  `retired` or `removed` in `linkState`). A run without an outcome is `interrupted`, or
+  `running` while its flow's run is in progress. No sentence is returned: the
+  frontend builds it from the action and the changed fields. A title, and the
+  title and location values of changed fields, are returned only within the
+  title retention (`FlowDefaults.TitleRetentionDays`), even before the daily
+  job has cleared them.
+- `ActivityRetentionService` (daily, under the lease) runs
+  `ApplyActivityRetention`: it clears titles and title and location values of
+  items older than the title retention, deletes runs older than 180 days with
+  their nodes, items and fields (the foreign keys cascade), and deletes an
+  earlier flow version 180 days after the version that replaced it was saved.
+  It ends with a truncating checkpoint of the write-ahead log, as a best
+  effort: a reader that holds an older snapshot only defers it to the next
+  day. A changed field's `BeforeKept` (`beforeKept` in the API) is false when
+  the value before the change was not kept (cleared, past the retention, never
+  stored, or its items deleted); `ApplyStep` then records the field without
+  claiming a change, and later changes are recorded from it.
+  Tests age stored runs (`ShapedFlow.AgeRunAsync`) instead of moving the fake
+  clock by months, which would fire the lease's renewal for every 30 seconds
+  of it. `ShapedFlow` runs the synthetic trigger and action around the real
+  `calendar.shape`.
 
 ## Resources
 
