@@ -110,6 +110,15 @@ internal sealed class Flow
         ClearPause();
     }
 
+    // The owner chose "Remove them" for removals the guard held: the next run applies them whatever their count
+    // (REQ-028). The run clears it once it moved the cursor.
+    public void WaiveGuardForNextRun() => GuardWaivedForNextRun = true;
+
+    public void ClearGuardWaiver() => GuardWaivedForNextRun = false;
+
+    // The scheduler starts a run at its next check.
+    public void MakeDue(DateTime now) => NextDueAt = now;
+
     // Remove: from any state but Deleting, the mirrors are removed before the flow is deleted. Keep: only a disabled
     // flow, or one whose removal is stuck, and the caller then deletes the flow; an active or paused flow is disabled
     // first.

@@ -49,6 +49,7 @@ internal sealed class LoadFlowStep(
         run.NextRebaselineAt = flow.NextRebaselineAt;
         run.Context = new NodeRunContext(flow.Id, _tokens, _timeProvider, _links, _progress, run.Stopping);
         run.Chain = Chain(flow);
+        run.Guard.Load(flow);
         if (run.Chain is null)
         {
             run.Fail(RunNotes.DefinitionNotRunnable);

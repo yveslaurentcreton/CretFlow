@@ -35,8 +35,14 @@ internal enum AttentionItemState
 internal sealed record DescribedAttentionItem(AttentionItem Item, AttentionItemDescription? Description);
 
 // SubjectName is null for a subject that no longer exists. Explanation, ExplanationAction and GuideSection explain the
-// provider's code where the part knows it.
-internal sealed record AttentionItemDescription(string? SubjectName, string? Explanation, string? ExplanationAction, string? GuideSection);
+// provider's code where the part knows it. HeldRemovals lists the links whose removal the guard holds, by series.
+internal sealed record AttentionItemDescription(string? SubjectName, string? Explanation, string? ExplanationAction, string? GuideSection, IReadOnlyList<HeldRemovalGroup>? HeldRemovals = null);
+
+// The held removals of one series (SeriesId null: single events), each with its start and the title its run items last
+// recorded, when that is still within the title retention.
+internal sealed record HeldRemovalGroup(string? SeriesId, IReadOnlyList<HeldRemoval> Events);
+
+internal sealed record HeldRemoval(Guid LinkId, DateTime StartUtc, string? Title);
 
 // A part that raises items about its subjects describes them for the list; the Attention part does not know them.
 internal interface IAttentionSubjects

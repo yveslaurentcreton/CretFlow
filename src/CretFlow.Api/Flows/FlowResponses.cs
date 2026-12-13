@@ -2,9 +2,12 @@ using System.Text.Json;
 
 namespace CretFlow.Api.Flows;
 
-internal sealed record ListNodeTypesResponse(IReadOnlyList<ListNodeTypesResponse.NodeType> NodeTypes)
+// FlowSettings declares the settings of the flow as a whole (the mass-deletion guard), beside its nodes'.
+internal sealed record ListNodeTypesResponse(IReadOnlyList<ListNodeTypesResponse.NodeType> NodeTypes, ListNodeTypesResponse.Settings FlowSettings)
 {
     public sealed record NodeType(string Key, string Kind, string? ConnectionProvider, JsonElement SettingsSchema, JsonElement DefaultSettings);
+
+    public sealed record Settings(JsonElement SettingsSchema, JsonElement DefaultSettings);
 }
 
 // Version is the definition's version, the one a save gives as expectedVersion.

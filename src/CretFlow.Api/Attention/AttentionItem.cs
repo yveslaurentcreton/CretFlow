@@ -76,11 +76,14 @@ internal readonly record struct AttentionSubject(string Kind, Guid Id)
     public const int KindMaximumLength = 32;
 
     public static AttentionSubject Connection(Guid connectionId) => new(AttentionSubjectKinds.Connection, connectionId);
+
+    public static AttentionSubject Flow(Guid flowId) => new(AttentionSubjectKinds.Flow, flowId);
 }
 
 internal static class AttentionSubjectKinds
 {
     public const string Connection = "connection";
+    public const string Flow = "flow";
 }
 
 internal static class AttentionKinds
@@ -90,6 +93,9 @@ internal static class AttentionKinds
 
     // A Microsoft 365 Web registration's secret within 30 days of its expiry date, or past it (REQ-012).
     public const string ConnectionSecretExpiresSoon = "connection.secretExpiresSoon";
+
+    // The mass-deletion guard held a run's removals; resolved by "Remove them" or "Keep them" (REQ-028).
+    public const string FlowRemovalsHeld = "flow.removalsHeld";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
@@ -116,6 +122,14 @@ internal sealed record AttentionDetails
     public DateOnly? SecretExpiresOn { get; init; }
 
     public string? Action { get; init; }
+
+    // Every action that resolves the item, when it has more than one; Action is the first.
+    public IReadOnlyList<string>? Actions { get; init; }
+
+    // The removals a run would apply and the guard's threshold it was above (REQ-028).
+    public int? Count { get; init; }
+
+    public int? Threshold { get; init; }
 }
 
 // The actions that resolve an item, as the API names them.
@@ -123,4 +137,6 @@ internal static class AttentionActions
 {
     public const string Reauthorize = "reauthorize";
     public const string UpdateSecret = "updateSecret";
+    public const string RemoveHeld = "removeHeld";
+    public const string KeepHeld = "keepHeld";
 }

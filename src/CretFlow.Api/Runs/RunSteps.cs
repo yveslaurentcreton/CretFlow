@@ -17,6 +17,7 @@ internal static class RunSteps
         typeof(LoadFlowStep),
         typeof(ReadStep),
         typeof(ShapeStep),
+        typeof(ReconcileStep),
         typeof(GuardStep),
         typeof(ApplyStep),
         typeof(FinishStep),
@@ -31,10 +32,4 @@ internal static class RunSteps
 
         return services;
     }
-}
-
-// Passes every batch on unchanged; the mass-deletion guard of S-025 replaces it.
-internal sealed class GuardStep : IRunStep
-{
-    public Task RunAsync(RunState run, CancellationToken cancellationToken) => Task.CompletedTask;
 }

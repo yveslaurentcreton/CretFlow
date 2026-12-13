@@ -1,0 +1,190 @@
+using System.Net;
+using System.Text.Json;
+using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
+using CretFlow.Api.Tests.Flows;
+using CretFlow.Connectors.Flows;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CretFlow.Api.Tests.Runs;
+
+// The guard and the reconcile with the synthetic chain, where a test scripts what a confirmation read answers or throws,
+// and the edges of the held removals' endpoints.
+public sealed class GuardTests : IDisposable
+{
+    private readonly ConfirmationScript _confirmations = new();
+    private readonly RunWorld _world;
+
+    public GuardTests()
+    {
+        _world = new RunWorld(application => application.WithServices(services =>
+        {
+            services.AddSingleton(_confirmations);
+            services.AddScoped<INodeType, ConfirmingTrigger>();
+        }));
+    }
+
+    public void Dispose() => _world.Dispose();
+
+    // An exception that ReadOneAsync throws for one link is that item's failure; the other 14 are confirmed.
+    [Fact]
+    public async Task Rebaseline_ReadOneThrowsForOneOf15Candidates_FailsThatItemWithTheStepAndTypeAndRemovesTheOther14()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var events = Enumerable.Range(0, 100).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[15..]);
+        _confirmations.Throwing = "event-007";
+        var linkOf7 = (await _world.LinksAsync(flowId)).Single(link => link.SourceKey == "event-007").Id;
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId, RunReason.Rebaseline));
+
+        // Assert
+        Assert.Equal(RunOutcome.FailedItems, result.Outcome);
+        Assert.Equal(Enumerable.Range(0, 15).Select(index => $"event-{index:000}"), _confirmations.Asked.Order(StringComparer.Ordinal));
+        var removed = _world.Target.Requests.Skip(100).Where(request => request.Event is null).Select(request => request.SourceKey).ToList();
+        Assert.Equal(Enumerable.Range(0, 15).Where(index => index != 7).Select(index => $"event-{index:000}"), removed.Order(StringComparer.Ordinal));
+        var retry = Assert.Single(await _world.RetryItemsAsync(flowId));
+        Assert.Equal(("event-007", RetryOperation.Read, "reconcile.InvalidOperationException"), (retry.SourceKey, retry.Operation, retry.LastErrorCode));
+        var failed = Assert.Single(await _world.ItemsAsync(result.RunId), item => item.Action == RunItemAction.Failed);
+        Assert.Equal(("source", "reconcile.InvalidOperationException", (Guid?)linkOf7), (failed.NodeId, failed.ErrorCode, failed.LinkId));
+        Assert.Equal("cursor-2", (await _world.FlowAsync(flowId)).CursorJson);
+        Assert.DoesNotContain(_world.Application.Logs.Entries, entry => entry.Message.Contains(ConfirmingTrigger.Secret, StringComparison.Ordinal));
+    }
+
+    // The guard's threshold is the larger of the minimum and the percentage, rounded up.
+    [Theory]
+    [InlineData(20, 25, 100, 25)]
+    [InlineData(20, 25, 40, 20)]
+    [InlineData(20, 25, 101, 26)]
+    [InlineData(1, 100, 0, 1)]
+    public void Threshold_MinimumPercentAndLinksInside_IsTheLargerRoundedUp(int minimum, int percent, int inside, int expected) =>
+        Assert.Equal(expected, GuardStep.Threshold(new FlowSettings(minimum, percent), inside));
+
+    // A flow that is not paused for held removals has nothing to decide.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovals_FlowNotPausedForThem_Answers409NothingHeldAndChangesNothing(string choice)
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var before = await _world.FlowAsync(flowId);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}");
+        using var unknown = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{Guid.NewGuid()}/held-removals/{choice}");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("nothingHeld", problem.RootElement.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        var after = await _world.FlowAsync(flowId);
+        Assert.Equal((before.Version, false, before.NextDueAt), (after.Version, after.GuardWaivedForNextRun, after.NextDueAt));
+    }
+
+    // The flows form takes the guard's range from the node types' answer, as every other range.
+    [Fact]
+    public async Task NodeTypes_Always_DeclareTheGuardsRangeAndDefaultsAsTheFlowsSettings()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Get, "/api/node-types");
+
+        // Assert
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var flowSettings = document.RootElement.GetProperty("flowSettings");
+        var guard = flowSettings.GetProperty("settingsSchema").GetProperty("properties").GetProperty("guard").GetProperty("properties");
+        Assert.Equal((1, 10_000), (guard.GetProperty("minimum").GetProperty("minimum").GetInt32(), guard.GetProperty("minimum").GetProperty("maximum").GetInt32()));
+        Assert.Equal((1, 100), (guard.GetProperty("percent").GetProperty("minimum").GetInt32(), guard.GetProperty("percent").GetProperty("maximum").GetInt32()));
+        Assert.Equal(20, flowSettings.GetProperty("defaultSettings").GetProperty("guard").GetProperty("minimum").GetInt32());
+    }
+
+    // The owner disables the flow while a run is held: the run is recorded as held, and the flow stays disabled with
+    // nothing waiting for a decision.
+    [Fact]
+    public async Task Execute_HeldRunOfAFlowDisabledMeanwhile_RecordsTheRunAsHeldWithoutPausingOrRaisingAnItem()
+    {
+        // Arrange
+        var flowId = await FlowAsync();
+        var events = Enumerable.Range(0, 30).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled);
+        _world.Source.DuringRead = _ => _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Held, result.Outcome);
+        Assert.Empty(_confirmations.Asked);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Disabled, "cursor-1"), (flow.State, flow.CursorJson));
+        Assert.DoesNotContain(await _world.LinksAsync(flowId), link => link.HeldForRemovalAt is not null);
+        Assert.Equal(0, await _world.ReadAsync(database => Task.FromResult(database.AttentionItems.Count())));
+    }
+
+    private async Task<Guid> FlowAsync()
+    {
+        var definition = RunWorld.Definition();
+        definition["nodes"]![0]!["type"] = ConfirmingTrigger.TypeKey;
+        var flowId = await FlowSeed.FlowAsync(_world.Application, definition);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        return flowId;
+    }
+
+    // What the confirmation reads answer: a removal, except for the key that throws.
+    private sealed class ConfirmationScript
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _asked = new();
+
+        public string? Throwing { get; set; }
+
+        // Null answers a removal.
+        public Func<string, SourceItem?> Answer { get; set; } = _ => null;
+
+        public IReadOnlyList<string> Asked => [.. _asked];
+
+        public SourceItem ReadOne(string sourceKey)
+        {
+            _asked.Enqueue(sourceKey);
+            return sourceKey == Throwing
+                ? throw new InvalidOperationException($"Cannot read {ConfirmingTrigger.Secret}.")
+                : Answer(sourceKey) ?? new SourceRemoval(sourceKey);
+        }
+    }
+
+    // The scripted trigger's batches, with confirmation reads the test scripts.
+    private sealed class ConfirmingTrigger(SyntheticSource source, ConfirmationScript confirmations) : ITriggerNode
+    {
+        public const string TypeKey = "synthetic.confirmingTrigger";
+
+        // Content an exception's message may carry, which must reach no log.
+        public const string Secret = "Fabrikam board meeting";
+
+        public string Key => TypeKey;
+
+        public NodeKind Kind => NodeKind.Trigger;
+
+        public string? ConnectionProvider => null;
+
+        public JsonElement SettingsSchema => SyntheticSettings.Schema;
+
+        public JsonElement DefaultSettings => SyntheticSettings.Empty;
+
+        public IReadOnlyList<NodeSettingsProblem> Validate(JsonElement settings) => [];
+
+        public Task<TriggerResult> ReadAsync(TriggerRequest request, INodeRunContext context, CancellationToken cancellationToken) => source.ReadAsync(request);
+
+        public Task<SourceItem> ReadOneAsync(Guid connectionId, string sourceKey, INodeRunContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(confirmations.ReadOne(sourceKey));
+    }
+}
