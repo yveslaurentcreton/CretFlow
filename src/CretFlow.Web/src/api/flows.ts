@@ -1,0 +1,155 @@
+import { call, get, json, nothing, type ApiAnswer } from './connections';
+import { sendJson } from './http';
+
+// Typed wrappers for the flow endpoints (S-027, S-021): the template, the list, one flow, creating it, saving its
+// definition, enabling, disabling and "Run now". Every call answers an ApiAnswer, as the connection calls do.
+
+export type FlowState = 'disabled' | 'active' | 'paused' | 'deleting';
+
+export type PauseReason = 'removalsHeld' | 'googleQuota' | 'sourceReauthorization' | 'targetReauthorization' | 'targetCalendarMissing';
+
+export type DetailLevel = 'busyOnly' | 'titleTimeLocation' | 'full';
+
+// The calendar mirror template's settings, one object by the names the nodes declare, and the flow's guard.
+export type TemplateSettings = {
+  daysBack: number;
+  daysAhead: number;
+  intervalMinutes: number;
+  detailLevel: DetailLevel;
+  marks: { unanswered: string; tentative: string; declined: string };
+  mirrorDeclined: boolean;
+  privateAppointments: 'mask' | 'skip';
+  reminders: 'none' | 'calendarDefault';
+  markerEnabled: boolean;
+  markerDelayMinutes: number;
+  guard: { minimum: number; percent: number };
+};
+
+export type FlowTemplate = { key: string; name: string; nodeTypes: string[]; defaults: TemplateSettings };
+
+// Items read so far, and items done of the total the run applies.
+export type RunProgress = { read: number; applied: number; total: number };
+
+export type FlowSummary = {
+  id: string;
+  name: string;
+  state: FlowState;
+  pauseReason: PauseReason | null;
+  pausedAt: string | null;
+  sourceConnectionId: string | null;
+  sourceConnectionLabel: string | null;
+  targetConnectionId: string | null;
+  targetConnectionLabel: string | null;
+  targetCalendarName: string | null;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastChangeAt: string | null;
+  mirroredCount: number;
+  unansweredCount: number;
+  late: boolean;
+  lastRebaselineAt: string | null;
+  running: boolean;
+  progress: RunProgress | null;
+};
+
+export type FlowNode = {
+  id: string;
+  type: string;
+  connectionId: string | null;
+  settings: Record<string, unknown>;
+  position: { x: number; y: number };
+};
+
+export type FlowDefinition = {
+  nodes: FlowNode[];
+  edges: { from: string; to: string }[];
+  settings: Record<string, unknown>;
+};
+
+// Version is the definition's version, the one a save gives as expectedVersion.
+export type Flow = {
+  id: string;
+  name: string;
+  state: FlowState;
+  pauseReason: PauseReason | null;
+  pausedAt: string | null;
+  version: number;
+  definition: FlowDefinition;
+  definitionSavedAt: string;
+  createdAt: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  nextDueAt: string | null;
+  lastRebaselineAt: string | null;
+  nextRebaselineAt: string | null;
+};
+
+export type NewFlow = {
+  template: string;
+  name: string;
+  sourceConnectionId: string;
+  targetConnectionId: string;
+  settings: TemplateSettings;
+};
+
+export type CreatedFlow = { id: string; name: string; state: FlowState; version: number };
+
+export const triggerType = 'microsoft365.calendar.changes';
+export const actionType = 'google.calendar.mirror';
+
+const base = '/api/flows';
+
+export function listFlows(): Promise<ApiAnswer<FlowSummary[]>> {
+  return call(
+    () => get(base),
+    async (response) => ((await response.json()) as { flows: FlowSummary[] }).flows,
+  );
+}
+
+export function getFlow(id: string): Promise<ApiAnswer<Flow>> {
+  return call(() => get(`${base}/${id}`), json<Flow>);
+}
+
+export function listTemplates(): Promise<ApiAnswer<FlowTemplate[]>> {
+  return call(
+    () => get('/api/flow-templates'),
+    async (response) => ((await response.json()) as { templates: FlowTemplate[] }).templates,
+  );
+}
+
+// A node type and the JSON Schema of its settings, where the ranges of its numbers and texts are declared.
+export type NodeTypeSchema = { key: string; settingsSchema: unknown };
+
+export function listNodeTypes(): Promise<ApiAnswer<NodeTypeSchema[]>> {
+  return call(
+    () => get('/api/node-types'),
+    async (response) => ((await response.json()) as { nodeTypes: NodeTypeSchema[] }).nodeTypes,
+  );
+}
+
+// The top bar reads the flows again when a screen announces that one was created, enabled or disabled.
+export const flowsChangedEvent = 'cretflow:flows-changed';
+
+export function announceFlowsChanged(): void {
+  window.dispatchEvent(new Event(flowsChangedEvent));
+}
+
+export function createFlow(flow: NewFlow): Promise<ApiAnswer<CreatedFlow>> {
+  return call(() => sendJson('POST', base, flow), json<CreatedFlow>);
+}
+
+export function saveDefinition(id: string, definition: FlowDefinition, expectedVersion: number): Promise<ApiAnswer<{ version: number }>> {
+  return call(() => sendJson('PUT', `${base}/${id}/definition`, { definition, expectedVersion }), json<{ version: number }>);
+}
+
+export function enableFlow(id: string): Promise<ApiAnswer<void>> {
+  return call(() => sendJson('POST', `${base}/${id}/enable`), nothing);
+}
+
+export function disableFlow(id: string): Promise<ApiAnswer<void>> {
+  return call(() => sendJson('POST', `${base}/${id}/disable`), nothing);
+}
+
+export function runNow(id: string): Promise<ApiAnswer<{ startedAt: string }>> {
+  return call(() => sendJson('POST', `${base}/${id}/run`), json<{ startedAt: string }>);
+}
