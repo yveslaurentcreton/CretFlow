@@ -714,8 +714,8 @@ catalogue and the endpoints.
   (`google.notOwnMirror` otherwise). A stop or a failure leaves the flow
   `Deleting` without a due time (stuck) and raises or updates one attention
   item `flow.deletionIncomplete` (subject `flow`, `count` the mirrors that
-  remain, action `retryDeletion`); a spent throttle budget makes it due again
-  after an interval. With no link left the flow is deleted under
+  remain, actions `retryDeletion` and `keepRemaining`); a spent throttle
+  budget makes it due again after an interval. With no link left the flow is deleted under
   `ConnectionUseGate`. No run record is written for it.
 - A run whose flow is deleted during the run ends as interrupted: a save that
   fails on a foreign key or a lost row while the flow is gone, or a finish
