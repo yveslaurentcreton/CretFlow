@@ -56,10 +56,11 @@ const countTones: Record<string, string> = {
   failed: 'danger',
 };
 
-export function Counts({ run }: { run: Pick<Run, 'counts'> }) {
+// A run in progress shows what it changed so far, and nothing while that is nothing.
+export function Counts({ run }: { run: Pick<Run, 'counts' | 'outcome'> }) {
   const parts = countParts(run.counts);
   if (parts.length === 0) {
-    return <span className="act-nochange">{t('activity.counts.none')}</span>;
+    return run.outcome === 'running' ? <span /> : <span className="act-nochange">{t('activity.counts.none')}</span>;
   }
 
   return (

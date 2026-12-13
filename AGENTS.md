@@ -181,8 +181,9 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
 - The activity screen (`src/screens/activity/`, `/activity`) reads the
   history through `src/api/runs.ts`: the runs a page of 50 at a time ("Older
   runs"), with quiet hours that a page end cut joined again (`appendPage`) and
-  quiet hours of one flow in a row shown as one line (`foldQuiet`); a run's
-  items on "Show items" (`GET /api/runs/{id}`), at most 50 rendered at once;
+  each flow's quiet hours between two listed runs shown as one line
+  (`foldQuiet`); a run's items on "Show items" (`GET /api/runs/{id}`), at most
+  50 rendered at once;
   the search by title; and one appointment's history in a side panel. The
   sentences come from `describeItem(item, timeZone)` in `describe.ts`, from the
   action and the changed fields, in the browser's time zone. `after: null` on
@@ -190,8 +191,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   kept", never empty. The address holds only ids and the outcome word
   (`?flow=`, `?outcome=failed`, `?run=`, `?link=`): titles and locations, and
   the search text, stay out of the address, the console and the browser's
-  storage. The first page is read again while only it is shown (5 seconds
-  while a run is under way, else 30).
+  storage; the history endpoints answer `Cache-Control: no-store`. A failure
+  code is shown as words (`failureReason`, `failureNext`), the code itself
+  only as a reference. The first page is read again while only it is shown and
+  no older page is loading (5 seconds while a run is under way, else 30).
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,

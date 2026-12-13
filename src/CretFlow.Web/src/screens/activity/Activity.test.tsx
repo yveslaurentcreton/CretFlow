@@ -706,6 +706,19 @@ describe('Activity', () => {
     expect(page.querySelectorAll('.act-group')).toHaveLength(0);
   });
 
+  // Added in the review: a run in progress has not ended, so it does not say "No changes".
+  it('render_RunInProgressWithoutChangesYet_DoesNotSayNoChanges', async () => {
+    // Arrange
+    server({ [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry({ outcome: 'running', durationMilliseconds: null, counts: counts({ read: 3 }) })], next: null } } });
+
+    // Act
+    const page = await renderAt('/activity');
+
+    // Assert
+    expect(page.querySelector('.act-run .badge')?.textContent).toBe('Running');
+    expect(page.querySelector('.act-nochange')).toBeNull();
+  });
+
   it('poll_RunInProgress_ReadsTheFirstPageAgainAfterFiveSeconds', async () => {
     // Arrange
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

@@ -174,9 +174,10 @@ grouped by day, in your browser's time zone. Each run shows when it started,
 its flow, why it ran ("Scheduled", "Run now", "Re-baseline", "Re-baseline:
 delta state rejected" when Microsoft 365 no longer knew where the last read
 ended, "Retry"), how it ended and what it changed, such as "2 created, 1
-updated, 1 failed". Checks that changed nothing are folded: the hours of one
-flow in a row become one line, for example "90 quiet checks between 07:00 and
-09:58".
+updated, 1 failed". Checks that changed nothing are folded: until a run that
+did something, each flow's quiet hours become one line, for example "90 quiet
+checks between 07:00 and 09:58". A run that changed, skipped or failed
+anything is never folded.
 
 - **Show items** opens a run's items under it, each as a sentence: "Weekly
   sync created", "Weekly sync moved from 10:00 to 11:00", "Weekly sync renamed
@@ -186,10 +187,12 @@ flow in a row become one line, for example "90 quiet checks between 07:00 and
   each changed field as before and after. An item without a title, because
   the flow is at "Busy only" or the title retention has passed, reads "An
   event", for example "An event moved from 10:00 to 11:00".
-- A **failed** item says what went wrong in plain words and gives its code,
-  such as `google.403.rateLimitExceeded`; CretFlow tries it again at the next
-  run. A run that could not read the calendar at all says so, and changed
-  nothing.
+- A **failed** item says what went wrong in plain words, for example "Weekly
+  sync failed: Google Calendar asked CretFlow to slow down", and gives its code,
+  such as `google.403.rateLimitExceeded`, for a question about it. CretFlow
+  tries it again in later runs. A run that could not read the calendar at all
+  says so and why, and changed nothing. A paused run says what paused it and
+  where to resolve it.
 - **History** on an item opens that appointment's history: whether it is
   mirrored, retired or removed, and every change CretFlow recorded for it
   across runs, newest first, each with a link to its run.
