@@ -63,6 +63,7 @@ internal static partial class HostSetup
         builder.Services.AddGoogleConnector();
         builder.Services.AddFlows();
         builder.Services.AddRuns();
+        builder.Services.AddActivityHistory();
         builder.Services.AddSettings();
         return builder;
     }
@@ -94,6 +95,7 @@ internal static partial class HostSetup
         app.MapAuthorizationEndpoints();
         app.MapConnectionCalendarEndpoints();
         app.MapAttentionEndpoints();
+        app.MapActivityHistoryEndpoints();
         app.MapFlowEndpoints();
         app.MapSettingsEndpoints();
         app.MapWebRoot();

@@ -21,9 +21,20 @@ internal sealed class RunWorld : IDisposable
 
     private readonly List<TestDirectory> _directories = [];
     private readonly ConcurrentQueue<RunHook> _hooks = new();
+    private readonly Action<CretFlowApplication>? _configure;
+    private readonly Type[] _keepPeriodic;
 
     public RunWorld()
+        : this(null)
     {
+    }
+
+    // configure changes the application before each start; keepPeriodic names periodic services that run beside the
+    // lease's, on the fake clock.
+    public RunWorld(Action<CretFlowApplication>? configure, params Type[] keepPeriodic)
+    {
+        _configure = configure;
+        _keepPeriodic = keepPeriodic;
         Directory = new TestDirectory();
         _directories.Add(Directory);
         Application = StartApplication(Directory);
@@ -74,7 +85,7 @@ internal sealed class RunWorld : IDisposable
         var application = new CretFlowApplication(directory)
             .WithSyntheticProfiles()
             .WithTimeProvider(Clock)
-            .WithoutPeriodicServices(typeof(InstanceLeaseService))
+            .WithoutPeriodicServices([typeof(InstanceLeaseService), .. _keepPeriodic])
             .WithServices(services =>
             {
                 services.AddSingleton(Source);
@@ -85,6 +96,7 @@ internal sealed class RunWorld : IDisposable
                 services.AddSingleton<IRunHooks>(provider => new Relay(this, provider));
                 services.AddScoped<IFlowRepository>(provider => new ObservedFlows(this, new FlowRepository(provider.GetRequiredService<CretFlowDbContext>())));
             });
+        _configure?.Invoke(application);
         application.Start();
         return application;
     }

@@ -549,6 +549,28 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   `ProcessKill.At(world, hook, occurrence)` copies the data directory with the
   online backup at that hook and aborts the run; `world.RestartOn(copy)`
   starts a fresh application on the copy with the same fakes.
+- The activity history is read by `ReadActivityHistory` and served by
+  `ActivityHistoryEndpoints`, outside the instance lease since it only reads:
+  `GET /api/runs?flowId=&outcome=&before=&limit=` (newest first, at most 100
+  entries; a run, or `kind: "quiet"` for the succeeded runs of one flow and
+  UTC hour that changed, skipped and failed nothing; `next` is the `before` of
+  the next page), `GET /api/runs/{id}`, `GET /api/runs/search?q=` (titles,
+  within the retention) and `GET /api/links/{linkId}/history` (state `active`,
+  `retired` or `removed` in `linkState`). A run without an outcome is `interrupted`, or
+  `running` while its flow's run is in progress. No sentence is returned: the
+  frontend builds it from the action and the changed fields. A title, and the
+  title and location values of changed fields, are returned only within the
+  title retention (`FlowDefaults.TitleRetentionDays`), even before the daily
+  job has cleared them.
+- `ActivityRetentionService` (daily, under the lease) runs
+  `ApplyActivityRetention`: it clears titles and title and location values of
+  items older than the title retention, deletes runs older than 180 days with
+  their nodes, items and fields (the foreign keys cascade), and deletes an
+  earlier flow version 180 days after the version that replaced it was saved.
+  Tests age stored runs (`ShapedFlow.AgeRunAsync`) instead of moving the fake
+  clock by months, which would fire the lease's renewal for every 30 seconds
+  of it. `ShapedFlow` runs the synthetic trigger and action around the real
+  `calendar.shape`.
 
 ## Resources
 
