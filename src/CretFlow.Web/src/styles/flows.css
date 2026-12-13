@@ -55,6 +55,15 @@
 .banner ul { margin: var(--cf-space-1) 0 0; padding-left: 18px; }
 .flow-pause { align-items: center; }
 
+/* Deleting (S-050) */
+.flow-deleting { align-items: center; margin-bottom: var(--cf-space-4); }
+.flow-deleting p { margin: 2px 0 0; }
+.flow-deleting-actions { display: flex; flex-wrap: wrap; gap: var(--cf-space-2); }
+.flow-delete-choice .choice label { cursor: pointer; }
+.flow-delete-history { margin: var(--cf-space-4) 0 0; }
+.flow-form-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
+.flow-form-lock:disabled .choice label, .flow-form-lock:disabled .input { opacity: .6; cursor: not-allowed; }
+
 /* Facts */
 .flow-facts { padding: var(--cf-space-4) var(--cf-space-5); margin-bottom: var(--cf-space-4); }
 .flow-facts dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--cf-space-4) var(--cf-space-6); }
@@ -107,6 +116,10 @@
 }
 
 @media (max-width: 760px) {
+  .flow-deleting { flex-wrap: wrap; }
+  .flow-deleting .grow { flex-basis: calc(100% - 40px); }
+  .flow-deleting-actions { margin-left: 32px; }
+  .flow-actions .menu { right: auto; left: 0; }
   .flow-cards, .flow-connections, .choice.columns, .flow-grid.three, .flow-marker { grid-template-columns: minmax(0, 1fr); }
   .flow-section, .flow-form-foot { padding-left: var(--cf-space-4); padding-right: var(--cf-space-4); }
   .flow-form-title { padding-left: var(--cf-space-4); padding-right: var(--cf-space-4); }

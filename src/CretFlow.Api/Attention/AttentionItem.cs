@@ -76,11 +76,14 @@ internal readonly record struct AttentionSubject(string Kind, Guid Id)
     public const int KindMaximumLength = 32;
 
     public static AttentionSubject Connection(Guid connectionId) => new(AttentionSubjectKinds.Connection, connectionId);
+
+    public static AttentionSubject Flow(Guid flowId) => new(AttentionSubjectKinds.Flow, flowId);
 }
 
 internal static class AttentionSubjectKinds
 {
     public const string Connection = "connection";
+    public const string Flow = "flow";
 }
 
 internal static class AttentionKinds
@@ -90,6 +93,10 @@ internal static class AttentionKinds
 
     // A Microsoft 365 Web registration's secret within 30 days of its expiry date, or past it (REQ-012).
     public const string ConnectionSecretExpiresSoon = "connection.secretExpiresSoon";
+
+    // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
+    // (REQ-018).
+    public const string FlowDeletionIncomplete = "flow.deletionIncomplete";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
@@ -115,6 +122,9 @@ internal sealed record AttentionDetails
 
     public DateOnly? SecretExpiresOn { get; init; }
 
+    // How many of the subject's things the item is about, such as the mirrors a stuck deletion left.
+    public int? Count { get; init; }
+
     public string? Action { get; init; }
 }
 
@@ -123,4 +133,7 @@ internal static class AttentionActions
 {
     public const string Reauthorize = "reauthorize";
     public const string UpdateSecret = "updateSecret";
+
+    // A stuck deletion: try the removal again, or delete the flow and keep the remaining mirrors.
+    public const string RetryDeletion = "retryDeletion";
 }

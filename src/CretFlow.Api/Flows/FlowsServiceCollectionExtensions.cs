@@ -19,6 +19,7 @@ internal static class FlowsServiceCollectionExtensions
         services.AddScoped<ListFlowVersions>();
         services.AddSingleton<IValidator<SaveFlowDefinitionRequest>, SaveFlowDefinitionRequestValidator>();
         services.AddFlowManagement();
+        services.AddFlowDeletion();
         return services;
     }
 }

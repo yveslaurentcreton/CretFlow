@@ -1,0 +1,290 @@
+using System.Net;
+using CretFlow.Api.Attention;
+using CretFlow.Api.Data;
+using CretFlow.Api.Flows;
+using CretFlow.Api.Runs;
+using CretFlow.Connectors.Flows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CretFlow.Api.Tests.Flows;
+
+// Deleting a flow through the API (REQ-018, S-050): DELETE /api/flows/{id} with keep or remove, and for a flow whose
+// removal is stuck, retry or keep the rest. The fake clock is never moved, so the scheduler never starts the removal
+// here; the removal itself is tested in FlowDeletionRunTests and FlowDeletionMirrorTests.
+public sealed class FlowDeletionEndpointsTests : IDisposable
+{
+    private readonly TestDirectory _directory = new();
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+
+    public void Dispose() => _directory.Dispose();
+
+    // "Keep" disables an active or paused flow first, as the flow's states require: no 409 illegalTransition.
+    [Theory]
+    [InlineData(nameof(FlowState.Disabled))]
+    [InlineData(nameof(FlowState.Active))]
+    [InlineData(nameof(FlowState.Paused))]
+    public async Task Delete_KeepInEveryStateTheOwnerSees_AnswersNoContentAndDeletesTheFlowWithItsLinksAndRetryItems(string stateName)
+    {
+        var state = Enum.Parse<FlowState>(stateName);
+
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await MirrorsAsync(application, flowId, 2);
+        await RetryItemAsync(application, flowId);
+        await IntoAsync(application, flowId, state);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "keep" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await browser.StatusAsync(HttpMethod.Get, $"/api/flows/{flowId}"));
+        Assert.Empty(await FlowManagementSeed.FlowsAsync(browser));
+        Assert.Equal((0, 0), await ReadAsync(application, async database => (await database.Links.CountAsync(), await database.RetryItems.CountAsync())));
+    }
+
+    [Fact]
+    public async Task Delete_Remove_AnswersAcceptedWithTheMirrorsToRemoveAndShowsTheFlowDeletingAndDue()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await IntoAsync(application, flowId, FlowState.Active);
+        await MirrorsAsync(application, flowId, 2);
+        await FlowManagementSeed.LinkAsync(application, flowId, "event-retired", _clock.GetUtcNow().UtcDateTime.AddDays(-30), MirrorMark.None, retired: true);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(3, (await FlowManagementSeed.JsonAsync(response)).GetProperty("remaining").GetInt32());
+        var listed = Assert.Single(await FlowManagementSeed.FlowsAsync(browser));
+        Assert.Equal(("deleting", 3, false), (listed.GetProperty("state").GetString(), listed.GetProperty("linkCount").GetInt32(), listed.GetProperty("deletionStuck").GetBoolean()));
+        var flow = await ReadAsync(application, database => database.Flows.AsNoTracking().SingleAsync(candidate => candidate.Id == flowId));
+        Assert.Equal((FlowState.Deleting, (DeletionChoice?)DeletionChoice.Remove, (DateTime?)_clock.GetUtcNow().UtcDateTime), (flow.State, flow.DeletionChoice, flow.NextDueAt));
+    }
+
+    [Fact]
+    public async Task Delete_FlowBeingDeleted_RefusesRemoveEnableAndRunNow()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        Assert.Equal(HttpStatusCode.Accepted, await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" }));
+
+        // Act
+        using var removeAgain = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+        using var enable = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/enable");
+        using var runNow = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/run");
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "illegalTransition"), (removeAgain.StatusCode, await ReasonAsync(removeAgain)));
+        Assert.Equal((HttpStatusCode.Conflict, "illegalTransition"), (enable.StatusCode, await ReasonAsync(enable)));
+        Assert.Equal((HttpStatusCode.Conflict, "flowNotActive"), (runNow.StatusCode, await ReasonAsync(runNow)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("maybe")]
+    [InlineData("Keep")]
+    public async Task Delete_WithoutAChoiceOfKeepOrRemove_IsRefusedNamingTheFieldAndChangesNothing(string? mirrors)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+
+        // Act
+        using var response = mirrors is null
+            ? await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}")
+            : await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True((await FlowManagementSeed.JsonAsync(response)).GetProperty("errors").TryGetProperty("mirrors", out _));
+        Assert.Equal("disabled", (await FlowManagementSeed.GetAsync(browser, $"/api/flows/{flowId}")).GetProperty("state").GetString());
+    }
+
+    [Theory]
+    [InlineData("DELETE", "")]
+    [InlineData("POST", "/deletion/retry")]
+    [InlineData("POST", "/deletion/keep")]
+    public async Task Deletion_UnknownFlow_AnswersNotFound(string method, string path)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        var status = await browser.StatusAsync(new HttpMethod(method), $"/api/flows/{Guid.NewGuid()}{path}", method == "DELETE" ? new { mirrors = "keep" } : null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, status);
+    }
+
+    [Theory]
+    [InlineData("/deletion/retry")]
+    [InlineData("/deletion/keep")]
+    public async Task Deletion_FlowNotBeingDeleted_AnswersNotDeletingAndChangesNothing(string path)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}{path}");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await FlowManagementSeed.JsonAsync(response);
+        Assert.Equal(("notDeleting", "disabled"), (problem.GetProperty("reason").GetString(), problem.GetProperty("state").GetString()));
+        Assert.Equal("disabled", (await FlowManagementSeed.GetAsync(browser, $"/api/flows/{flowId}")).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Deletion_StuckRemoval_RetryMakesItDueAndResolvesTheItemAndKeepDeletesTheFlowWithTheRestKept()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await MirrorsAsync(application, flowId, 2);
+        await StuckAsync(application, flowId);
+        var stuck = Assert.Single(await FlowManagementSeed.FlowsAsync(browser)).GetProperty("deletionStuck").GetBoolean();
+
+        // Act
+        using var retry = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/deletion/retry");
+        var afterRetry = Assert.Single(await FlowManagementSeed.FlowsAsync(browser));
+        var items = await ReadAsync(application, database => database.AttentionItems.AsNoTracking().Where(item => item.SubjectId == flowId).ToListAsync());
+        await StuckAsync(application, flowId);
+        var keep = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/deletion/keep");
+
+        // Assert
+        Assert.True(stuck);
+        Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        Assert.Equal(2, (await FlowManagementSeed.JsonAsync(retry)).GetProperty("remaining").GetInt32());
+        Assert.Equal(("deleting", false), (afterRetry.GetProperty("state").GetString(), afterRetry.GetProperty("deletionStuck").GetBoolean()));
+        Assert.NotNull(Assert.Single(items).ResolvedAt);
+        Assert.Equal(HttpStatusCode.NoContent, keep);
+        Assert.Empty(await FlowManagementSeed.FlowsAsync(browser));
+        Assert.Equal((0, 0), await ReadAsync(application, async database => (await database.Links.CountAsync(), await database.AttentionItems.CountAsync(item => item.SubjectId == flowId))));
+    }
+
+    // A deleted flow frees its source connection for a new flow (REQ-015), and no longer uses its target.
+    [Fact]
+    public async Task Delete_Keep_FreesTheSourceConnectionForANewFlowAndTheConnectionsOfTheirUser()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (sourceId, targetId) = await FlowManagementSeed.ConnectionsAsync(application);
+        var flowId = await FlowManagementSeed.CreatedAsync(browser, "Contoso mirror", sourceId, targetId);
+        using var beforeDelete = await FlowManagementSeed.CreateAsync(browser, "Contoso again", sourceId, targetId);
+
+        // Act
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "keep" }));
+        using var afterDelete = await FlowManagementSeed.CreateAsync(browser, "Contoso again", sourceId, targetId);
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "sourceInUse"), (beforeDelete.StatusCode, await ReasonAsync(beforeDelete)));
+        Assert.Equal(HttpStatusCode.Created, afterDelete.StatusCode);
+        var newFlowId = (await FlowManagementSeed.JsonAsync(afterDelete)).GetProperty("id").GetGuid();
+        var connections = (await FlowManagementSeed.GetAsync(browser, "/api/connections")).GetProperty("connections").EnumerateArray().ToList();
+        Assert.All(connections, connection => Assert.Equal([newFlowId], connection.GetProperty("usedBy").EnumerateArray().Select(user => user.GetProperty("id").GetGuid())));
+    }
+
+    // The flow's runs outlive it until their retention (REQ-018, REQ-059).
+    [Fact]
+    public async Task Delete_FlowWithRuns_TheRunsAreStillListedWithTheFlowsName()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        var runId = await FailedRunAsync(application, flowId, "Contoso mirror");
+
+        // Act
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "keep" }));
+        var history = await FlowManagementSeed.GetAsync(browser, $"/api/runs?flowId={flowId}");
+        var run = await FlowManagementSeed.GetAsync(browser, $"/api/runs/{runId}");
+
+        // Assert
+        var entry = Assert.Single(history.GetProperty("entries").EnumerateArray());
+        Assert.Equal((runId, "Contoso mirror"), (entry.GetProperty("id").GetGuid(), entry.GetProperty("flowName").GetString()));
+        Assert.Equal("Contoso mirror", run.GetProperty("flowName").GetString());
+    }
+
+    private CretFlowApplication Application() => new CretFlowApplication(_directory).WithSyntheticProfiles().WithTimeProvider(_clock);
+
+    private static async Task<string?> ReasonAsync(HttpResponseMessage response) => (await FlowManagementSeed.JsonAsync(response)).GetProperty("reason").GetString();
+
+    private static async Task<T> ReadAsync<T>(CretFlowApplication application, Func<CretFlowDbContext, Task<T>> read)
+    {
+        await using var scope = application.Services.CreateAsyncScope();
+        return await read(scope.ServiceProvider.GetRequiredService<CretFlowDbContext>());
+    }
+
+    private async Task MirrorsAsync(CretFlowApplication application, Guid flowId, int count)
+    {
+        for (var number = 1; number <= count; number++)
+        {
+            await FlowManagementSeed.LinkAsync(application, flowId, $"event-{number}", _clock.GetUtcNow().UtcDateTime.AddDays(number), MirrorMark.None);
+        }
+    }
+
+    private async Task RetryItemAsync(CretFlowApplication application, Guid flowId)
+    {
+        await using var scope = application.Services.CreateAsyncScope();
+        var now = _clock.GetUtcNow().UtcDateTime;
+        scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().RetryItems.Add(RetryItem.Create(Guid.NewGuid(), flowId, "event-1", RetryOperation.Upsert, "synthetic.refused", now, now));
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task IntoAsync(CretFlowApplication application, Guid flowId, FlowState state)
+    {
+        if (state is FlowState.Disabled)
+        {
+            return;
+        }
+
+        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Enable());
+        if (state is FlowState.Paused)
+        {
+            await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Pause(PauseReason.GoogleQuota, _clock.GetUtcNow().UtcDateTime));
+        }
+    }
+
+    // A removal that stopped: the flow in Deleting without a due time, and its attention item, as DeletionRun leaves it.
+    private async Task StuckAsync(CretFlowApplication application, Guid flowId)
+    {
+        await using var scope = application.Services.CreateAsyncScope();
+        var flow = (await scope.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, TestContext.Current.CancellationToken))!;
+        if (flow.State is not FlowState.Deleting)
+        {
+            flow.StartDeleting(DeletionChoice.Remove);
+        }
+
+        flow.DeletionStuck();
+        var details = new AttentionDetails { Reason = "targetReauthorization", Count = 2, Action = AttentionActions.RetryDeletion };
+        await scope.ServiceProvider.GetRequiredService<AttentionItems>().RaiseAsync(AttentionKinds.FlowDeletionIncomplete, AttentionSubject.Flow(flowId), details, _clock.GetUtcNow().UtcDateTime, TestContext.Current.CancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<Guid> FailedRunAsync(CretFlowApplication application, Guid flowId, string flowName)
+    {
+        await using var scope = application.Services.CreateAsyncScope();
+        var run = Run.Start(Guid.NewGuid(), flowId, flowName, 1, RunReason.Schedule, _clock.GetUtcNow().UtcDateTime.AddMinutes(-5));
+        run.Finish(RunReason.Schedule, "read.TimeoutException", RunOutcome.Failed, TimeSpan.FromSeconds(2), new RunCounts());
+        scope.ServiceProvider.GetRequiredService<CretFlowDbContext>().Runs.Add(run);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        return run.Id;
+    }
+}

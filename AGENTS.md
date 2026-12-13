@@ -178,6 +178,12 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   opens that connection's re-authorization asking for `Calendars.Read`; the
   sign-in starts only when the owner continues, and no other value is taken
   from the address.
+- The flow page's menu beside **Run now** holds **Delete** (`FlowDeletion.tsx`):
+  a dialog with "remove" or "keep" for the flow's events and their count
+  (`linkCount`), nothing chosen at first and nothing sent until a choice is
+  made; afterwards the page goes to `/flows`. A flow in `Deleting` shows the
+  events left, and for a stuck removal **Retry** and **Keep the rest** (which
+  asks first); its settings are shown in a disabled fieldset.
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
@@ -307,8 +313,9 @@ endpoints under `/api/connections`.
 - Connection responses carry `usedBy`, the flows that use the connection
   (`IConnectionUsage`, answered by the Flows part's `FlowConnectionUsage` from
   the connections named in each flow's definition); one in use is not removed.
-  Creating a flow, saving a definition and removing a connection check how
-  the connections are used and write under `ConnectionUseGate`, one at a time.
+  Creating a flow, saving a definition, deleting a flow and removing a
+  connection check how the connections are used and write under
+  `ConnectionUseGate`, one at a time.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
   entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
@@ -629,6 +636,20 @@ catalogue and the endpoints.
   declarations; no existing flow changes. They and the templates sit on
   gated groups of their own (`FlowManagementRoutes`), which
   `FlowsInstanceNotActiveTests` covers with the flows group.
+- `DELETE /api/flows/{id}` with `{ "mirrors": "keep" | "remove" }`
+  (`DeleteFlow`, mapped by `MapFlowDeletion()`): `keep` disables an active or
+  paused flow and deletes it with its links, retry items and attention items
+  in one save (`204`); `remove` moves it to `Deleting`, due now (`202` with
+  `remaining`), and `DeletionRun` removes the mirrors and then deletes it.
+  `POST .../deletion/retry` makes a stuck removal due again and resolves its
+  item (`202`); `POST .../deletion/keep` deletes a flow in `Deleting` with the
+  rest kept (`204`); both answer `409 notDeleting` for any other flow. Each
+  claims the flow in `RunProgress` (`FlowRunClaim`) under the instance lease
+  before it reads it, so no run starts between the check and the change and
+  a run in progress makes it answer `409 runInProgress`; delete and keep run
+  under `ConnectionUseGate`. The list answers `linkCount` (every link, active
+  or retired) and `deletionStuck`. Runs keep the deleted flow's name until
+  their retention.
 - `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
   newest first, 50 a page (at most 100), with `nextBefore`. No count limits
   the earlier versions; S-028's retention removes them by age.
@@ -662,6 +683,24 @@ catalogue and the endpoints.
   after the check read the due times (`RunSlots.Mark()`), and a flow whose run
   threw past the executor is held back from the schedule for one default
   interval with jitter ("Run now" is not held back).
+- A flow in `Deleting` with the choice `remove` and a due time is started by
+  the scheduler as a `DeletionRun` (`RunSlots.TryStartDeletion`), which takes
+  one of the four slots like a run, since it writes to Google and the host
+  waits for it when it stops. It removes the flow's links, active and retired,
+  one at a time in the order of their events, through the action's removal
+  (`IActionNode.ApplyAsync` without an event), paced and with the run's
+  throttle budget; `Removed` deletes the link at once, so a kill leaves the
+  flow due with the links that remain. The Google action deletes only a link
+  whose id is `MirrorEventId.For` its flow, source key and generation
+  (`google.notOwnMirror` otherwise). A stop or a failure leaves the flow
+  `Deleting` without a due time (stuck) and raises or updates one attention
+  item `flow.deletionIncomplete` (subject `flow`, `count` the mirrors that
+  remain, action `retryDeletion`); a spent throttle budget makes it due again
+  after an interval. With no link left the flow is deleted under
+  `ConnectionUseGate`. No run record is written for it.
+- A run whose flow is deleted during the run ends as interrupted: a save that
+  fails on a foreign key or a lost row while the flow is gone, or a finish
+  that no longer finds the flow, interrupts it instead of throwing.
 - `DueTimes` gives the next due time (the trigger's `intervalMinutes`, 2
   minutes without one, with up to 25 percent jitter either way) and the next
   re-baseline (24 hours, up to 2 hours either way), both from the end of the

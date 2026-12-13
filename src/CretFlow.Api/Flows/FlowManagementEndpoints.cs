@@ -81,6 +81,8 @@ internal static class FlowManagementRoutes
             LastChangeAt = item.LastChangeAt,
             MirroredCount = item.MirroredCount,
             UnansweredCount = item.UnansweredCount,
+            LinkCount = item.LinkCount,
+            DeletionStuck = item.Flow.IsDeletionStuck,
             Late = item.Late,
             LastRebaselineAt = item.Flow.LastRebaselineAt,
             Running = item.Progress is not null,
@@ -250,6 +252,13 @@ internal sealed record ListFlowsResponse(IReadOnlyList<ListFlowsResponse.Item> F
         public required int MirroredCount { get; init; }
 
         public required int UnansweredCount { get; init; }
+
+        // Every mirror of the flow, active or retired: the events a deletion with "remove" removes, and while the flow
+        // is being deleted, those that remain (S-050).
+        public required int LinkCount { get; init; }
+
+        // Deleting, and the removal of the mirrors stopped until the owner retries or keeps the rest.
+        public required bool DeletionStuck { get; init; }
 
         // Enabled, and the last successful run is older than three intervals.
         public required bool Late { get; init; }

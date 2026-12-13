@@ -8,6 +8,7 @@ import {
   getFlow,
   listFlows,
   listNodeTypes,
+  retryDeletion,
   runNow,
   saveDefinition,
   triggerType,
@@ -18,12 +19,13 @@ import {
 } from '../../api/flows';
 import { Icon, type IconName } from '../../app/Icon';
 import { Link } from '../../app/Link';
-import { replace } from '../../app/router';
+import { navigate, replace } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { formatMoment } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
 import { InactiveNotice } from '../connections/parts';
 import { EmptyState } from '../NothingYet';
+import { DeleteFlowDialog, DeletionNotice, FlowMenu, KeepRestDialog, type DeletionOutcome } from './FlowDeletion';
 import { FlowForm, fieldToFocus } from './FlowForm';
 import { connectionLabel, ReauthorizeNotice, reauthorizeHref, type ReauthorizeVariant } from './notices';
 import { FailedNotice, LoadingLine, momentOrNever, pauseReasons, StateBadge, usePolling } from './parts';
@@ -61,10 +63,13 @@ type Notice =
   | { kind: 'refused'; text: string }
   | { kind: 'failed'; text: MessageKey; retry: () => void };
 
-type Action = 'save' | 'switch' | 'run' | 'load';
+type Action = 'save' | 'switch' | 'run' | 'load' | 'retry';
 
-// The flow page (S-049): the header with the state, the enabled switch and "Run now"; the facts; a notice for a pause;
-// and the template's settings with "Save". The header leaves room for the menu that S-050 adds.
+// The deletion's dialogs (S-050) and the control that opened each, which gets the focus back.
+type OpenDialog = { kind: 'delete' | 'keepRest'; opener: HTMLElement | null };
+
+// The flow page (S-049): the header with the state, the enabled switch, "Run now" and the menu with "Delete" (S-050); the
+// facts; a notice for a pause or a deletion; and the template's settings with "Save".
 export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSessionEnded: () => void }) {
   const [page, setPage] = useState<PageState>({ kind: 'loading' });
   const [data, setData] = useState<Loaded | null>(null);
@@ -89,6 +94,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const focusAfterRender = useFocusAfterRender();
   // An action to repeat once the page is shown again, when its controls are back.
   const [repeat, setRepeat] = useState<{ run: () => void } | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  // Whether the flow was being deleted at the last read: once its removal has deleted it, the page goes to the list.
+  const wasDeleting = useRef(false);
   useEffect(() => {
     repeat?.run();
   }, [repeat]);
@@ -232,6 +240,11 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     if (answer.kind === 'ok') {
       const summary = answer.value.find((item) => item.id === flowId);
       if (summary === undefined) {
+        if (wasDeleting.current) {
+          navigate('/flows');
+          return;
+        }
+
         setPage({ kind: 'not-found' });
         return;
       }
@@ -246,6 +259,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
 
   const summary = data?.summary ?? null;
   const isRunning = summary?.running ?? false;
+  const deletingNow = (summary?.state ?? data?.flow.state) === 'deleting';
+  useEffect(() => {
+    wasDeleting.current = deletingNow;
+  }, [deletingNow]);
   usePolling(poll, isRunning, data?.at, page.kind === 'ready');
 
   if (page.kind !== 'ready' || data === null || values === null || saved === null) {
@@ -270,14 +287,15 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const enabled = state === 'active' || state === 'paused';
   const deleting = state === 'deleting';
   const dirty = !sameValues(values, saved);
-  const runBlock: MessageKey | null = isRunning
-    ? 'flows.runInProgress'
-    : state === 'disabled'
-      ? 'flows.run.disabled'
-      : state === 'paused'
-        ? 'flows.run.paused'
-        : state === 'deleting'
-          ? 'flows.run.deleting'
+  // A flow being deleted says so first: a run in progress then is the removal of its events, not a run.
+  const runBlock: MessageKey | null = deleting
+    ? 'flows.run.deleting'
+    : isRunning
+      ? 'flows.runInProgress'
+      : state === 'disabled'
+        ? 'flows.run.disabled'
+        : state === 'paused'
+          ? 'flows.run.paused'
           : null;
   const stored = settingsOfDefinition(flow.definition);
   const sourceId = connectionOfNode(flow.definition, triggerType);
@@ -445,6 +463,48 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     }
   };
 
+  // A delete, or "Keep the rest", ended: the flow is deleted, or its removal goes on in the background; either way the
+  // page goes to the list, which shows what is left.
+  const deletionEnded = (outcome: DeletionOutcome) => {
+    switch (outcome.kind) {
+      case 'done':
+        setDialog(null);
+        announceFlowsChanged();
+        navigate('/flows');
+        return;
+      case 'gone':
+        setDialog(null);
+        setPage({ kind: 'not-found' });
+        return;
+      case 'signed-out':
+        onSessionEnded();
+    }
+  };
+
+  const retryRemoval = async () => {
+    setNotice(null);
+    const answer = await retryDeletion(flow.id);
+    if (!mounted.current) {
+      return;
+    }
+
+    if (answer.kind === 'ok') {
+      setData((current) => (current === null || current.summary === null ? current : { ...current, summary: { ...current.summary, deletionStuck: false }, at: Date.now() }));
+      void poll();
+      return;
+    }
+
+    if (answer.kind === 'conflict') {
+      showNotice({ kind: 'refused', text: answer.problem.reason === 'runInProgress' ? t('flows.delete.runInProgress') : (answer.problem.title ?? t('flows.refused.other')) }, false);
+      void poll();
+      return;
+    }
+
+    if (!common(answer, () => void act('retry', retryRemoval), 'flows.delete.failed.retry')) {
+      refusedNotice(answer, false);
+    }
+  };
+
   const clickRun = () => {
     // While a run is under way, or the flow does not run, the button says why and sends nothing.
     if (runBlock !== null) {
@@ -481,6 +541,8 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             progress={summary?.progress ?? null}
             lastRunAt={summary?.lastRunAt ?? flow.lastRunAt}
             lastSuccessAt={summary?.lastSuccessAt ?? flow.lastSuccessAt}
+            linkCount={summary?.linkCount}
+            deletionStuck={summary?.deletionStuck}
           />
           <span className="chip" title={t('flows.fact.version')}>
             {t('flows.versionChip', { version: flow.version })}
@@ -511,9 +573,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             aria-describedby={runBlock === null ? undefined : `${idPrefix}-run-note`}
             onClick={clickRun}
           >
-            {busy === 'run' || isRunning ? <span className="spin" aria-hidden="true" /> : <Icon name="play" size="sm" />}
+            {busy === 'run' || (isRunning && !deleting) ? <span className="spin" aria-hidden="true" /> : <Icon name="play" size="sm" />}
             {t('flows.runNow')}
           </button>
+          {deleting ? null : <FlowMenu name={flow.name} onDelete={(opener) => setDialog({ kind: 'delete', opener })} />}
         </div>
       </header>
 
@@ -522,10 +585,18 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       </div>
       {state === 'paused' ? <PauseNotice reason={pauseReason} sourceId={sourceId} targetId={targetId} connections={connections} pausedAt={summary?.pausedAt ?? flow.pausedAt} /> : null}
       {deleting ? (
-        <div className="banner info notice-block" role="status">
-          <Icon name="info" />
-          <div className="grow">{t('flows.page.deleting')}</div>
-        </div>
+        <DeletionNotice
+          remaining={summary?.linkCount ?? 0}
+          stuck={summary?.deletionStuck ?? false}
+          busy={busy === 'retry'}
+          onRetry={() => void act('retry', retryRemoval)}
+          onKeepRest={(opener) => setDialog({ kind: 'keepRest', opener })}
+        />
+      ) : null}
+      {dialog?.kind === 'delete' ? (
+        <DeleteFlowDialog flowId={flow.id} name={flow.name} count={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
+      ) : dialog?.kind === 'keepRest' ? (
+        <KeepRestDialog flowId={flow.id} name={flow.name} remaining={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
       ) : null}
 
       <section className="card flow-facts" aria-labelledby={`${idPrefix}-facts`}>
@@ -567,7 +638,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         <h2 className="flow-form-title" id={`${idPrefix}-settings`}>
           {t('flows.page.settings')}
         </h2>
-        <FlowForm idPrefix={idPrefix} values={values} onChange={(patch) => setValues({ ...values, ...patch })} errors={errors} connections={connections} flowId={flow.id} withName={false} />
+        {/* A flow being deleted keeps its settings as they are: they are shown, not offered. */}
+        <fieldset className="flow-form-lock" disabled={deleting}>
+          <FlowForm idPrefix={idPrefix} values={values} onChange={(patch) => setValues({ ...values, ...patch })} errors={errors} connections={connections} flowId={flow.id} withName={false} />
+        </fieldset>
         <footer className="flow-form-foot">
           <span className="hint" role="status">
             {dirty ? t('flows.unsaved') : (savedNote ?? t('flows.savedVersion', { version: flow.version }))}

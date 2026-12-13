@@ -129,6 +129,24 @@ internal sealed class Flow
         ClearPause();
     }
 
+    // A removal of the mirrors that is not stuck: the scheduler starts the deletion run once the due time has passed.
+    // Stuck, it has no due time, and only the owner's retry makes it due again.
+    public bool IsDeletionStuck => State is FlowState.Deleting && NextDueAt is null;
+
+    // The removal of the mirrors is due at the given time: now after "remove" and when the owner retries a stuck removal.
+    public void DeletionDue(DateTime dueAt)
+    {
+        RequireRemoval();
+        NextDueAt = dueAt;
+    }
+
+    // The removal stopped or failed: the flow stays Deleting and is not started again until the owner retries.
+    public void DeletionStuck()
+    {
+        RequireRemoval();
+        NextDueAt = null;
+    }
+
     // Saves a definition that passed FlowDefinitionValidator. A definition that differs only in node positions keeps
     // the version (REQ-016); any other change raises it by one and returns the earlier version to keep.
     public FlowVersion? SaveDefinition(FlowDefinition definition, DateTime now)
@@ -181,6 +199,14 @@ internal sealed class Flow
         if (!allowed.Contains(State))
         {
             throw new FlowTransitionException(State, transition);
+        }
+    }
+
+    private void RequireRemoval()
+    {
+        if (State is not FlowState.Deleting || DeletionChoice is not Flows.DeletionChoice.Remove)
+        {
+            throw new FlowTransitionException(State, FlowTransition.StartDeletingRemove);
         }
     }
 

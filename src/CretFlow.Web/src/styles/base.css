@@ -37,6 +37,8 @@ button { cursor: pointer; }
 .btn.danger:hover { background: var(--cf-danger-soft); border-color: var(--cf-danger-line); }
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--cf-text-2); }
 .btn.ghost:hover { background: var(--cf-surface-sunken); color: var(--cf-text); }
+/* After the buttons' own shadows, which would otherwise hide the focus ring of every button. */
+.btn:focus-visible { box-shadow: var(--cf-focus-ring); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: var(--cf-text-sm); gap: 6px; }
 .btn.icon { width: 34px; padding: 0; }
 .btn.sm.icon { width: 28px; }
@@ -126,7 +128,7 @@ button { cursor: pointer; }
 .prov.lg { width: 36px; height: 36px; border-radius: var(--cf-radius-md); }
 .prov.lg .ic { width: 20px; height: 20px; }
 
-.scrim { position: fixed; inset: 0; background: var(--cf-scrim); display: grid; place-items: center; z-index: 100; padding: var(--cf-space-6); animation: cf-fade var(--cf-dur) var(--cf-ease); }
+.scrim { position: fixed; inset: 0; background: var(--cf-scrim); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; z-index: 100; padding: var(--cf-space-6); animation: cf-fade var(--cf-dur) var(--cf-ease); }
 @keyframes cf-fade { from { opacity: 0; } }
 .dialog { width: 760px; max-width: 100%; max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--cf-surface); border: 1px solid var(--cf-line); border-radius: 14px; box-shadow: var(--cf-shadow-3); animation: cf-pop var(--cf-dur) var(--cf-ease); }
 .dialog.narrow { width: 480px; }

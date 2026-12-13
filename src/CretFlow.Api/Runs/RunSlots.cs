@@ -54,7 +54,16 @@ internal sealed partial class RunSlots(
     // Starts a run of the flow in a free slot. A flow with a run under way, here or anywhere in this process
     // (RunProgress), gets no second one; nor does a flow whose run ended after the given mark, or, for the schedule, a
     // flow held back after a run that threw. Without a free slot, or once the application is stopping, nothing starts.
-    public RunSlotStart TryStart(Guid flowId, RunReason reason, long? dueAsOfMark = null)
+    public RunSlotStart TryStart(Guid flowId, RunReason reason, long? dueAsOfMark = null) =>
+        TryStart(flowId, reason is RunReason.Schedule, dueAsOfMark, scope => ExecuteAsync(scope, flowId, reason));
+
+    // Starts the removal of the mirrors of a flow in Deleting (DeletionRun, S-050) under the same rules, from the
+    // schedule. It takes one of the slots, since it writes to the target like a run and the host waits for it when it
+    // stops, so a removal Google accepted is saved under the lease.
+    public RunSlotStart TryStartDeletion(Guid flowId, long? dueAsOfMark = null) =>
+        TryStart(flowId, scheduled: true, dueAsOfMark, scope => scope.GetRequiredService<DeletionRun>().ExecuteAsync(flowId, _lifetime.ApplicationStopping));
+
+    private RunSlotStart TryStart(Guid flowId, bool scheduled, long? dueAsOfMark, Func<IServiceProvider, Task> work)
     {
         lock (_gate)
         {
@@ -62,7 +71,7 @@ internal sealed partial class RunSlots(
             if (_running.ContainsKey(flowId)
                 || _progress.IsActive(flowId)
                 || (dueAsOfMark is { } mark && _endedAt.TryGetValue(flowId, out var ended) && ended > mark)
-                || (reason is RunReason.Schedule && _heldBackUntil.TryGetValue(flowId, out var until) && now < until))
+                || (scheduled && _heldBackUntil.TryGetValue(flowId, out var until) && now < until))
             {
                 return new RunSlotStart.FlowBusy();
             }
@@ -80,7 +89,7 @@ internal sealed partial class RunSlots(
             _heldBackUntil.Remove(flowId);
 
             // The run removes itself under the same lock, so it cannot end before it is added.
-            _running[flowId] = Task.Run(() => RunAsync(flowId, reason));
+            _running[flowId] = Task.Run(() => RunAsync(flowId, work));
             return new RunSlotStart.Started(now);
         }
     }
@@ -105,17 +114,22 @@ internal sealed partial class RunSlots(
         }
     }
 
-    private async Task RunAsync(Guid flowId, RunReason reason)
+    private async Task ExecuteAsync(IServiceProvider scope, Guid flowId, RunReason reason)
+    {
+        var execution = await scope.GetRequiredService<ExecuteRun>().ExecuteAsync(flowId, reason, _lifetime.ApplicationStopping);
+        if (execution is RunExecution.NotStarted notStarted)
+        {
+            LogNotStarted(_logger, flowId, notStarted.Reason);
+        }
+    }
+
+    private async Task RunAsync(Guid flowId, Func<IServiceProvider, Task> work)
     {
         var threw = false;
         try
         {
             await using var scope = _scopes.CreateAsyncScope();
-            var execution = await scope.ServiceProvider.GetRequiredService<ExecuteRun>().ExecuteAsync(flowId, reason, _lifetime.ApplicationStopping);
-            if (execution is RunExecution.NotStarted notStarted)
-            {
-                LogNotStarted(_logger, flowId, notStarted.Reason);
-            }
+            await work(scope.ServiceProvider);
         }
         catch (Exception exception)
         {

@@ -49,6 +49,7 @@ internal static class AttentionEndpoints
                 Scope = details.Scope,
                 TestingHint = details.TestingHint ?? false,
                 SecretExpiresOn = details.SecretExpiresOn,
+                Count = details.Count,
             },
             Explanation = described.Description is { Explanation: { } explanation } description
                 ? new ListAttentionItemsResponse.ProviderExplanation(explanation, description.ExplanationAction, description.GuideSection)
@@ -99,6 +100,8 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
         public required bool TestingHint { get; init; }
 
         public required DateOnly? SecretExpiresOn { get; init; }
+
+        public int? Count { get; init; }
     }
 
     internal sealed record ProviderExplanation(string Text, string? Action, string? GuideSection);

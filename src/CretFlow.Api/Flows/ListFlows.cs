@@ -67,6 +67,7 @@ internal sealed class ListFlows(CretFlowDbContext database, NodeTypeCatalogue ca
             LastChangeAt = await LastChangeAtAsync(flow.Id, cancellationToken),
             MirroredCount = await links.CountAsync(cancellationToken),
             UnansweredCount = await links.CountAsync(link => link.Mark == MirrorMark.Unanswered, cancellationToken),
+            LinkCount = await _database.Links.AsNoTracking().CountAsync(link => link.FlowId == flow.Id, cancellationToken),
             Late = flow.State is FlowState.Active && flow.LastSuccessAt is { } lastSuccess && now - lastSuccess > LateAfterIntervals * Interval(trigger?.Settings),
             Progress = running,
         };
@@ -124,6 +125,9 @@ internal sealed record FlowListItem
     public required int MirroredCount { get; init; }
 
     public required int UnansweredCount { get; init; }
+
+    // Every mirror of the flow, active or retired, in or outside its window: what a deletion with "remove" removes.
+    public required int LinkCount { get; init; }
 
     public required bool Late { get; init; }
 

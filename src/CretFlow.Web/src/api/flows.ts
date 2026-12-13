@@ -1,8 +1,9 @@
 import { call, get, json, nothing, type ApiAnswer } from './connections';
 import { sendJson } from './http';
 
-// Typed wrappers for the flow endpoints (S-027, S-021): the template, the list, one flow, creating it, saving its
-// definition, enabling, disabling and "Run now". Every call answers an ApiAnswer, as the connection calls do.
+// Typed wrappers for the flow endpoints (S-027, S-021, S-050): the template, the list, one flow, creating it, saving its
+// definition, enabling, disabling, "Run now" and deleting it. Every call answers an ApiAnswer, as the connection calls
+// do.
 
 export type FlowState = 'disabled' | 'active' | 'paused' | 'deleting';
 
@@ -46,6 +47,11 @@ export type FlowSummary = {
   lastChangeAt: string | null;
   mirroredCount: number;
   unansweredCount: number;
+  // Every mirror of the flow, active or retired: what a deletion with "remove" removes, and while the flow is being
+  // deleted, what remains.
+  linkCount: number;
+  // Deleting, and the removal stopped until the owner retries or keeps the rest.
+  deletionStuck: boolean;
   late: boolean;
   lastRebaselineAt: string | null;
   running: boolean;
@@ -152,4 +158,26 @@ export function disableFlow(id: string): Promise<ApiAnswer<void>> {
 
 export function runNow(id: string): Promise<ApiAnswer<{ startedAt: string }>> {
   return call(() => sendJson('POST', `${base}/${id}/run`), json<{ startedAt: string }>);
+}
+
+// What a deletion does with the flow's mirrors on Google.
+export type MirrorsChoice = 'remove' | 'keep';
+
+// "keep" answers 204 once the flow is deleted; "remove" answers 202 with the mirrors left to remove, and the flow is
+// deleted once they are gone.
+export function deleteFlow(id: string, mirrors: MirrorsChoice): Promise<ApiAnswer<{ remaining: number } | null>> {
+  return call(
+    () => sendJson('DELETE', `${base}/${id}`, { mirrors }),
+    async (response) => (response.status === 202 ? ((await response.json()) as { remaining: number }) : null),
+  );
+}
+
+// A stuck removal is tried again at once.
+export function retryDeletion(id: string): Promise<ApiAnswer<{ remaining: number }>> {
+  return call(() => sendJson('POST', `${base}/${id}/deletion/retry`), json<{ remaining: number }>);
+}
+
+// A flow being deleted is deleted now, and the mirrors that remain stay on Google.
+export function keepRemainingMirrors(id: string): Promise<ApiAnswer<void>> {
+  return call(() => sendJson('POST', `${base}/${id}/deletion/keep`), nothing);
 }

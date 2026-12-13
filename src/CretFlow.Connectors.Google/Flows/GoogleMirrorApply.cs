@@ -13,7 +13,8 @@ namespace CretFlow.Connectors.Google.Flows;
 // - an active link and another hash: update with the stored etag; on 412 the event is read and updated once more with
 //   its new etag; 404, 410 or a cancelled event inserts the next generation. Outcome Updated, or Recreated.
 // - a removal, or an upsert the shape filtered out, with an active link: delete; 410 counts as done, and 404 too once the
-//   calendar was read and is there (a 404 for a calendar that is gone stops the run). Removed.
+//   calendar was read and is there (a 404 for a calendar that is gone stops the run). Removed. Only a link whose id is
+//   this flow's own for its source key and generation is deleted; any other fails the item (google.notOwnMirror).
 //
 // The executor never calls the action for an unchanged hash, and the past-side retirement is the reconcile's. The
 // handler retries every request after a 5xx or a timeout, so a write whose first attempt succeeded may come back as 409,
@@ -59,6 +60,13 @@ internal sealed class GoogleMirrorApply(
 
     private async Task<ApplyOutcome> RemoveAsync(LinkEntry link, CancellationToken cancellationToken)
     {
+        // The id proves the event is this flow's mirror of this source event: only this flow writes the id of its flow
+        // id, source key and generation. A link with any other id is never deleted (REQ-036); the item fails.
+        if (link.TargetId != MirrorEventId.For(_request.FlowId, _request.SourceKey, link.Generation))
+        {
+            return new ApplyOutcome.Failed(GoogleMirrorCodes.NotOwnMirror);
+        }
+
         var call = await SendAsync(write: true, (token, ct) => _events.DeleteAsync(token, _settings.CalendarId, link.TargetId, ct), cancellationToken);
         return call switch
         {
@@ -327,6 +335,7 @@ internal static class GoogleMirrorCodes
     public const string GenerationsExhausted = "google.generationsExhausted";
     public const string TokenUnavailable = "token.unavailable";
     public const string NotConnected = "connection.notConnected";
+    public const string NotOwnMirror = "google.notOwnMirror";
 
     public static string Status(int status, string? reason) =>
         reason is null ? $"google.{status.ToString(CultureInfo.InvariantCulture)}" : $"google.{status.ToString(CultureInfo.InvariantCulture)}.{reason}";

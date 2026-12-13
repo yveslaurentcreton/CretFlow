@@ -65,6 +65,13 @@ internal sealed partial class FinishStep(
                 // From the definition saved now, which the owner may have changed during the run.
                 flow.RecordRun(now, movesCursor, DueTimes.Next(now, DueTimes.IntervalOf(() => flow.Definition), Random.Shared));
             }
+            else
+            {
+                // The flow was deleted during the run (S-050): the run ends as interrupted, as far as it got.
+                _unitOfWork.DiscardChanges();
+                run.Interrupt();
+                return;
+            }
 
             var record = run.RunSaved ? await _runs.FindAsync(run.Run.Id, CancellationToken.None) : null;
             if (record is null)
