@@ -87,3 +87,11 @@ for the title retention, 30 days unless you set another value from 0 (never
 kept) to 365 days; after that a daily job removes them, and the rest of the
 entry, such as a changed time or answer, stays. Runs and their entries are
 deleted after 180 days.
+
+What the daily job removes is gone from the database file and its `-wal` file,
+not only from the tables: CretFlow overwrites deleted data. A
+[backup](backup-and-restore.md) still holds what the database held when the
+backup was taken. A backup taken after the job holds nothing that the job
+removed. A backup taken before it keeps the subjects and locations it held
+until that backup is removed: a daily backup after seven days, a backup from
+before a schema upgrade, or a copy you made elsewhere, only when you remove it.

@@ -4,6 +4,7 @@ using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
+using CretFlow.Connectors.Flows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,7 +17,10 @@ public sealed class ActivityRetentionTests : IDisposable
     private const string Location = "Fabrikam meeting room Aurora";
     private const string MovedLocation = "Northwind Traders hall Borealis";
 
+    private const int RemovableEvents = 40;
+
     private readonly RunWorld _world = new();
+    private Guid _removed;
 
     public void Dispose() => _world.Dispose();
 
@@ -75,6 +79,9 @@ public sealed class ActivityRetentionTests : IDisposable
         Assert.DoesNotContain(Subject, run.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain(Location, run.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(["time", "title", "location", "responseState"], HistoryApi.Strings(run.GetProperty("items")[0].GetProperty("fields"), "field"));
+        Assert.Equal(
+            [true, false, false, true],
+            run.GetProperty("items")[0].GetProperty("fields").EnumerateArray().Select(field => field.GetProperty("beforeKept").GetBoolean()));
     }
 
     // REQ-059, second scenario.
@@ -159,26 +166,150 @@ public sealed class ActivityRetentionTests : IDisposable
     }
 
     // After the retention cleared the title and location an item recorded, the next update of that appointment cannot
-    // know whether they changed: it must not record them as changed from empty.
-    [Fact(Skip = "Needs a stored distinction between an empty and a cleared earlier value, a schema change; open (review of S-028).")]
+    // know whether they changed: it records them as not kept before, never as changed from empty, and the answer says so.
+    // A later change of the title is then recorded from that value.
+    [Fact]
     public async Task Run_UpdateAfterTheRetentionClearedTheEarlierTitle_RecordsNoTitleChangedFromEmpty()
     {
         // Arrange
         var flowId = await ShapedFlow.ActiveAsync(_world);
         var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10)) with { LocationDisplayName = Location };
+        var moved = meeting with { StartUtc = RunWorld.At(14, 11), EndUtc = RunWorld.At(14, 11, 30) };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(moved));
+        _world.Source.Batch("cursor-2", "cursor-3", SyntheticSource.Upsert(moved with { Subject = Subject + ", moved" }));
+        var created = (await _world.RunAsync(flowId)).RunId();
+        await ShapedFlow.AgeRunAsync(_world, created, TimeSpan.FromDays(31));
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Act
+        var movedRun = (await _world.RunAsync(flowId)).RunId();
+        var renamedRun = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal(
+            [(RunItemFieldName.Time, "2026-12-14T10:00:00Z/2026-12-14T10:30:00Z", "2026-12-14T11:00:00Z/2026-12-14T11:30:00Z", true), (RunItemFieldName.Title, null, Subject, false), (RunItemFieldName.Location, null, Location, false)],
+            KeptFields(Assert.Single(await _world.ItemsAsync(movedRun))));
+        Assert.Equal([(RunItemFieldName.Title, Subject, Subject + ", moved", true)], KeptFields(Assert.Single(await _world.ItemsAsync(renamedRun))));
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var fields = (await HistoryApi.GetAsync(browser, $"/api/runs/{movedRun}")).GetProperty("items")[0].GetProperty("fields");
+        Assert.Equal(
+            [("time", true), ("title", false), ("location", false)],
+            fields.EnumerateArray().Select(field => (field.GetProperty("field").GetString(), field.GetProperty("beforeKept").GetBoolean())));
+    }
+
+    // Titles were off (retention 0) when the appointment was first recorded, then switched on: the earlier title was
+    // never stored, so it is not kept, not empty.
+    [Fact]
+    public async Task Run_UpdateAfterTitlesWereOff_RecordsTheTitleAndLocationAsNotKeptBefore()
+    {
+        // Arrange
+        await ShapedFlow.SetTitleRetentionAsync(_world, 0);
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10)) with { LocationDisplayName = Location };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { StartUtc = RunWorld.At(14, 11), EndUtc = RunWorld.At(14, 11, 30) }));
+        await _world.RunAsync(flowId);
+        await ShapedFlow.SetTitleRetentionAsync(_world, 30);
+
+        // Act
+        var moved = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        var fields = KeptFields(Assert.Single(await _world.ItemsAsync(moved)));
+        Assert.Contains((RunItemFieldName.Title, null, Subject, false), fields);
+        Assert.Contains((RunItemFieldName.Location, null, Location, false), fields);
+    }
+
+    // A title past the retention that the daily job has not cleared yet is not kept either: the update records it as not
+    // kept and copies no value past the retention into a new item.
+    [Fact]
+    public async Task Run_UpdateAfterTheRetentionPassedBeforeTheDailyJob_CopiesNoValuePastTheRetention()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10)) with { LocationDisplayName = Location };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { Subject = Subject + ", moved", LocationDisplayName = MovedLocation }));
+        var created = (await _world.RunAsync(flowId)).RunId();
+        await ShapedFlow.AgeRunAsync(_world, created, TimeSpan.FromDays(31));
+
+        // Act
+        var renamed = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal(
+            [(RunItemFieldName.Title, null, Subject + ", moved", false), (RunItemFieldName.Location, null, MovedLocation, false)],
+            KeptFields(Assert.Single(await _world.ItemsAsync(renamed))));
+    }
+
+    // The run retention deleted every earlier item of the link: nothing it recorded is kept, the time and answer
+    // included.
+    [Fact]
+    public async Task Run_UpdateAfterTheEarlierItemsWereDeleted_RecordsEveryFieldAsNotKeptBefore()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10));
         _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
         _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { StartUtc = RunWorld.At(14, 11), EndUtc = RunWorld.At(14, 11, 30) }));
         var created = (await _world.RunAsync(flowId)).RunId();
-        await ShapedFlow.AgeRunAsync(_world, created, TimeSpan.FromDays(31));
+        await ShapedFlow.AgeRunAsync(_world, created, TimeSpan.FromDays(181));
         await ShapedFlow.ApplyRetentionAsync(_world);
 
         // Act
         var moved = (await _world.RunAsync(flowId)).RunId();
 
         // Assert
-        var item = Assert.Single(await _world.ItemsAsync(moved));
-        Assert.DoesNotContain(item.Fields, field => ReadActivityHistory.IsContent(field.Field) && field.Before is null);
+        Assert.Equal(
+            [(RunItemFieldName.Time, null, "2026-12-14T11:00:00Z/2026-12-14T11:30:00Z", false), (RunItemFieldName.Title, null, Subject, false), (RunItemFieldName.ResponseState, null, "organizer", false)],
+            KeptFields(Assert.Single(await _world.ItemsAsync(moved))));
     }
+
+    // A location added to an appointment that had none was empty before, and was kept as such.
+    [Fact]
+    public async Task Run_LocationAddedToAnAppointmentWithoutOne_RecordsItAsChangedFromEmpty()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10));
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { LocationDisplayName = Location }));
+        await _world.RunAsync(flowId);
+
+        // Act
+        var located = (await _world.RunAsync(flowId)).RunId();
+
+        // Assert
+        Assert.Equal([(RunItemFieldName.Location, null, Location, true)], KeptFields(Assert.Single(await _world.ItemsAsync(located))));
+    }
+
+    // The job marks a cleared value as not kept, so that a longer retention set later does not show it as empty.
+    [Fact]
+    public async Task Retention_ClearedBeforeValue_IsNotKeptAlsoAfterTheRetentionGrows()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var meeting = SyntheticSource.Event("event-1", Subject, RunWorld.At(14, 10)) with { LocationDisplayName = Location };
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert(meeting));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert(meeting with { LocationDisplayName = MovedLocation }));
+        await _world.RunAsync(flowId);
+        var moved = (await _world.RunAsync(flowId)).RunId();
+        await ShapedFlow.AgeRunAsync(_world, moved, TimeSpan.FromDays(31));
+
+        // Act
+        await ShapedFlow.ApplyRetentionAsync(_world);
+        await ShapedFlow.SetTitleRetentionAsync(_world, 365);
+
+        // Assert
+        Assert.Equal([(RunItemFieldName.Location, null, null, false)], KeptFields(Assert.Single(await _world.ItemsAsync(moved))));
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var field = Assert.Single((await HistoryApi.GetAsync(browser, $"/api/runs/{moved}")).GetProperty("items")[0].GetProperty("fields").EnumerateArray());
+        Assert.False(field.GetProperty("beforeKept").GetBoolean());
+    }
+
+    private static List<(RunItemFieldName, string?, string?, bool)> KeptFields(RunItem item) =>
+        [.. item.Fields.OrderBy(field => field.Field).Select(field => (field.Field, field.Before, field.After, field.BeforeKept))];
 
     // The newest earlier version is replaced by the flow's current definition: it goes 180 days after that was saved,
     // and the current definition always stays. A second pass removes nothing more.
@@ -247,26 +378,11 @@ public sealed class ActivityRetentionTests : IDisposable
     // After the daily job, the cleared titles and locations, and the texts of a deleted run, must be gone from the files
     // on disk once the application has stopped: no copy in a free page, in the free space of a page or in the
     // write-ahead log. Many items, so that the cleared and deleted rows share their pages with rows that stay.
-    [Fact(Skip = "Fails until the database connections turn on secure_delete, which is a decision still open (review of S-028).")]
+    [Fact]
     public async Task Retention_AfterTheApplicationStopped_LeavesNoClearedOrDeletedTextInTheDataFiles()
     {
         // Arrange
-        const int Events = 40;
-        var flowId = await ShapedFlow.ActiveAsync(_world);
-        string Text(string kind, int number) => $"{kind} {number:D2} {Subject}";
-        _world.Source.Batch(null, "cursor-1", [.. Enumerable.Range(1, Events).Select(number => SyntheticSource.Upsert(SyntheticSource.Event($"old-{number}", Text("Removed", number), RunWorld.At(14, 10)) with { LocationDisplayName = Text("Removed room", number) }))]);
-        _world.Source.Batch("cursor-1", "cursor-2", [.. Enumerable.Range(1, Events).Select(number => SyntheticSource.Upsert(SyntheticSource.Event($"cleared-{number}", Text("Cleared", number), RunWorld.At(15, 10)) with { LocationDisplayName = Text("Cleared room", number) }))]);
-        _world.Source.Batch("cursor-2", "cursor-3", [.. Enumerable.Range(1, Events).Select(number => SyntheticSource.Upsert(SyntheticSource.Event($"kept-{number}", Text("Kept", number), RunWorld.At(16, 10)) with { LocationDisplayName = Text("Kept room", number) }))]);
-        var removed = (await _world.RunAsync(flowId)).RunId();
-        var cleared = (await _world.RunAsync(flowId)).RunId();
-        await _world.RunAsync(flowId);
-        await ShapedFlow.AgeRunAsync(_world, removed, TimeSpan.FromDays(181));
-        await ShapedFlow.AgeRunAsync(_world, cleared, TimeSpan.FromDays(31));
-
-        // As after days of running: the texts are in the database file itself, not only in the write-ahead log.
-        SqliteFile.Execute(_world.Directory.DatabasePath, "PRAGMA wal_checkpoint(TRUNCATE);");
-        Assert.True(StoredContent.FileContains(_world.Directory.DatabasePath, Text("Removed", 1)));
-        Assert.True(StoredContent.FileContains(_world.Directory.DatabasePath, Text("Cleared", 1)));
+        await StoreRemovedClearedAndKeptRunsAsync();
 
         // Act
         await ShapedFlow.ApplyRetentionAsync(_world);
@@ -274,14 +390,102 @@ public sealed class ActivityRetentionTests : IDisposable
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
         // Assert
-        Assert.NotEmpty(StoredContent.ColumnsHolding(_world.Directory, Text("Kept", 1)));
-        var files = StoredContent.Files(_world.Directory);
+        Assert.NotEmpty(StoredContent.ColumnsHolding(_world.Directory, Removable("Kept", 1)));
+        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+    }
+
+    // The same while the application keeps running: the job ends with a checkpoint that empties the write-ahead log, so
+    // neither the database file nor the log keeps an earlier copy of a page.
+    [Fact]
+    public async Task Retention_WhileTheApplicationRuns_LeavesNoClearedOrDeletedTextInTheDatabaseOrItsLog()
+    {
+        // Arrange
+        await StoreRemovedClearedAndKeptRunsAsync();
+
+        // Act
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Assert
+        Assert.NotEmpty(StoredContent.ColumnsHolding(_world.Directory, Removable("Kept", 1)));
+        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+    }
+
+    // A reader that holds an old snapshot keeps the checkpoint from emptying the log: the job neither fails nor waits for
+    // it, and its next run empties the log.
+    [Fact]
+    public async Task Retention_ReaderHoldingAnOldSnapshot_DoesNotFailOrBlockTheJobAndTheNextRunEmptiesTheLog()
+    {
+        // Arrange
+        await StoreRemovedClearedAndKeptRunsAsync();
+        var reader = SqliteFile.Open(_world.Directory.DatabasePath);
+        SqliteFile.Execute(reader, "BEGIN; SELECT COUNT(*) FROM RunItems;");
+
+        // Act
+        var job = ShapedFlow.ApplyRetentionAsync(_world);
+        var finished = await Task.WhenAny(job, Task.Delay(Eventually.Timeout, TestContext.Current.CancellationToken)) == job;
+        SqliteFile.Execute(reader, "COMMIT;");
+        reader.Dispose();
+        await job;
+        var afterTheReader = StoredContent.Files(_world.Directory).Any(file => StoredContent.FileContains(file, Removable("Removed", 1)));
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Assert
+        Assert.True(finished, "The job waited for the reader.");
+        Assert.Empty(await _world.ItemsAsync(_removed));
+        Assert.True(afterTheReader, "The reader did not hold the log, so the test proves nothing.");
+        Assert.Contains(_world.Application.Logs.Entries, entry => entry.Message.Contains("a reader kept the write-ahead log", StringComparison.Ordinal));
+        AssertNoRemovedText(StoredContent.Files(_world.Directory));
+    }
+
+    // A backup made after the job holds none of what it removed; one made before keeps it until the backups' own
+    // retention removes that backup (docs/mirror.md).
+    [Fact]
+    public async Task Backup_MadeAfterTheJob_HoldsNoClearedOrDeletedText()
+    {
+        // Arrange
+        await StoreRemovedClearedAndKeptRunsAsync();
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Act
+        var backup = _world.Application.Services.GetRequiredService<DatabaseBackup>().BackUp(BackupKind.Manual);
+
+        // Assert
+        var path = Path.Combine(_world.Directory.BackupsDirectory, backup.FileName);
+        Assert.True(StoredContent.FileContains(path, Removable("Kept", 1)));
+        AssertNoRemovedText([path]);
+    }
+
+    private static string Removable(string kind, int number) => $"{kind} {number:D2} {Subject}";
+
+    // Three runs of RemovableEvents events each: one past the run retention, one past the title retention, one kept; then a
+    // checkpoint, as after days of running, so the texts are in the database file itself and not only in the log.
+    private async Task StoreRemovedClearedAndKeptRunsAsync()
+    {
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        _world.Source.Batch(null, "cursor-1", Events("old", "Removed"));
+        _world.Source.Batch("cursor-1", "cursor-2", Events("cleared", "Cleared"));
+        _world.Source.Batch("cursor-2", "cursor-3", Events("kept", "Kept"));
+        _removed = (await _world.RunAsync(flowId)).RunId();
+        var cleared = (await _world.RunAsync(flowId)).RunId();
+        await _world.RunAsync(flowId);
+        await ShapedFlow.AgeRunAsync(_world, _removed, TimeSpan.FromDays(181));
+        await ShapedFlow.AgeRunAsync(_world, cleared, TimeSpan.FromDays(31));
+        SqliteFile.Execute(_world.Directory.DatabasePath, "PRAGMA wal_checkpoint(TRUNCATE);");
+        Assert.True(StoredContent.FileContains(_world.Directory.DatabasePath, Removable("Removed", 1)));
+        Assert.True(StoredContent.FileContains(_world.Directory.DatabasePath, Removable("Cleared", 1)));
+
+        static SourceItem[] Events(string key, string kind) =>
+            [.. Enumerable.Range(1, RemovableEvents).Select(number => SyntheticSource.Upsert(SyntheticSource.Event($"{key}-{number}", Removable(kind, number), RunWorld.At(14 + number % 3, 10)) with { LocationDisplayName = Removable(kind + " room", number) }))];
+    }
+
+    private static void AssertNoRemovedText(IReadOnlyCollection<string> files)
+    {
         var survivors = (from kind in (string[])["Removed", "Removed room", "Cleared", "Cleared room"]
-                         from number in Enumerable.Range(1, Events)
+                         from number in Enumerable.Range(1, RemovableEvents)
                          from file in files
-                         where StoredContent.FileContains(file, Text(kind, number))
+                         where StoredContent.FileContains(file, Removable(kind, number))
                          group number by $"{Path.GetFileName(file)}, {kind}" into found
-                         select $"{found.Key}: {found.Count()} of {Events}").ToList();
+                         select $"{found.Key}: {found.Count()} of {RemovableEvents}").ToList();
         Assert.True(survivors.Count == 0, "Texts the retention removed are still in the data files: " + string.Join("; ", survivors));
     }
 

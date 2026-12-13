@@ -263,8 +263,8 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
             item.EventStartUtc,
             item.ErrorCode,
             [.. item.Fields.OrderBy(field => field.Field).Select(field => IsContent(field.Field) && !shows
-                ? new RunItemFieldResponse(RunValues.Name(field.Field), null, null)
-                : new RunItemFieldResponse(RunValues.Name(field.Field), field.Before, field.After))]);
+                ? new RunItemFieldResponse(RunValues.Name(field.Field), null, null, BeforeKept: false)
+                : new RunItemFieldResponse(RunValues.Name(field.Field), field.Before, field.After, field.BeforeKept))]);
     }
 
     public static bool IsContent(RunItemFieldName field) => field is RunItemFieldName.Title or RunItemFieldName.Location;

@@ -57,8 +57,11 @@ internal sealed record RunItemResponse(
     IReadOnlyList<RunItemFieldResponse> Fields);
 
 // Field is time, title, location or responseState. Time is an ISO 8601 interval in UTC, or of dates for an all-day
-// event; the response state its camel-case name.
-internal sealed record RunItemFieldResponse(string Field, string? Before, string? After);
+// event; the response state its camel-case name. Before null with BeforeKept true means there was no value (a
+// creation, or a location added); BeforeKept false means the value before was not kept (cleared by the retention, past
+// it, or never stored), so the field does not say whether it changed. A title or location value past the retention is
+// null in Before and After.
+internal sealed record RunItemFieldResponse(string Field, string? Before, string? After, bool BeforeKept);
 
 internal sealed record GetRunResponse(
     Guid Id,

@@ -32,8 +32,9 @@ internal interface IRunRepository
 {
     Task<Run?> FindAsync(Guid id, CancellationToken cancellationToken);
 
-    // For each field, the value an earlier item of the link recorded last; a field never recorded is missing.
-    Task<IReadOnlyDictionary<RunItemFieldName, string?>> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken);
+    // For each field, the value an earlier item of the link recorded last, and when; a field never recorded is missing.
+    // Null when no earlier item of the link is stored.
+    Task<EarlierRecord?> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken);
 
     // The global title retention of FlowDefaults: 0 means titles and locations are never recorded (REQ-059).
     Task<int> TitleRetentionDaysAsync(CancellationToken cancellationToken);
@@ -86,19 +87,31 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
     public Task<Run?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         _database.Runs.FirstOrDefaultAsync(run => run.Id == id, cancellationToken);
 
-    public async Task<IReadOnlyDictionary<RunItemFieldName, string?>> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken)
+    public async Task<EarlierRecord?> LastRecordedFieldsAsync(Guid linkId, CancellationToken cancellationToken)
     {
+        var newest = await _database.RunItems
+            .Where(item => item.LinkId == linkId)
+            .OrderByDescending(item => item.RecordedAt)
+            .ThenByDescending(item => item.Position)
+            .Select(item => new { item.RecordedAt, item.Title })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (newest is null)
+        {
+            return null;
+        }
+
         var recorded = await (
             from item in _database.RunItems
             where item.LinkId == linkId
             from field in item.Fields
             select new { item.RecordedAt, item.Position, field.Field, field.After })
             .ToListAsync(cancellationToken);
-        return recorded
+        var fields = recorded
             .OrderBy(entry => entry.RecordedAt)
             .ThenBy(entry => entry.Position)
             .GroupBy(entry => entry.Field)
-            .ToDictionary(group => group.Key, group => (string?)group.Last().After);
+            .ToDictionary(group => group.Key, group => new RecordedValue(group.Last().After, group.Last().RecordedAt));
+        return new EarlierRecord(fields, newest.Title is null ? null : newest.RecordedAt);
     }
 
     public async Task<int> TitleRetentionDaysAsync(CancellationToken cancellationToken) =>
@@ -111,3 +124,10 @@ internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository
 
     public void AddItem(RunItem item) => _database.RunItems.Add(item);
 }
+
+// What the earlier items of a link recorded: per field the value recorded last, and when. NewestTitleAt is when the
+// newest of those items was recorded, if it still holds its title: content was recorded and kept there, so a title or
+// location it does not mention was empty.
+internal sealed record EarlierRecord(IReadOnlyDictionary<RunItemFieldName, RecordedValue> Fields, DateTime? NewestTitleAt);
+
+internal sealed record RecordedValue(string? Value, DateTime RecordedAt);

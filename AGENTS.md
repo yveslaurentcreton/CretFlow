@@ -183,6 +183,12 @@ separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
 file in a temporary directory per test (`CretFlowApplication`).
 
+Every connection to the database is opened through `DatabaseConnection`:
+`UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
+raw connection such as the online backup. Both turn on `secure_delete`, so
+SQLite overwrites what it deletes; `DatabaseConnectionTests` fails when code
+in `src/` names `SqliteConnection` or `UseSqlite` anywhere else.
+
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run
 into their bounded waits or SQLite's busy timeout ("database is locked"); set
@@ -567,6 +573,12 @@ the run records (`Run`, `RunNode`, `RunItem`, `RunItemField`,
   items older than the title retention, deletes runs older than 180 days with
   their nodes, items and fields (the foreign keys cascade), and deletes an
   earlier flow version 180 days after the version that replaced it was saved.
+  It ends with a truncating checkpoint of the write-ahead log, as a best
+  effort: a reader that holds an older snapshot only defers it to the next
+  day. A changed field's `BeforeKept` (`beforeKept` in the API) is false when
+  the value before the change was not kept (cleared, past the retention, never
+  stored, or its items deleted); `ApplyStep` then records the field without
+  claiming a change, and later changes are recorded from it.
   Tests age stored runs (`ShapedFlow.AgeRunAsync`) instead of moving the fake
   clock by months, which would fire the lease's renewal for every 30 seconds
   of it. `ShapedFlow` runs the synthetic trigger and action around the real

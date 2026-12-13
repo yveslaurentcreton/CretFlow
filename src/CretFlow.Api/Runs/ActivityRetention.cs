@@ -7,7 +7,9 @@ namespace CretFlow.Api.Runs;
 
 // The retention of the activity history (REQ-059) and of earlier flow versions:
 // - titles, and the title and location values of changed fields, of items recorded longer ago than the title retention
-//   of FlowDefaults are cleared; the rest of the item stays, its changed times and response states included;
+//   of FlowDefaults are cleared, a cleared before marked as not kept; the rest of the item stays, its changed times and
+//   response states included; the connections' secure_delete overwrites what is cleared or deleted, and a truncating
+//   checkpoint at the end removes the earlier copies from the write-ahead log;
 // - runs that started more than 180 days ago are deleted with their nodes, items and changed fields;
 // - an earlier flow version is deleted 180 days after the version that replaced it was saved. Every run that executed
 //   it started before then, so no stored run refers to it any more (decided in S-028).
@@ -20,6 +22,11 @@ internal sealed partial class ApplyActivityRetention(
     ILogger<ApplyActivityRetention> logger)
 {
     public static readonly TimeSpan RunRetention = TimeSpan.FromDays(FlowDefaults.RunRetentionDays);
+
+    private const string CheckpointSql = "PRAGMA wal_checkpoint(TRUNCATE);";
+    private const int CheckpointTimeoutSeconds = 1;
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
 
     private readonly CretFlowDbContext _database = database;
     private readonly IRunRepository _runs = runs;
@@ -45,7 +52,12 @@ internal sealed partial class ApplyActivityRetention(
             .Where(field => (field.Field == RunItemFieldName.Title || field.Field == RunItemFieldName.Location)
                 && (field.Before != null || field.After != null)
                 && _database.RunItems.Any(item => item.Id == field.RunItemId && item.RecordedAt < titlesBefore))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(field => field.Before, (string?)null).SetProperty(field => field.After, (string?)null), cancellationToken);
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(field => field.Before, (string?)null)
+                    .SetProperty(field => field.After, (string?)null)
+                    .SetProperty(field => field.BeforeKept, field => field.Before == null && field.BeforeKept),
+                cancellationToken);
 
         if (!_lease.IsHeld)
         {
@@ -70,7 +82,41 @@ internal sealed partial class ApplyActivityRetention(
         {
             LogApplied(_logger, titles, fields, removedRuns, versions);
         }
+
+        await EmptyWriteAheadLogAsync(cancellationToken);
     }
+
+    // secure_delete overwrites what the job removed in the newest copy of each page, but the write-ahead log keeps the
+    // earlier copies, and the database file keeps them until a checkpoint writes the new ones back. A truncating
+    // checkpoint does both and empties the log. Best effort, every day, whether or not this run removed anything: a
+    // reader that still holds an older snapshot keeps it from finishing, and the job neither waits for that reader nor
+    // fails; the next run tries again.
+    private async Task EmptyWriteAheadLogAsync(CancellationToken cancellationToken)
+    {
+        await _database.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = _database.Database.GetDbConnection().CreateCommand();
+            command.CommandText = CheckpointSql;
+            command.CommandTimeout = CheckpointTimeoutSeconds;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken) && reader.GetInt64(0) != 0)
+            {
+                LogCheckpointBusy(_logger);
+            }
+        }
+        catch (SqliteException exception) when (exception.SqliteErrorCode is SqliteBusy or SqliteLocked)
+        {
+            LogCheckpointBusy(_logger);
+        }
+        finally
+        {
+            await _database.Database.CloseConnectionAsync();
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Activity retention: a reader kept the write-ahead log from being emptied; the next run tries again")]
+    private static partial void LogCheckpointBusy(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Activity retention: {Titles} titles and {Fields} title or location values cleared, {Runs} runs and {Versions} earlier flow versions deleted")]
     private static partial void LogApplied(ILogger logger, int titles, int fields, int runs, int versions);

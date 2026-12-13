@@ -34,10 +34,13 @@ internal sealed partial class ApplyStep(
     private readonly RunProgress _progress = progress;
     private readonly TimeProvider _timeProvider = timeProvider;
     private bool _recordsContent;
+    private DateTime? _contentSince;
 
     public async Task RunAsync(RunState run, CancellationToken cancellationToken)
     {
-        _recordsContent = await _runs.TitleRetentionDaysAsync(cancellationToken) > 0;
+        var titleRetentionDays = await _runs.TitleRetentionDaysAsync(cancellationToken);
+        _recordsContent = titleRetentionDays > 0;
+        _contentSince = _recordsContent ? Now.AddDays(-titleRetentionDays) : null;
         _unitOfWork.DiscardChanges();
         run.Tally(run.Chain!.Action.Id).Reached = true;
         foreach (var item in run.Items)
@@ -173,9 +176,8 @@ internal sealed partial class ApplyStep(
 
         var now = Now;
         var mark = mirror?.Mark ?? link?.Mark ?? MirrorMark.None;
-        var earlier = link is { State: LinkState.Active } && action is RunItemAction.Updated or RunItemAction.Recreated
-            ? await _runs.LastRecordedFieldsAsync(link.Id, CancellationToken.None)
-            : null;
+        var isUpdate = link is { State: LinkState.Active } && action is RunItemAction.Updated or RunItemAction.Recreated;
+        var earlier = isUpdate ? await _runs.LastRecordedFieldsAsync(link!.Id, CancellationToken.None) : null;
         if (link is null)
         {
             link = Link.Create(Guid.NewGuid(), run.FlowId, sourceKey, entry, mark, now);
@@ -192,7 +194,7 @@ internal sealed partial class ApplyStep(
             if (mirror is not null)
             {
                 runItem.Title = _recordsContent ? mirror.RecordedTitle : null;
-                runItem.Fields.AddRange(ChangedFields(mirror, earlier));
+                runItem.Fields.AddRange(ChangedFields(mirror, earlier, isUpdate));
             }
 
             _runs.AddItem(runItem);
@@ -350,8 +352,10 @@ internal sealed partial class ApplyStep(
 
     // A creation records every field with an empty before; an update or a recreation the fields that differ from what an
     // earlier item of the link recorded last. Title and location only when the shape gives them (the detail level) and
-    // the title retention is not 0 (REQ-059).
-    private IEnumerable<RunItemField> ChangedFields(MirrorEvent mirror, IReadOnlyDictionary<RunItemFieldName, string?>? earlier)
+    // the title retention is not 0 (REQ-059). An earlier value that was not kept (cleared by the retention, past it, or
+    // never stored) is no value to compare with: the field is recorded with its before not kept, never as changed from
+    // empty, and later changes are recorded from it.
+    private IEnumerable<RunItemField> ChangedFields(MirrorEvent mirror, EarlierRecord? earlier, bool isUpdate)
     {
         var current = new List<(RunItemFieldName Field, string Value)>
         {
@@ -370,15 +374,31 @@ internal sealed partial class ApplyStep(
         current.Add((RunItemFieldName.ResponseState, RunValues.Name(mirror.ResponseState)));
         foreach (var (field, value) in current)
         {
-            string? before = null;
-            if (earlier is not null && earlier.TryGetValue(field, out before) && before == value)
+            if (!isUpdate)
             {
-                continue;
+                yield return new RunItemField(field, null, value);
             }
-
-            yield return new RunItemField(field, before, value);
+            else if (earlier?.Fields.TryGetValue(field, out var recorded) == true && recorded.Value is { } before && IsKept(field, recorded.RecordedAt))
+            {
+                if (before != value)
+                {
+                    yield return new RunItemField(field, before, value);
+                }
+            }
+            else if (earlier?.Fields.ContainsKey(field) == false && ReadActivityHistory.IsContent(field) && earlier.NewestTitleAt is { } at && IsKept(field, at))
+            {
+                // Content was recorded and kept at the newest earlier item, and this field was not: it was empty.
+                yield return new RunItemField(field, null, value);
+            }
+            else
+            {
+                yield return new RunItemField(field, null, value, beforeKept: false);
+            }
         }
     }
+
+    private bool IsKept(RunItemFieldName field, DateTime recordedAt) =>
+        !ReadActivityHistory.IsContent(field) || (_contentSince is { } since && recordedAt >= since);
 
     private static string Interval(MirrorTime start, MirrorTime end) => $"{Format(start)}/{Format(end)}";
 
