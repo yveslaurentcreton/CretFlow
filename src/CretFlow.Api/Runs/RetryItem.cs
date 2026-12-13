@@ -8,6 +8,9 @@ internal sealed class RetryItem
     public static readonly TimeSpan FirstBackoff = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(1);
 
+    // The failure that abandons the item: it is not tried again until the owner asks (REQ-042).
+    public const int MaximumAttempts = 8;
+
     private RetryItem()
     {
     }
@@ -28,7 +31,7 @@ internal sealed class RetryItem
 
     public DateTime? EventStartUtc { get; private set; }
 
-    // Set after the eighth failure (S-026); an abandoned item waits for the owner.
+    // Set at the eighth failure; an abandoned item waits for the owner.
     public bool Abandoned { get; private set; }
 
     public static RetryItem Create(Guid id, Guid flowId, string sourceKey, RetryOperation operation, string errorCode, DateTime? eventStartUtc, DateTime now)
@@ -38,7 +41,7 @@ internal sealed class RetryItem
         return item;
     }
 
-    // One more failed attempt: the next one after 1 minute, doubling, at most 1 hour.
+    // One more failed attempt: the next one after 1 minute, doubling, at most 1 hour. The eighth abandons the item.
     public void RecordFailure(RetryOperation operation, string errorCode, DateTime? eventStartUtc, DateTime now)
     {
         Operation = operation;
@@ -46,6 +49,15 @@ internal sealed class RetryItem
         EventStartUtc = eventStartUtc ?? EventStartUtc;
         Attempts++;
         NextAttemptAt = now + Backoff(Attempts);
+        Abandoned = Abandoned || Attempts >= MaximumAttempts;
+    }
+
+    // The owner asked to try again: from attempt 0, due now.
+    public void Reset(DateTime now)
+    {
+        Attempts = 0;
+        NextAttemptAt = now;
+        Abandoned = false;
     }
 
     public static TimeSpan Backoff(int attempts)

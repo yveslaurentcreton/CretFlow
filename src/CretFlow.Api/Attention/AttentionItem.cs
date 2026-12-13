@@ -76,11 +76,14 @@ internal readonly record struct AttentionSubject(string Kind, Guid Id)
     public const int KindMaximumLength = 32;
 
     public static AttentionSubject Connection(Guid connectionId) => new(AttentionSubjectKinds.Connection, connectionId);
+
+    public static AttentionSubject Flow(Guid flowId) => new(AttentionSubjectKinds.Flow, flowId);
 }
 
 internal static class AttentionSubjectKinds
 {
     public const string Connection = "connection";
+    public const string Flow = "flow";
 }
 
 internal static class AttentionKinds
@@ -90,6 +93,12 @@ internal static class AttentionKinds
 
     // A Microsoft 365 Web registration's secret within 30 days of its expiry date, or past it (REQ-012).
     public const string ConnectionSecretExpiresSoon = "connection.secretExpiresSoon";
+
+    // Items of a flow abandoned after their eighth failure, one entry each; resolved by retryItems (REQ-042).
+    public const string FlowItemFailed = "flow.itemFailed";
+
+    // A flow paused by Google's quotaExceeded; resolved by resumeFlow (REQ-045).
+    public const string FlowGoogleUsageLimit = "flow.googleUsageLimit";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
@@ -116,6 +125,11 @@ internal sealed record AttentionDetails
     public DateOnly? SecretExpiresOn { get; init; }
 
     public string? Action { get; init; }
+
+    // How many of the subject's things the condition holds: the flow's abandoned items for flow.itemFailed (REQ-042).
+    // The item stores the number only, never a list, so its details stay within their limit; the list is built from the
+    // subject's own records when it is read.
+    public int? Count { get; init; }
 }
 
 // The actions that resolve an item, as the API names them.
@@ -123,4 +137,6 @@ internal static class AttentionActions
 {
     public const string Reauthorize = "reauthorize";
     public const string UpdateSecret = "updateSecret";
+    public const string RetryItems = "retryItems";
+    public const string ResumeFlow = "resumeFlow";
 }

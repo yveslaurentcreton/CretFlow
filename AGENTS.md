@@ -691,7 +691,7 @@ catalogue and the endpoints.
 
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
   through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
-  `ShapeStep`, `GuardStep`, `ApplyStep`, `FinishStep`. A new step is a class
+  `RetryStep`, `ShapeStep`, `GuardStep`, `ApplyStep`, `FinishStep`. A new step is a class
   implementing `IRunStep` and one line in that list. Once a step ends the run
   (a stop, a failed read), only `FinishStep` still runs. It is not called
   from HTTP; the caller creates a scope and passes the application's stopping
@@ -719,8 +719,32 @@ catalogue and the endpoints.
   is stored and logged nowhere, since it may hold content. An
   `OperationCanceledException` for the run's own token ends the run as
   interrupted instead.
+- `RetryStep` reads the flow's due retry items again (not abandoned, next
+  attempt passed, at most 50 a run, the longest due first) through
+  `ITriggerNode.ReadOneAsync` and appends the answers to the batch, so they
+  pass shape, guard and apply like the batch's own; a key the batch holds is
+  not read (the batch is newer). A read that throws is that item's failed
+  attempt with the code `retry.{exception type}`. A scheduled run whose batch
+  was empty and that retried items is recorded with the reason `retry`. The
+  backoff is 1 minute, doubling, at most 1 hour; the eighth failure
+  (`RetryItem.MaximumAttempts`) abandons the item, and `FlowFailureAttention`
+  raises the flow's `flow.itemFailed` attention item in the same save. The
+  item stores only the number of abandoned items (`AttentionDetails.Count`),
+  so its details stay within their 2,000 characters; `FlowAttentionSubjects`
+  builds the list's `failedItems` (each one's code and its event's start)
+  from the retry set when the list is read. An abandoned item that is later
+  applied or settled is no longer counted, and the last one resolves the
+  item. `POST /api/flows/{id}/retry-items/retry` resets every abandoned item
+  to attempt 0, due now, resolves the item and makes an active flow due now
+  (`204`, `404`; a flow being deleted `409` `flowDeleting`).
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
-  except `ThrottleBudgetSpent`; the cursor stays. The flow is read again,
+  except `ThrottleBudgetSpent`; the cursor stays. A pause for `GoogleQuota`
+  raises `flow.googleUsageLimit` (provider code `quotaExceeded`) in the same
+  save. `POST /api/flows/{id}/resume` resumes a flow paused for `googleQuota`
+  or `targetCalendarMissing`, resolves the usage-limit item and makes the
+  flow due now (`204`); any other flow answers `409` `notPaused` with its
+  `state` and `pauseReason`, an unknown one `404`. Both endpoints are on the
+  flows group (`RetrySetEndpoints`). The flow is read again,
   fresh, at the end, so a disable during the run is kept and not paused.
 - Nothing of an event's content is stored outside run items: links hold ids,
   hashes, times, states and the mark; run items hold the title and, as changed
@@ -739,7 +763,9 @@ catalogue and the endpoints.
   beside the lease's (`keepPeriodic`). The scheduler's timer is off unless a
   test keeps it (`new RunWorld(keepPeriodic: typeof(FlowScheduler))`): tests check for due flows themselves with
   `world.TicksAsync(count)`, one check per 5 seconds of the fake clock, and
-  wait for the runs with `world.RunsEndedAsync()`. The scheduler's timer runs
+  wait for the runs with `world.RunsEndedAsync()`. `SyntheticSource.ReadOne`
+  answers the retry set's single reads (every key reads as gone without it),
+  and `SingleReads` lists the keys read. The scheduler's timer runs
   on the application's `TimeProvider`: in an application on the real clock
   that keeps its periodic services, an active flow gets a run within 5
   seconds, so such a test removes it (`WithoutHostedService<FlowScheduler>()`

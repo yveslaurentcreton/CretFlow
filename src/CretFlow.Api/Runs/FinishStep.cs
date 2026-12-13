@@ -18,7 +18,8 @@ internal sealed partial class FinishStep(
     InstanceLeaseHolder lease,
     IRunHooks hooks,
     TimeProvider timeProvider,
-    ILogger<FinishStep> logger) : IRunStep
+    ILogger<FinishStep> logger,
+    FlowFailureAttention attention) : IRunStep
 {
     private const int SaveAttempts = 2;
 
@@ -29,6 +30,7 @@ internal sealed partial class FinishStep(
     private readonly IRunHooks _hooks = hooks;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<FinishStep> _logger = logger;
+    private readonly FlowFailureAttention _attention = attention;
 
     public bool RunsAfterEnd => true;
 
@@ -60,6 +62,7 @@ internal sealed partial class FinishStep(
                 if (PauseFor(run.StopReason) is { } pause && flow.State is FlowState.Active)
                 {
                     flow.Pause(pause, now);
+                    await _attention.PausedAsync(flow.Id, pause, now, CancellationToken.None);
                 }
 
                 // From the definition saved now, which the owner may have changed during the run.

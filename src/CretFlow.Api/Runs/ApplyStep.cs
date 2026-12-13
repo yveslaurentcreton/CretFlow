@@ -20,7 +20,8 @@ internal sealed partial class ApplyStep(
     IRunHooks hooks,
     RunProgress progress,
     TimeProvider timeProvider,
-    ILogger<ApplyStep> logger) : IRunStep
+    ILogger<ApplyStep> logger,
+    FlowFailureAttention attention) : IRunStep
 {
     public const string Step = "apply";
 
@@ -33,6 +34,7 @@ internal sealed partial class ApplyStep(
     private readonly IRunHooks _hooks = hooks;
     private readonly RunProgress _progress = progress;
     private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly FlowFailureAttention _attention = attention;
     private bool _recordsContent;
     private DateTime? _contentSince;
 
@@ -248,6 +250,7 @@ internal sealed partial class ApplyStep(
         if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
         {
             retry.RecordFailure(operation, code, eventStart, now);
+            await _attention.FailedAsync(retry, now, CancellationToken.None);
         }
         else
         {
@@ -300,6 +303,7 @@ internal sealed partial class ApplyStep(
         }
 
         _retryItems.Remove(retry);
+        await _attention.SettledAsync(retry, Now, CancellationToken.None);
         await SaveAsync(run);
         return true;
     }
@@ -309,6 +313,7 @@ internal sealed partial class ApplyStep(
         if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
         {
             _retryItems.Remove(retry);
+            await _attention.SettledAsync(retry, Now, CancellationToken.None);
         }
     }
 
