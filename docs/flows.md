@@ -41,14 +41,18 @@ of them are unanswered invitations. The states:
 | State | Meaning |
 | --- | --- |
 | **Healthy** | Enabled, and its checks succeed. |
+| **Not checked yet** | Enabled, but it has not run yet. |
+| **No successful check yet** | Enabled and it ran, but no check has succeeded so far. |
 | **Late** | Enabled, but its last successful check is older than three intervals. |
 | **Running (12 of 40)** | A run is under way: items written of the items to write. |
-| **Paused** | Enabled, but stopped for a reason shown beside the state, until it is resolved. |
+| **Paused** | Enabled, but stopped; the badge names the reason. |
 | **Disabled** | Switched off. It keeps its mirrors and continues where it stopped when you enable it again. |
 | **Deleting** | Being deleted. |
 
 The list reads the states again every 5 seconds while a run is under way, and
-every 30 seconds otherwise.
+every 30 seconds otherwise. The **Overview** shows the same cards, and the
+state in the top bar counts the flows that need attention (paused, late, or
+without a successful check), the healthy ones and the disabled ones.
 
 ## The flow page
 
@@ -61,7 +65,9 @@ the settings, which **Save** stores as a new version.
   already, CretFlow says so; try again a minute later.
 - A paused flow shows the reason and, where CretFlow can resolve it from
   here, the action: **Re-authorize** for a connection that must be signed in
-  again, or **Choose a calendar** for a missing target calendar.
+  again, or **Choose a calendar** for a missing target calendar. Removals held
+  by the mass-deletion guard and the Google usage limit have no action on this
+  page yet.
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which

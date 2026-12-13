@@ -171,8 +171,13 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   `definition.nodes[i].settings.<name>` to the field). The list and the flow
   page read `GET /api/flows` again every 5 seconds while a run is under way
   and every 30 seconds otherwise, only while the page is visible
-  (`usePolling`). `/connections/{id}?reauthorize=1&calendarDetail=full` opens
-  that connection's re-authorization asking for `Calendars.Read`.
+  (`usePolling`, one read at a time). The form's ranges come from the node
+  types' declared settings (`GET /api/node-types`, `limitsOf`); no range is
+  copied into the frontend. The overview and the top bar's state read the
+  same list (`useFlowList`). `/connections/{id}?reauthorize=1&calendarDetail=full`
+  opens that connection's re-authorization asking for `Calendars.Read`; the
+  sign-in starts only when the owner continues, and no other value is taken
+  from the address.
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
