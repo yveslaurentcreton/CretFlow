@@ -31,4 +31,5 @@ heading.
   code.
 - [Flows](flows.md): creating a flow from the template, the flows list, the
   states, and the flow page with "Run now".
-- [The calendar mirror](mirror.md)
+- [The calendar mirror](mirror.md): what a mirror shows, what CretFlow reads,
+  writes and keeps, and the Activity screen.

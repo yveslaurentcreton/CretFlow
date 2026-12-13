@@ -8,6 +8,7 @@ import './styles/shell.css';
 import './styles/screens.css';
 import './styles/connections.css';
 import './styles/flows.css';
+import './styles/activity.css';
 
 applyThemeChoice(readThemeChoice());
 
