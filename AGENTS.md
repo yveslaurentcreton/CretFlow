@@ -181,7 +181,10 @@ At start the API backs the database up into `backups/` and then applies
 pending migrations; `dotnet CretFlow.Api.dll migrate` does the same as a
 separate step, and `migrate --release-lock` removes a migration lock that a
 crash left behind. Use-case tests start the API in memory on a real SQLite
-file in a temporary directory per test (`CretFlowApplication`).
+file in a temporary directory per test (`CretFlowApplication`). Such an
+application stops only when its test disposes it: it does not listen to the
+process's stop signals, so a kill of a test run ends the whole run instead of
+failing the requests that happen to be in flight.
 
 The test directories live under the system's temporary directory. On a
 machine whose disk stalls on `fsync`, tests on the real SQLite file can run
