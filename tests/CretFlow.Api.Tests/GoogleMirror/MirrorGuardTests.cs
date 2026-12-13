@@ -226,11 +226,16 @@ public sealed class MirrorGuardTests
         await world.RunExpectingAsync(RunOutcome.Held);
 
         // Act
+        var postedAt = world.World.Clock.GetUtcNow().UtcDateTime;
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/held-removals/keep");
+        var resumed = await world.World.FlowAsync(world.FlowId);
+        var openAfterKeep = await AttentionItemsAsync(browser);
         var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
 
-        // Assert
+        // Assert: the owner's choice resumed the flow at once and resolved the item, before any run.
         Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.Equal((FlowState.Active, false, (DateTime?)postedAt), (resumed.State, resumed.GuardWaivedForNextRun, resumed.NextDueAt));
+        Assert.Empty(openAfterKeep);
         Assert.Empty(requests);
         Assert.Equal(100, world.Visible.Count);
         var links = await world.World.LinksAsync(world.FlowId);
