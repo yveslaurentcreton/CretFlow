@@ -1,11 +1,12 @@
 # The calendar mirror
 
-The calendar mirror is not released yet. This page describes, in the words of
-the screens, what a mirror shows of each appointment, what CretFlow reads and
-writes, what it keeps, and where you see what it did, as the current
-development version does it. The guard against mass removals, pauses and the
-stop marker, deleting a flow and the check against changes you make in Google
-are still being built; their sections follow with them.
+The calendar mirror runs in the current development version, but it is not
+released yet. This page describes, in the words of the screens, what a mirror
+shows of each appointment, what CretFlow reads and writes, what it keeps, and
+where you see what it did, as the current development version does it. The
+guard against mass removals, pauses and the stop marker, deleting a flow and
+the check against changes you make in Google are still being built; their
+sections follow with them.
 
 ## What a mirror shows
 

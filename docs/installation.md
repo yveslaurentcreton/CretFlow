@@ -8,6 +8,8 @@ setup code from the container log.
 
 - Docker Engine with the Compose plugin (`docker compose`). These steps were
   run with Docker 29.9 and Docker Compose 5.6.
+- While no image is published: Git and the Buildx plugin (`docker buildx`),
+  to build the image yourself; see [The image](#the-image).
 - A Linux machine on `amd64` (x86-64) or `arm64`. On Windows and macOS, run
   CretFlow in Docker Desktop or another runtime for Linux containers.
 - A local disk for the data; see [Keep the data on a local disk](#keep-the-data-on-a-local-disk).
@@ -19,23 +21,81 @@ for example `ghcr.io/yveslaurentcreton/cretflow:0.1.0`. One tag serves both
 `amd64` and `arm64`.
 
 The image is not published yet. It will be available with the first
-pre-release. Until then, build it from a clone of the repository, in the
-repository's root directory:
+pre-release. Until then, build it yourself from the repository, as below.
+
+### Build the image yourself
+
+These commands put the code in the directory `CretFlow` in your home
+directory and build the image `cretflow:local` from it:
 
 ```sh
+cd ~
+git clone https://github.com/yveslaurentcreton/CretFlow.git
+cd ~/CretFlow
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
 ```
 
-and use `image: cretflow:local` in `compose.yaml` instead of the published
-image.
+The first build downloads the .NET SDK and Node.js build images and takes a
+few minutes; the image it produces is about 200 MB. **Settings** in CretFlow
+shows the version `0.0.0-dev`.
+
+Then follow [Start CretFlow](#start-cretflow). Its step 2 replaces this line
+of `compose.yaml`
+
+```yaml
+    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0
+```
+
+with
+
+```yaml
+    image: cretflow:local
+```
+
+### Update a self-built image
+
+`docker compose pull` from [Upgrade](upgrade.md) does not work for a
+self-built image: it fails with "pull access denied", because `cretflow:local`
+exists only on your machine. Instead, fetch the newer code, build the image
+again and start CretFlow with it:
+
+```sh
+cd ~/CretFlow
+git pull
+docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:local --load .
+cd ~/cretflow-run
+docker compose up -d --wait
+```
+
+`docker compose up` sees the new image and replaces the container; the data
+stays in its volumes. When the new code upgrades the database schema,
+CretFlow first writes a backup, as for a published version
+([Upgrade](upgrade.md)).
+
+Once a version is published, move to it as [Upgrade](upgrade.md) describes:
+set its tag in the `image:` line and run `docker compose pull` and
+`docker compose up -d --wait`. Choose a version that is not older than the
+code you built: an older version does not start on a database that newer
+code has upgraded
+([Go back to an earlier version](upgrade.md#go-back-to-an-earlier-version)).
 
 ## Start CretFlow
 
-1. Create a directory for CretFlow and copy
-   [`compose.yaml`](../compose.yaml) from the repository into it.
-2. If your browser reaches CretFlow at another address than
-   `http://localhost:8080`, set `CRETFLOW_PUBLIC_URL` in `compose.yaml` to that
-   address. [Choosing the public URL](public-url.md) explains the choice.
+1. Create a directory for CretFlow, copy [`compose.yaml`](../compose.yaml)
+   from the repository into it, and go there. With the clone from
+   [Build the image yourself](#build-the-image-yourself):
+
+   ```sh
+   mkdir ~/cretflow-run
+   cp ~/CretFlow/compose.yaml ~/cretflow-run/
+   cd ~/cretflow-run
+   ```
+
+2. Open `compose.yaml` in a text editor. When you built the image yourself,
+   change its `image:` line to `image: cretflow:local`. If your browser
+   reaches CretFlow at another address than `http://localhost:8080`, set
+   `CRETFLOW_PUBLIC_URL` to that address;
+   [Choosing the public URL](public-url.md) explains the choice.
 3. In that directory, start CretFlow:
 
    ```sh
@@ -54,7 +114,11 @@ image.
    Among the JSON lines is one whose message starts with `Setup code:`,
    followed by four groups of four characters, for example
    `K7QF-2MXP-9RTD-4HWN`. (`docker compose logs cretflow` shows the same
-   log.)
+   log.) To see only the code:
+
+   ```sh
+   docker logs cretflow | grep -o 'Setup code: [A-Z0-9-]*-[A-Z0-9]*'
+   ```
 5. Open `http://localhost:8080`. CretFlow shows the first-start screen
    **Create the owner account**. Enter the setup code, your name, a user name
    and a password of at least 12 characters, and choose
