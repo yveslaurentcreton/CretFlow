@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { navigate, pathFor, screenFor, subscribe } from './router';
+import { flowRouteFor, navigate, pathFor, screenFor, subscribe } from './router';
 
 describe('router', () => {
   it.each([
@@ -20,6 +20,21 @@ describe('router', () => {
 
     // Assert
     expect(result).toBe(screen);
+  });
+
+  it.each([
+    ['/flows', { kind: 'list' }],
+    ['/flows/', { kind: 'list' }],
+    ['/flows/new', { kind: 'new' }],
+    ['/flows/00000000-0000-0000-0000-00000000000A', { kind: 'flow', id: '00000000-0000-0000-0000-00000000000a' }],
+    ['/flows/contoso', { kind: 'unknown' }],
+    ['/flows/new/extra', { kind: 'unknown' }],
+  ])('flowRouteFor_%s_ReturnsItsRoute', (pathname, route) => {
+    // Act
+    const result = flowRouteFor(pathname);
+
+    // Assert
+    expect(result).toEqual(route);
   });
 
   it('pathFor_EachScreen_LeadsBackToThatScreen', () => {

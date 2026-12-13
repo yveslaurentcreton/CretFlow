@@ -160,6 +160,25 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
 - Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The
   theme follows the system until the owner chooses one in the owner menu;
   the choice is kept in the browser's local storage.
+- The flows screens (`src/screens/flows/`) are the list (`/flows`), the
+  template form (`/flows/new`) and the flow page (`/flows/{id}`), picked by
+  `flowRouteFor` in the router. `src/api/flows.ts` wraps the flow endpoints
+  with the connections' `call`, so every answer is an `ApiAnswer`; a problem
+  carries the flow answers' extensions (`flowName`, `connectionId`, `scopes`,
+  `flows`, `problems`). Every refusal has its own text in `en.json`
+  (`flows.*`); a field problem is shown at its field in the form's own words
+  (`errorsOfProblem` maps `settings.<name>` and
+  `definition.nodes[i].settings.<name>` to the field). The list and the flow
+  page read `GET /api/flows` again every 5 seconds while a run is under way
+  and every 30 seconds otherwise, only while the page is visible
+  (`usePolling`, one read at a time). The form's ranges come from the node
+  types' declared settings (`GET /api/node-types`, `limitsOf`); no range is
+  copied into the frontend. The overview and the top bar's state read the
+  same list (`useFlowList`). `/connections/{id}?reauthorize=1&calendarDetail=full`
+  opens that connection's re-authorization asking for `Calendars.Read`; the
+  sign-in starts only when the owner continues, and no other value is taken
+  from the address.
+- Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
   TypeScript and React Hooks rules and `globals`, and the React type
