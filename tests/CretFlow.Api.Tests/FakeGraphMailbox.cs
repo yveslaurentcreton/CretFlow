@@ -198,6 +198,30 @@ internal sealed class FakeGraphMailbox
         }
     }
 
+    // A single event made recurring in Outlook: it keeps its id, which is now the series master's, and its occurrences
+    // get new ids. A round that lists no master lists the old id as removed instead.
+    public void MakeRecurring(string singleId, int count)
+    {
+        lock (_lock)
+        {
+            var single = _singles[singleId];
+            var change = ++_sequence;
+            _singles.Remove(singleId);
+            _series.Add(singleId, new FakeSeries
+            {
+                Id = singleId,
+                FirstStart = single.Start,
+                Duration = single.End - single.Start,
+                Interval = TimeSpan.FromDays(7),
+                Count = count,
+                Details = single.Details,
+                CreatedAt = change,
+                ChangedAt = change,
+                WasSingle = true,
+            });
+        }
+    }
+
     // The ids of the occurrences (and exceptions) of a series that overlap the window, ordered by start.
     public IReadOnlyList<string> OccurrenceIds(string seriesId, DateTime windowStartUtc, DateTime windowEndUtc)
     {
@@ -315,6 +339,11 @@ internal sealed class FakeGraphMailbox
             if (current.Count > 0)
             {
                 AddSeriesItems(series, current, shape, items, masters, withOccurrences: true);
+            }
+
+            if (series.WasSingle && shape == SeriesShape.FullOccurrences)
+            {
+                masters.Add(Removed(series.Id));
             }
 
             return;
@@ -597,6 +626,9 @@ internal sealed class FakeGraphMailbox
         public required FakeEventDetails Details { get; set; }
 
         public bool Deleted { get; set; }
+
+        // Made from a single event of the same id (MakeRecurring).
+        public bool WasSingle { get; init; }
 
         // Set by a split: occurrences from this number on belong to the new series.
         public int? EndIndex { get; set; }

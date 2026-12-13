@@ -144,6 +144,8 @@ internal sealed class FakeGraphCalendar
 
     public void MoveToFolder(string id) => DefaultMailbox.MoveToFolder(id);
 
+    public void MakeRecurring(string singleId, int count) => DefaultMailbox.MakeRecurring(singleId, count);
+
     public string SplitSeries(string occurrenceId, Func<FakeEventDetails, FakeEventDetails>? change = null, DateTime? newFirstStartUtc = null) =>
         DefaultMailbox.SplitSeries(occurrenceId, change, newFirstStartUtc);
 

@@ -194,6 +194,29 @@ public sealed class TriggerSeriesTests
         Assert.Equal([single], await world.ActiveLinkKeysAsync());
     }
 
+    [Theory]
+    [MemberData(nameof(ShapesAndOrders))]
+    public async Task Read_SingleEventMadeRecurring_RemovesItsOldMirrorAndCreatesTheOccurrencesWithoutTheMaster(SeriesShape shape, bool masterFirst)
+    {
+        // Arrange
+        // Outlook keeps the event's id, which is now the series master's: the master must not reach the action, and
+        // the mirror of the former single event must not stay beside the new occurrences.
+        using var world = await SeriesWorldAsync(shape, masterFirst);
+        var id = world.Graph.Add("Fabrikam check-in", TriggerWorld.Today.AddDays(4).AddHours(9), TimeSpan.FromHours(1));
+        await world.RunExpectingAsync(RunOutcome.Succeeded);
+        world.Graph.MakeRecurring(id, count: 4);
+
+        // Act
+        var requests = await world.ActionRequestsDuringAsync(() => world.RunExpectingAsync(RunOutcome.Succeeded));
+
+        // Assert
+        var occurrences = world.Graph.OccurrenceIds(id, WindowStart, WindowEnd);
+        Assert.Equal(4, occurrences.Count);
+        Assert.True(Assert.Single(requests, request => request.SourceKey == id).IsRemoval());
+        Assert.Equal(occurrences.Order(StringComparer.Ordinal), requests.Where(request => request.IsCreation()).Select(request => request.SourceKey).Order(StringComparer.Ordinal));
+        Assert.Equal(occurrences.Order(StringComparer.Ordinal), (await world.ActiveLinkKeysAsync()).Order(StringComparer.Ordinal));
+    }
+
     private static DateTime Start(int occurrence) => FirstStart.AddDays(7 * occurrence);
 
     private static async Task<TriggerWorld> SeriesWorldAsync(SeriesShape shape, bool masterFirst)

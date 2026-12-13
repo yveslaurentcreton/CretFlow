@@ -197,6 +197,30 @@ public sealed class TriggerEventTests
     }
 
     [Fact]
+    public async Task Read_SingleEventListedWithoutItsDetailsWhoseReadAnswers404_IsUnreadableAndRemovesNothing()
+    {
+        // Arrange
+        // A 404 right after the delta listed the event may be a delay inside Graph, not a deletion: the item stays owed.
+        using var world = await TriggerWorld.StartAsync();
+        world.Graph.ListsSinglesWithoutDetails = true;
+        var linked = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync(RunOutcome.Succeeded);
+        world.Graph.Rename(linked, "Contoso review, moved");
+        var added = world.Graph.Add("Fabrikam workshop", NextWeek.AddDays(1), TimeSpan.FromHours(2));
+        world.Graph.FailNext(GraphFault.NotFound, GraphCall.Event, times: 2);
+
+        // Act
+        var requests = await world.ActionRequestsDuringAsync(() => world.RunExpectingAsync(RunOutcome.FailedItems));
+
+        // Assert
+        Assert.Empty(requests);
+        Assert.Equal([linked], await world.ActiveLinkKeysAsync());
+        var retries = await world.World.RetryItemsAsync(world.FlowId);
+        Assert.Equal(new[] { added, linked }.Order(StringComparer.Ordinal), retries.Select(retry => retry.SourceKey).Order(StringComparer.Ordinal));
+        Assert.All(retries, retry => Assert.Equal((RetryOperation.Read, "graph.404"), (retry.Operation, retry.LastErrorCode)));
+    }
+
+    [Fact]
     public async Task Rebaseline_EventBeyondTheWindow_AppearsAfterTheReBaselineSixDaysLater()
     {
         // Arrange
@@ -242,7 +266,7 @@ public sealed class TriggerEventTests
     }
 
     [Fact]
-    public async Task ReadOne_FoundCancelledDeletedOrUnavailable_IsAnUpsertARemovalOrUnreadable()
+    public async Task ReadOne_FoundCancelledDeletedSeriesMasterOrUnavailable_IsAnUpsertARemovalOrUnreadable()
     {
         // Arrange
         using var world = await TriggerWorld.StartAsync();
@@ -251,6 +275,7 @@ public sealed class TriggerEventTests
         world.Graph.Delete(deleted);
         var cancelled = world.Graph.Add("Fabrikam status meeting", NextWeek.AddDays(2), TimeSpan.FromHours(1));
         world.Graph.Cancel(cancelled);
+        var master = world.Graph.AddSeries("Fabrikam weekly", NextWeek.AddDays(3), TimeSpan.FromHours(1), count: 3);
         await using var scope = world.World.Application.Services.CreateAsyncScope();
         var trigger = scope.ServiceProvider.GetServices<INodeType>().OfType<Microsoft365CalendarChangesNodeType>().Single();
         var context = new NodeRunContext(
@@ -266,6 +291,7 @@ public sealed class TriggerEventTests
         var upsert = await trigger.ReadOneAsync(world.ConnectionId, found, context, cancellation);
         var removal = await trigger.ReadOneAsync(world.ConnectionId, deleted, context, cancellation);
         var cancelledRead = await trigger.ReadOneAsync(world.ConnectionId, cancelled, context, cancellation);
+        var masterRead = await trigger.ReadOneAsync(world.ConnectionId, master, context, cancellation);
         world.Graph.FailNext(GraphFault.ServiceUnavailable(), GraphCall.Event, times: TriggerWorld.HandlerAttempts);
         var unreadable = await trigger.ReadOneAsync(world.ConnectionId, found, context, cancellation);
 
@@ -273,6 +299,7 @@ public sealed class TriggerEventTests
         Assert.Equal("Contoso review", Assert.IsType<SourceUpsert>(upsert).Event.Subject);
         Assert.Equal(new SourceRemoval(deleted), removal);
         Assert.Equal(new SourceRemoval(cancelled), cancelledRead);
+        Assert.Equal(new SourceRemoval(master), masterRead);
         Assert.Equal(new SourceUnreadable(found, "graph.unavailable"), unreadable);
     }
 }

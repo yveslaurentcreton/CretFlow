@@ -7,10 +7,14 @@ namespace CretFlow.Connectors.Microsoft365.Flows;
 
 // One read of the default calendar for one run: the access token it uses, refreshed once after a 401, the throttling
 // waits against the run's budget, the pages of a round or of its changes, the series it touches and the confirmations
-// of removal notices. No error becomes a removal: only a 404 or a cancelled event read by id does. The client logs
-// every answer that is not a success itself; this class adds no line and never handles a link beyond passing it on.
+// of removal notices. No error becomes a removal: only a 404 on a confirmation, or an event read by id that is
+// cancelled or is now a series master, does. The client logs every answer that is not a success itself; this class
+// adds no line and never handles a link beyond passing it on.
 internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INodeRunContext context, Guid connectionId)
 {
+    // The least a throttled answer costs the run's budget, so that Retry-After: 0 without end still ends the run.
+    public static readonly TimeSpan MinimumThrottleWait = TimeSpan.FromSeconds(1);
+
     private readonly IGraphCalendarClient _graph = graph;
     private readonly INodeRunContext _context = context;
     private readonly Guid _connectionId = connectionId;
@@ -159,6 +163,12 @@ internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INode
             {
                 case { Type: GraphEventType.SeriesMaster } master:
                     Touch(master.Id, null);
+                    if (!isSnapshot && await _context.HasActiveLinkAsync(master.Id, cancellationToken))
+                    {
+                        // A single event made recurring keeps its id, now the master's: its old mirror is confirmed.
+                        toConfirm.Add(master.Id);
+                    }
+
                     break;
                 case { SeriesMasterId: { } seriesId }:
                     // Nothing the delta carried for a series is used beyond its ids: the series' instances say the rest.
@@ -188,7 +198,9 @@ internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INode
 
         foreach (var id in withoutDetails)
         {
-            var read = await ConfirmAsync(id, cancellationToken);
+            // Graph has just listed the event: a 404 now may be a delay inside Graph, not a deletion, so the item stays
+            // owed (a retry reads it again by id, and a deleted event comes as a removal notice in a later round).
+            var read = await ConfirmAsync(id, cancellationToken, notFoundIsRemoval: false);
             if (read.End is TriggerResult.Stop stop)
             {
                 return new Resolved([], stop);
@@ -253,16 +265,18 @@ internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INode
         return new Resolved(items.InOrder, null);
     }
 
-    // GET /me/events/{id}: 404 or a cancelled event is a removal, any other event an upsert with its current data (also
-    // outside the window); every failure but a stop of the run is an End with the code for an unreadable item.
-    private async Task<Confirmed> ConfirmAsync(string id, CancellationToken cancellationToken)
+    // GET /me/events/{id}: 404 (where notFoundIsRemoval) or a cancelled event is a removal, any other event an upsert
+    // with its current data (also outside the window); every failure but a stop of the run is an End with the code for
+    // an unreadable item.
+    private async Task<Confirmed> ConfirmAsync(string id, CancellationToken cancellationToken, bool notFoundIsRemoval = true)
     {
         var call = await SendAsync((token, ct) => _graph.GetEventAsync(token, _connectionId, id, ct), cancellationToken);
         return call switch
         {
             { End: { } end } => new Confirmed(null, end),
             { Answer: GraphEventAnswer.Found found } => new Confirmed(Item(found.Event), null),
-            { Answer: GraphEventAnswer.NotFound } => new Confirmed(new SourceRemoval(id), null),
+            { Answer: GraphEventAnswer.NotFound } when notFoundIsRemoval => new Confirmed(new SourceRemoval(id), null),
+            { Answer: GraphEventAnswer.NotFound } => new Confirmed(null, new TriggerResult.Failed(Microsoft365ReadCodes.Status(404, null))),
             { Answer: GraphEventAnswer.Refused refused } => new Confirmed(null, new TriggerResult.Failed(Microsoft365ReadCodes.Status(refused.Status, refused.Code))),
             { Answer: GraphEventAnswer.Forbidden forbidden } => new Confirmed(null, new TriggerResult.Failed(Microsoft365ReadCodes.Status(403, forbidden.Code))),
             { Answer: GraphEventAnswer.Unauthorized } => new Confirmed(null, new TriggerResult.Failed(Microsoft365ReadCodes.Unauthorized)),
@@ -325,8 +339,9 @@ internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INode
             }
 
             var answer = await send(_accessToken!, cancellationToken);
-            if (RetryAfter(answer) is { } wait)
+            if (RetryAfter(answer) is { } retryAfter)
             {
+                var wait = retryAfter < MinimumThrottleWait ? MinimumThrottleWait : retryAfter;
                 if (!await _context.WaitForThrottleAsync(wait, cancellationToken))
                 {
                     return new Call<TAnswer>(null, new TriggerResult.Stop(StopReason.ThrottleBudgetSpent));
@@ -383,9 +398,10 @@ internal sealed class Microsoft365CalendarRead(IGraphCalendarClient graph, INode
     private static bool IsUnauthorized(object answer) =>
         answer is GraphDeltaAnswer.Unauthorized or GraphEventAnswer.Unauthorized or GraphInstancesAnswer.Unauthorized;
 
-    // An event read with its details: cancelled is a removal (REQ-023), a series master never an item.
+    // An event read with its details: cancelled is a removal (REQ-023). A series master is never an item: read by id
+    // (a single event made recurring keeps its id), its key has nothing left to mirror.
     private static SourceItem Item(GraphEvent graphEvent) =>
-        graphEvent.IsCancelled == true
+        graphEvent.IsCancelled == true || graphEvent.Type == GraphEventType.SeriesMaster
             ? new SourceRemoval(graphEvent.Id)
             : new SourceUpsert(graphEvent.Id, GraphEventMapping.ToCalendarEvent(graphEvent));
 

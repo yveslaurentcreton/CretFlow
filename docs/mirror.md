@@ -89,7 +89,8 @@ account, as the current development version reads them:
 - A recurring series is mirrored per occurrence: each occurrence and each
   changed occurrence becomes its own event, the series itself never. A
   cancelled or deleted occurrence, a series shortened with "this and
-  following", and a deleted series remove their mirrors.
+  following", and a deleted series remove their mirrors. An appointment made
+  recurring loses its single mirror and gets one per occurrence.
 - Before a mirror is removed, CretFlow reads the appointment once more: a
   meeting moved far ahead, outside the window, keeps its mirror at its new date.
   When that read fails, nothing is removed and the appointment is tried again

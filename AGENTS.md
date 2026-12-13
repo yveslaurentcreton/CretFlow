@@ -498,8 +498,13 @@ catalogue and the endpoints.
   notice for a linked id is confirmed with `GetEventAsync`: only `404` or a
   cancelled event is a removal, any failure a `SourceUnreadable` with a
   `graph.{status}[.{code}]` or `graph.unavailable` code; a notice for anything
-  else is dropped. A cancelled event is always a removal. Throttling waits
-  through `WaitForThrottleAsync` (a wait beyond the budget stops the run with
+  else is dropped. A cancelled event is always a removal, and so is an event
+  read by id that is now a series master (a single event made recurring keeps
+  its id; a linked master id in the delta is confirmed). A single event listed
+  without its details is read in full the same way, but a `404` there is
+  `SourceUnreadable` (`graph.404`), since Graph has just listed it; the retry
+  reads it again by id. Throttling waits through `WaitForThrottleAsync`, at
+  least 1 s per throttled answer (a wait beyond the budget stops the run with
   `ThrottleBudgetSpent` at once); a `401` asks
   `IAccessTokenSource.GetFreshAccessTokenAsync` once. The client logs its own
   failures; the node logs nothing. `ApplyStep` stores the upsert's series id on
