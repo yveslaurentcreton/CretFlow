@@ -125,6 +125,52 @@ public sealed class LateFlowTests
         Assert.Empty(await world.AttentionAsync(AttentionKinds.FlowLate));
     }
 
+    // A late flow that stays due and is not run (no scheduler runs it) is what the owner must hear about: the quiet
+    // moment before a due run ends once the flow has been due for longer than one interval, and the item is raised.
+    [Fact]
+    public async Task Check_LateFlowDueForLongerThanAnIntervalWithoutARun_GetsTheItem()
+    {
+        // Arrange: a success, then nothing runs; its next due time passes and stays passed.
+        using var world = await MirrorWorld.StartAsync();
+        await world.RunExpectingAsync();
+        var dueAt = (await world.World.FlowAsync(world.FlowId)).NextDueAt!.Value;
+        world.World.Clock.Advance((3 * Interval) + TimeSpan.FromMinutes(61));
+        Assert.True(world.World.Clock.GetUtcNow().UtcDateTime - dueAt > Interval);
+
+        // Act
+        await world.CheckAsync();
+
+        // Assert
+        Assert.True(Assert.Single(await world.AttentionAsync(AttentionKinds.FlowLate)).IsOpen);
+    }
+
+    // A flow resumed after a long pause and then not run: no item in the moment before its run, the item once it has been
+    // due for longer than one interval.
+    [Fact]
+    public async Task Check_FlowResumedAfterALongPauseAndNotRun_GetsTheItemOnceDueForLongerThanAnInterval()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.RunExpectingAsync();
+        await world.PauseAsync(PauseReason.GoogleQuota);
+        await world.CheckAfterAsync(TimeSpan.FromHours(3));
+        await world.ChangeFlowAsync(flow =>
+        {
+            flow.Resume();
+            flow.MakeDue(world.World.Clock.GetUtcNow().UtcDateTime);
+        });
+
+        // Act
+        await world.CheckAfterAsync(Interval - TimeSpan.FromSeconds(1));
+        var withinAnInterval = await world.AttentionAsync(AttentionKinds.FlowLate);
+        await world.CheckAfterAsync(TimeSpan.FromSeconds(2));
+
+        // Assert
+        Assert.Empty(withinAnInterval);
+        Assert.True(Assert.Single(await world.AttentionAsync(AttentionKinds.FlowLate)).IsOpen);
+        Assert.Single(world.VisibleMarkers());
+    }
+
     // A late flow the owner disables is no longer late: its item closes and its marker goes.
     [Fact]
     public async Task Check_LateFlowDisabled_ItemClosesAndMarkerGoes()

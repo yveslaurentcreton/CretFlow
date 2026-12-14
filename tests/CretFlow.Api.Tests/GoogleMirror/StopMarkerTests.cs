@@ -503,8 +503,94 @@ public sealed class StopMarkerTests
         Assert.Empty(world.VisibleMarkers());
     }
 
+    // "Keep" for a flow whose Google connection must be signed in again: the flow is deleted, its marker cannot be removed
+    // and stays, and the answer says so, so that the screen can tell the owner to delete it in Google Calendar.
+    [Fact]
+    public async Task DeleteKeep_TargetNeedsReauthorization_FlowDeletedAndTheAnswerSaysTheMarkerStays()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.RemovalsHeld);
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        Assert.Single(world.VisibleMarkers());
+        await FlowManagementSeed.RequireReauthorizationAsync(world.World.Application, world.TargetId);
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True((await response.Content.ReadFromJsonAsync<JsonObject>(Token))!["markerLeft"]!.GetValue<bool>());
+        Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
+        Assert.Single(world.VisibleMarkers());
+    }
+
+    // A delete with "keep" that the owner sends while the check writes the marker (its id saved, the insert not yet
+    // sent) must not leave a marker that nothing knows of: the check holds the flow as a run does, so the delete waits for
+    // it, and the delete that follows removes the marker.
+    [Fact]
+    public async Task DeleteKeep_WhileTheCheckWritesTheMarker_NoMarkerStaysBehind()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.RemovalsHeld);
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        HttpStatusCode? duringTheWrite = null;
+        world.World.AtHook = async (hook, _) =>
+        {
+            if (hook == RunHook.MarkerIntended && duringTheWrite is null)
+            {
+                using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
+                duringTheWrite = response.StatusCode;
+            }
+        };
+
+        // Act
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        world.World.AtHook = null;
+        if (duringTheWrite != HttpStatusCode.NoContent)
+        {
+            using var again = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
+            Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+        }
+
+        // Assert
+        Assert.Empty(world.VisibleMarkers());
+        Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
+        Assert.Equal(HttpStatusCode.Conflict, duringTheWrite);
+    }
+
+    // "Remove" whose marker Google does not remove stops like a removal of its events: the flow stays, its item says the
+    // marker is left (no events remain), and a retry removes the marker and the flow.
+    [Fact]
+    public async Task DeleteRemove_MarkerDeleteAnswered503_StuckWithItsItemThenTheRetryRemovesMarkerAndFlow()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.RemovalsHeld);
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        using var started = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "remove" });
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        world.Google.FailNext(GoogleFault.Unavailable, HttpMethod.Delete, times: 5);
+
+        // Act
+        var stuck = await DeletionAsync(world, expected: DeletionRunEnd.Stuck);
+        var item = Assert.Single(await world.AttentionAsync(AttentionKinds.FlowDeletionIncomplete));
+        using var retried = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/deletion/retry");
+        await DeletionAsync(world);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Stuck, stuck);
+        Assert.Equal((DeletionRun.MarkerNotRemoved, (int?)0), (item.Details.Reason, item.Details.Count));
+        Assert.Equal(HttpStatusCode.Accepted, retried.StatusCode);
+        Assert.Empty(world.VisibleMarkers());
+        Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
+    }
+
     // The deletion run removes the mirrors, then the marker, then the flow.
-    private static async Task DeletionAsync(MirrorWorld world)
+    private static async Task<DeletionRunEnd> DeletionAsync(MirrorWorld world, DeletionRunEnd expected = DeletionRunEnd.Deleted)
     {
         await using var scope = world.World.Application.Services.CreateAsyncScope();
         var running = scope.ServiceProvider.GetRequiredService<DeletionRun>().ExecuteAsync(world.FlowId, Token);
@@ -513,6 +599,7 @@ public sealed class StopMarkerTests
             world.PacerTime.AdvanceToNextDue(world.World.Clock);
         }
 
-        Assert.Equal(DeletionRunEnd.Deleted, await running);
+        Assert.Equal(expected, await running);
+        return await running;
     }
 }

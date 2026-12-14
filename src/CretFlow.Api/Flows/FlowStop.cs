@@ -42,6 +42,14 @@ internal static class FlowStop
 
     public static bool IsLate(Flow flow, DateTime now) => LateFrom(flow) is { } from && now > from;
 
+    // The flow became due less than one interval ago and its run has not started yet: the scheduler starts it within
+    // seconds. A flow that stays due longer than that is not being run, which the owner must hear about.
+    public static bool AwaitsItsRun(Flow flow, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(flow);
+        return flow.NextDueAt is { } due && due <= now && now - due <= DueTimes.IntervalOf(() => flow.Definition);
+    }
+
     // Since when and why the flow has stopped mirroring; null while it has not.
     public static StoppedFlow? Stopped(Flow flow, DateTime now)
     {

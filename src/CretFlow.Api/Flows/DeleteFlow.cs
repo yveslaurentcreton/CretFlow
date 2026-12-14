@@ -92,7 +92,8 @@ internal sealed partial class DeleteFlow(
             flow.Disable();
         }
 
-        if (await _marker.RemoveForDeletionAsync(flow, cancellationToken) is MarkerRemoval.Failed)
+        var marker = await _marker.RemoveForDeletionAsync(flow, cancellationToken);
+        if (marker is MarkerRemoval.Failed)
         {
             _unitOfWork.DiscardChanges();
             return new FlowDeletionOutcome.MarkerNotRemoved();
@@ -102,7 +103,7 @@ internal sealed partial class DeleteFlow(
         var kept = await RemainingAsync(id, cancellationToken);
         await _deletion.DeleteAsync(flow, cancellationToken);
         LogDeleted(_logger, id, kept);
-        return new FlowDeletionOutcome.Deleted();
+        return new FlowDeletionOutcome.Deleted(MarkerLeft: marker is MarkerRemoval.TargetUnusable);
     }
 
     private async Task<FlowDeletionOutcome> RemoveAsync(Guid id, CancellationToken cancellationToken)
@@ -216,8 +217,9 @@ internal abstract record FlowDeletionOutcome
     {
     }
 
-    // Deleted with its mirrors kept.
-    public sealed record Deleted : FlowDeletionOutcome;
+    // Deleted with its mirrors kept. MarkerLeft: the flow's stop marker stays on the calendar, since the target connection
+    // could not be used to remove it; the owner deletes it in Google Calendar.
+    public sealed record Deleted(bool MarkerLeft = false) : FlowDeletionOutcome;
 
     // The flow is Deleting and its removal is due; Remaining mirrors are to be removed.
     public sealed record RemovalStarted(int Remaining) : FlowDeletionOutcome;

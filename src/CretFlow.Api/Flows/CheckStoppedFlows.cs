@@ -8,12 +8,15 @@ namespace CretFlow.Api.Flows;
 // One check of every flow for being late and stopped (S-039), every minute under the instance lease:
 //
 // - an active flow late for an hour (FlowStop.LateItemAfter) gets one flow.late attention item, which closes itself
-//   once the flow is no longer late (a successful run; disabled; paused, which raises its own item). A flow that is due
-//   now waits for that run first, so that a flow resumed after a long pause gets no item before its first run;
+//   once the flow is no longer late (a successful run; disabled; paused, which raises its own item). A flow that became
+//   due less than one interval ago waits for that run first (FlowStop.AwaitsItsRun), so that a flow resumed after a
+//   long pause gets no item before its first run; one that stays due without a run gets the item;
 // - the stop marker is made what the flow's state asks (StopMarker).
 //
-// A flow whose run or removal is in progress is left for the next check, and so is a flow being deleted (DeletionRun
-// and the delete itself remove its marker). A save that loses to another writer leaves that flow for the next check.
+// The check holds each flow in RunProgress while it looks at it, as a run does, so that no run, delete or removal of the
+// flow meets a marker write: a delete in between would remove the marker and the flow, and the insert that follows
+// would leave a marker that nothing knows of. A flow whose run or removal is in progress is left for the next check,
+// and so is a flow being deleted (DeletionRun and the delete itself remove its marker). A save that loses to another writer leaves that flow for the next check.
 // A flow that fails in any other way is logged by its exception's type and does not stop the check of the others.
 internal sealed partial class CheckStoppedFlows(
     CretFlowDbContext database,
@@ -72,14 +75,31 @@ internal sealed partial class CheckStoppedFlows(
     private async Task CheckAsync(Guid flowId, CancellationToken cancellationToken)
     {
         _unitOfWork.DiscardChanges();
-        if (_progress.IsActive(flowId) || await _flows.FindAsync(flowId, cancellationToken) is not { State: not FlowState.Deleting } flow)
+        if (!_progress.TryHold(flowId))
+        {
+            return;
+        }
+
+        try
+        {
+            await CheckHeldAsync(flowId, cancellationToken);
+        }
+        finally
+        {
+            _progress.Finish(flowId);
+        }
+    }
+
+    private async Task CheckHeldAsync(Guid flowId, CancellationToken cancellationToken)
+    {
+        if (await _flows.FindAsync(flowId, cancellationToken) is not { State: not FlowState.Deleting } flow)
         {
             return;
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var subject = AttentionSubject.Flow(flowId);
-        if (FlowStop.LateFrom(flow) is { } lateFrom && now - lateFrom > FlowStop.LateItemAfter && flow.NextDueAt > now)
+        if (FlowStop.LateFrom(flow) is { } lateFrom && now - lateFrom > FlowStop.LateItemAfter && !FlowStop.AwaitsItsRun(flow, now))
         {
             if (await _attention.RaiseAsync(AttentionKinds.FlowLate, subject, AttentionDetails.None, now, cancellationToken))
             {
