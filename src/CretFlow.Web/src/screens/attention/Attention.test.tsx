@@ -724,6 +724,84 @@ describe('Attention actions', () => {
     expect(row(page, /usage limit/).querySelector('.attention-notice')?.textContent).toBe('The flow is disabled, not paused for this reason, so there is nothing to resume.');
   });
 
+  it('removeHeld_HeldEventsChangedBeforeTheConfirmation_ShowsTheNewEventsAndSendsNothingUntilConfirmedAgain', async () => {
+    // Arrange: a run held another set while the dialog was open.
+    const extra = { linkId: '00000000-0000-0000-0000-0000000000c6', startUtc: '2026-12-17T08:00:00Z', title: 'Board review' };
+    const changedHeld = { ...held, details: { ...held.details, count: 6 }, heldRemovals: [...(held.heldRemovals ?? []), { seriesId: null, events: [extra] }] };
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    items = [changedHeld];
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+    const sentFirst = calls(`POST /api/flows/${contosoFlow}/held-removals/remove`);
+    const shown = dialog();
+    const title = shown.querySelector('h2')?.textContent;
+    const notice = shown.querySelector('[role="alert"]')?.textContent;
+    const ticked = shown.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked;
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 6 events'));
+
+    // Assert
+    expect(sentFirst).toBe(0);
+    expect(title).toBe('Remove 6 events from Google?');
+    expect(notice).toBe('The held events changed since this dialog opened. Check them again before you confirm.');
+    expect(ticked).toBe(false);
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+  });
+
+  it('keepHeld_ResolvedBeforeTheConfirmation_SaysSoAndSendsNothing', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    items = [];
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(0);
+    expect(dialog().textContent).toContain('This item was already resolved.');
+  });
+
+  it('removeHeld_CountDiffersFromTheListedEvents_NamesTheEventsTheRequestApproves', async () => {
+    // Arrange: the item's count was taken at the run; the held links are what "Remove them" approves.
+    server({ 'GET /api/attention?state=open': open({ ...held, details: { ...held.details, count: 7 } }) });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Assert
+    expect(dialog().querySelector('h2')?.textContent).toBe('Remove 5 events from Google?');
+    expect(button(dialog(), 'Remove 5 events')).toBeDefined();
+  });
+
+  it('removeHeld_NoEventsListed_OffersNoConfirmation', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open({ ...held, heldRemovals: [] }) });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Assert
+    expect(dialog().textContent).toContain('CretFlow could not list the events');
+    expect(dialog().querySelector('input[type="checkbox"]')).toBeNull();
+    expect([...dialog().querySelectorAll('footer button')].map((candidate) => candidate.textContent)).toEqual(['Cancel']);
+  });
+
   it('dialog_ItemResolvedMeanwhile_SaysSoAndSendsNothing', async () => {
     // Arrange
     let items = [held];
@@ -902,40 +980,39 @@ describe('Flow page pause notice', () => {
   });
 });
 
+function contosoConnection(overrides: Record<string, unknown> = {}) {
+  return {
+    id: contosoId,
+    provider: 'microsoft365',
+    label: 'Contoso',
+    providerSettings: { clientId: '00000000-0000-0000-0000-0000000000b1', tenantId: '00000000-0000-0000-0000-0000000000a1', shape: 'web', calendarAccess: null, redirectChoice: 'public' },
+    accountName: 'mirror@contoso.example.com',
+    state: 'connected',
+    reason: null,
+    providerCode: null,
+    secretSet: true,
+    secretExpiresOn: '2026-12-29',
+    warning: 'secretExpiresSoon',
+    secretExpiry: null,
+    grantedScopes: [],
+    requiredScopes: [],
+    consentedAt: '2026-12-01T09:00:00Z',
+    lastRefreshAt: '2026-12-10T09:00:00Z',
+    grantExpiresAt: null,
+    targetCalendarId: null,
+    targetCalendarName: null,
+    usedBy: [],
+    ...overrides,
+  };
+}
+
+// Every request that is not a read.
+const changes = () => fetchMock.mock.calls.filter(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') !== 'GET');
+
 describe('Connections address', () => {
-  it('render_SecretInTheAddress_OpensTheSecretDialog', async () => {
+  it('render_SecretInTheAddress_OpensTheSecretDialogAndSendsNothing', async () => {
     // Arrange
-    server({
-      'GET /api/connections': {
-        status: 200,
-        body: {
-          connections: [
-            {
-              id: contosoId,
-              provider: 'microsoft365',
-              label: 'Contoso',
-              providerSettings: { clientId: '00000000-0000-0000-0000-0000000000b1', tenantId: '00000000-0000-0000-0000-0000000000a1', shape: 'web', calendarAccess: null, redirectChoice: 'public' },
-              accountName: 'mirror@contoso.example.com',
-              state: 'connected',
-              reason: null,
-              providerCode: null,
-              secretSet: true,
-              secretExpiresOn: '2026-12-29',
-              warning: 'secretExpiresSoon',
-              secretExpiry: null,
-              grantedScopes: [],
-              requiredScopes: [],
-              consentedAt: '2026-12-01T09:00:00Z',
-              lastRefreshAt: '2026-12-10T09:00:00Z',
-              grantExpiresAt: null,
-              targetCalendarId: null,
-              targetCalendarName: null,
-              usedBy: [],
-            },
-          ],
-        },
-      },
-    });
+    server({ 'GET /api/connections': { status: 200, body: { connections: [contosoConnection()] } } });
 
     // Act
     await renderAt(`/connections/${contosoId}?secret=1`);
@@ -943,5 +1020,27 @@ describe('Connections address', () => {
     // Assert
     expect(dialog().querySelector('h2')?.textContent).toContain('secret');
     expect(window.location.search).toBe('');
+    expect(changes()).toEqual([]);
+  });
+
+  it.each([
+    { name: 'render_SecretNotOne_OpensNothing', address: `/connections/${contosoId}?secret=yes`, connection: contosoConnection() },
+    {
+      name: 'render_SecretForAGoogleConnection_OpensNothing',
+      address: `/connections/${googleId}?secret=1`,
+      connection: contosoConnection({ id: googleId, provider: 'google', label: 'Personal Google', secretSet: false, warning: null, secretExpiresOn: null }),
+    },
+  ])('$name', async ({ address, connection }) => {
+    // Arrange
+    Element.prototype.scrollIntoView = vi.fn();
+    server({ 'GET /api/connections': { status: 200, body: { connections: [connection] } } });
+
+    // Act
+    await renderAt(address);
+
+    // Assert
+    expect(window.location.search).toBe('');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(changes()).toEqual([]);
   });
 });

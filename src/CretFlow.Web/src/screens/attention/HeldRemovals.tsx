@@ -81,14 +81,28 @@ type DialogProps = {
   onSessionEnded: () => void;
 };
 
+// The held links, by id: what "Remove them" approves and what "Keep them" retires.
+function heldIds(item: AttentionItem): string {
+  return (item.heldRemovals ?? [])
+    .flatMap((group) => group.events.map((event) => event.linkId.toLowerCase()))
+    .sort()
+    .join(' ');
+}
+
 // "Remove {count} events from Google?" or "Keep {count} events on Google?", with the events read fresh when it opens,
 // what the choice does and how to choose the other one. Neither a stray Enter nor a double click confirms: the focus
-// starts on Cancel, the second click of a double click is ignored, and removing needs a ticked box as well.
+// starts on Cancel, the second click of a double click is ignored, and removing needs a ticked box as well. The count
+// is the number of listed events, the links the request acts on. Right before it sends, the dialog reads the item once
+// more: when the held events changed meanwhile (another run held a different set), it shows the new ones and sends
+// nothing until the owner confirms again; when the item is gone, it says so.
 export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, onConfirm, onGone, onSessionEnded }: DialogProps) {
   const [read, setRead] = useState<Read>({ kind: 'loading' });
   const [checked, setChecked] = useState(false);
   const [missing, setMissing] = useState(false);
   const [reading, setReading] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const checkingNow = useRef(false);
   const mounted = useRef(true);
   const focusAfterRender = useFocusAfterRender();
   const id = useId();
@@ -126,13 +140,14 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
   }, []);
 
   const groups = read.kind === 'ready' ? (read.item.heldRemovals ?? []) : [];
-  const count = read.kind === 'ready' ? (read.item.details.count ?? heldCount(groups)) : 0;
+  const count = read.kind === 'ready' ? heldCount(groups) : 0;
+  const listed = count > 0;
   const threshold = read.kind === 'ready' ? (read.item.details.threshold ?? null) : null;
   const remove = choice === 'removeHeld';
 
-  const confirm = (event: MouseEvent<HTMLButtonElement>) => {
-    // The second click of a double click, which may have opened this dialog.
-    if (event.detail > 1 || read.kind !== 'ready') {
+  const confirm = async (event: MouseEvent<HTMLButtonElement>) => {
+    // The second click of a double click, which may have opened this dialog, and a click while the check runs.
+    if (event.detail > 1 || read.kind !== 'ready' || !listed || checkingNow.current) {
       return;
     }
 
@@ -142,10 +157,45 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
       return;
     }
 
+    checkingNow.current = true;
+    setChecking(true);
+    const shown = read.item;
+    const answer = await listOpenAttentionItems();
+    checkingNow.current = false;
+    if (!mounted.current) {
+      return;
+    }
+
+    setChecking(false);
+    if (answer.kind === 'signed-out') {
+      onSessionEnded();
+      return;
+    }
+
+    if (answer.kind !== 'ok') {
+      setRead({ kind: 'failed' });
+      return;
+    }
+
+    const fresh = answer.value.find((candidate) => candidate.kind === removalsHeldKind && candidate.subject.id.toLowerCase() === flowId.toLowerCase());
+    if (fresh === undefined) {
+      setRead({ kind: 'gone' });
+      return;
+    }
+
+    if (heldIds(fresh) !== heldIds(shown)) {
+      setRead({ kind: 'ready', item: fresh });
+      setChecked(false);
+      setMissing(false);
+      setChanged(true);
+      focusAfterRender(() => document.getElementById(`${id}-changed`));
+      return;
+    }
+
     onConfirm(count);
   };
 
-  const title = read.kind === 'ready' ? t(remove ? 'attention.held.removeTitle' : 'attention.held.keepTitle', { count }) : t(actionTitle(choice));
+  const title = read.kind === 'ready' && listed ? t(remove ? 'attention.held.removeTitle' : 'attention.held.keepTitle', { count }) : t(actionTitle(choice));
 
   return (
     <Dialog title={title} size="wide" onClose={onClose} opener={opener}>
@@ -160,18 +210,25 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
               <p role="status">{t('attention.alreadyResolved')}</p>
             ) : (
               <>
+                {changed ? (
+                  <p className="banner warn held-changed" id={`${id}-changed`} role="alert" tabIndex={-1}>
+                    {t('attention.held.changed')}
+                  </p>
+                ) : null}
                 <p className="small">{threshold === null ? t('attention.held.leadNoLimit', { flow: flowName }) : t('attention.held.lead', { flow: flowName, threshold })}</p>
                 <div className="held-scroll" tabIndex={0} role="region" aria-label={t('attention.events.label')}>
                   <HeldEventList groups={groups} />
                 </div>
-                <div className={remove ? 'banner danger held-does' : 'banner info held-does'}>
-                  <Icon name={remove ? 'trash' : 'shield'} />
-                  <div className="grow">
-                    <p>{t(remove ? 'attention.held.remove.does' : 'attention.held.keep.does', { count })}</p>
-                    <p className="muted">{t(remove ? 'attention.held.remove.other' : 'attention.held.keep.other')}</p>
+                {listed ? (
+                  <div className={remove ? 'banner danger held-does' : 'banner info held-does'}>
+                    <Icon name={remove ? 'trash' : 'shield'} />
+                    <div className="grow">
+                      <p>{t(remove ? 'attention.held.remove.does' : 'attention.held.keep.does', { count })}</p>
+                      <p className="muted">{t(remove ? 'attention.held.remove.other' : 'attention.held.keep.other')}</p>
+                    </div>
                   </div>
-                </div>
-                {remove ? (
+                ) : null}
+                {remove && listed ? (
                   <div className="held-confirm">
                     <label className="check" htmlFor={`${id}-check`}>
                       <input
@@ -215,10 +272,12 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
                 <button type="button" className="btn ghost" onClick={onClose} data-autofocus>
                   {t('attention.held.cancel')}
                 </button>
-                <button type="button" className={remove ? 'btn danger' : 'btn primary'} onClick={confirm} disabled={read.kind !== 'ready'}>
-                  {remove ? <Icon name="trash" size="sm" /> : null}
-                  {read.kind === 'ready' ? t(remove ? 'attention.held.removeConfirm' : 'attention.held.keepConfirm', { count }) : t(actionTitle(choice))}
-                </button>
+                {read.kind === 'ready' && !listed ? null : (
+                  <button type="button" className={remove ? 'btn danger' : 'btn primary'} onClick={(event) => void confirm(event)} disabled={read.kind !== 'ready' || checking}>
+                    {checking ? <span className="spin" aria-hidden="true" /> : remove ? <Icon name="trash" size="sm" /> : null}
+                    {read.kind === 'ready' ? t(remove ? 'attention.held.removeConfirm' : 'attention.held.keepConfirm', { count }) : t(actionTitle(choice))}
+                  </button>
+                )}
               </>
             )}
           </footer>

@@ -127,7 +127,12 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
       if (connection === undefined) {
         setNotice({ kind: 'gone' });
       } else if (reauthorizeFor.secret === true) {
-        setOpen({ kind: 'secret', connection, opener: null });
+        // Only a Microsoft 365 registration has a client secret that CretFlow keeps; any other connection is shown.
+        if (connection.provider === 'microsoft365') {
+          setOpen({ kind: 'secret', connection, opener: null });
+        } else {
+          setFocusId(connection.id);
+        }
       } else {
         const calendarDetail = connection.provider === 'microsoft365' ? reauthorizeFor.calendarDetail : undefined;
         setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection, calendarDetail }, opener: null });
