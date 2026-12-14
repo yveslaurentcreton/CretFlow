@@ -40,6 +40,10 @@ internal sealed partial class FakeGoogleCalendar
     // A list shows a cancelled event with its id and status only, all Google guarantees for a deleted event.
     public bool BareCancelledEventsInLists { get; set; }
 
+    // Ids that lists leave out while get still finds them: a list that lags behind the calendar, which Google does not
+    // promise against.
+    public ConcurrentDictionary<string, bool> HiddenFromLists { get; } = new(StringComparer.Ordinal);
+
     public IReadOnlyList<FakeViolation> Violations => [.. _violations];
 
     // The time of every insert, update and delete that reached the calendar, refused ones included.
@@ -141,6 +145,21 @@ internal sealed partial class FakeGoogleCalendar
                 body,
                 retryAfter,
                 Hang: fault == GoogleFault.Timeout));
+        }
+    }
+
+    // The next list requests for a later page (one with a page token) answer the status instead, so that a list ends
+    // after its first page; more than once to outlast the HTTP client's own retries of a 5xx.
+    public void FailNextLaterPage(HttpStatusCode statusCode, string reason, TimeSpan? retryAfter = null, int times = 1)
+    {
+        for (var attempt = 0; attempt < times; attempt++)
+        {
+            Script(new ScriptedAnswer(
+                request => EventsRequest.From(request) is { EventId: null } listed && listed.Method == HttpMethod.Get && listed.Query.ContainsKey("pageToken"),
+                statusCode,
+                ErrorBody(statusCode, reason),
+                retryAfter,
+                Hang: false));
         }
     }
 
@@ -362,6 +381,7 @@ internal sealed partial class FakeGoogleCalendar
         var showDeleted = query.TryGetValue("showDeleted", out var deleted) && deleted == "true";
         var listed = events.Values
             .Where(resource => showDeleted || (string?)resource["status"] != "cancelled")
+            .Where(resource => !HiddenFromLists.ContainsKey((string?)resource["id"] ?? ""))
             .Where(resource => properties.All(property => (string?)resource["extendedProperties"]?["private"]?[property.Key] == property.Value))
             .Where(resource => Bound(resource, "end") > timeMin && Bound(resource, "start") < timeMax)
             .OrderBy(resource => Bound(resource, "start"))

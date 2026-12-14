@@ -174,6 +174,11 @@ internal sealed class MirrorWorld : IDisposable
     // The methods of Google requests in order, such as POST, GET, PUT for an insert that met an existing event.
     public static IReadOnlyList<string> Methods(IEnumerable<CalendarRequest> requests) =>
         [.. requests.Select(request => request.Method.Method)];
+
+    // The requests without the lists of the target check (S-048), which follows every snapshot, the first run's
+    // included.
+    public static IReadOnlyList<CalendarRequest> WithoutLists(IEnumerable<CalendarRequest> requests) =>
+        [.. requests.Where(request => request.Method != HttpMethod.Get || !request.Address.AbsolutePath.EndsWith("/events", StringComparison.Ordinal))];
 }
 
 // A clock that passes everything to the clock it watches and keeps the due time of every timer made through it that

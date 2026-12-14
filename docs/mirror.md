@@ -139,6 +139,27 @@ account, as the current development version reads them:
 - A mirror you changed in Google is overwritten with the appointment's data the
   next time the appointment changes. A mirror you deleted in Google is written
   again as a new event (with a new id) the next time the appointment changes.
+- After every re-baseline, so about once a day, CretFlow also checks the
+  calendar: it lists the flow's own events in the window, every page before it
+  changes anything, and compares them with what it wrote. A mirror you changed
+  in Google is overwritten ("overwritten after it was edited in Google" in
+  Activity), and one you deleted is written again as a new event ("recreated
+  after it was deleted in Google"), even when the appointment did not change.
+  An event tagged as this flow's mirror that CretFlow no longer follows is
+  removed ("Orphan removed from Google"), unless there are more of them, with
+  the run's other removals, than the flow's guard allows: then all of them
+  stay, the run says so in Activity, and Needs your attention shows how many
+  were left. Delete the ones you do not need in Google Calendar; once no more
+  than the limit are left, the next check removes the rest and the item
+  closes. An event whose id Google gave it (a copy you made in Google
+  Calendar) is never taken for one of CretFlow's own, whatever it carries.
+  Your own events, other flows' mirrors and the stop marker are never
+  touched, and a list Google could not give in full changes nothing. The check
+  takes an event as unchanged while its version tag (`etag`) is the one Google
+  answered to CretFlow's last write.
+- An appointment whose mirror was removed and that comes back (declined and
+  then accepted, or made private under "skip" and back) gets its new mirror at
+  once under the next id, never one of the ids of its earlier mirrors.
 - When a run stopped halfway, the next run finishes the work without a
   duplicate: a mirror Google already holds is found by its id and updated.
 - CretFlow sends at most 5 writes a second to one calendar. When Google asks it

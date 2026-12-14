@@ -35,7 +35,7 @@ public sealed class MirrorDeliveryTests
         var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
 
         // Assert: the insert met the mirror (409), read it, found it CretFlow's own and updated it.
-        Assert.Equal(["POST", "GET", "PUT"], MirrorWorld.Methods(requests));
+        Assert.Equal(["POST", "GET", "PUT"], MirrorWorld.Methods(MirrorWorld.WithoutLists(requests)));
         var mirror = Assert.Single(world.Visible);
         Assert.Equal(MirrorEventId.For(world.FlowId, id, 0), mirror.Id);
         Assert.Single(world.Google.Events(MirrorWorld.CalendarId));
@@ -162,7 +162,7 @@ public sealed class MirrorDeliveryTests
         var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
 
         // Assert
-        Assert.Equal(["POST", "GET", "POST"], MirrorWorld.Methods(requests));
+        Assert.Equal(["POST", "GET", "POST"], MirrorWorld.Methods(MirrorWorld.WithoutLists(requests)));
         Assert.Equal(MirrorEventId.For(world.FlowId, id, 1), Assert.Single(world.Visible).Id);
         Assert.Equal(1, (await world.LinkAsync(id)).Generation);
     }
@@ -186,7 +186,7 @@ public sealed class MirrorDeliveryTests
         var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
 
         // Assert
-        Assert.Equal(["POST", "GET", "POST"], MirrorWorld.Methods(requests));
+        Assert.Equal(["POST", "GET", "POST"], MirrorWorld.Methods(MirrorWorld.WithoutLists(requests)));
         Assert.Equal(foreign.Json, world.Google.Event(MirrorWorld.CalendarId, foreign.Id)!.Json);
         Assert.Equal("Contoso review", world.MirrorOf(id, generation: 1)!.Title);
         Assert.Equal(1, (await world.LinkAsync(id)).Generation);
@@ -206,7 +206,7 @@ public sealed class MirrorDeliveryTests
         var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
 
         // Assert
-        Assert.Equal(["POST", "POST"], MirrorWorld.Methods(requests));
+        Assert.Equal(["POST", "POST"], MirrorWorld.Methods(MirrorWorld.WithoutLists(requests)));
         var writes = world.Google.WriteTimes(MirrorWorld.CalendarId);
         Assert.True(writes[^1] - writes[^2] >= TimeSpan.FromSeconds(1));
         Assert.Single(world.Visible);

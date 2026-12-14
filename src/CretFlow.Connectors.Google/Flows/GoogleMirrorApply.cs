@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Flows;
 using CretFlow.Connectors.Google.Events;
@@ -50,13 +52,162 @@ internal sealed class GoogleMirrorApply(
     private bool _refreshed;
     private int _backoffs;
 
+    // Pages the target check reads at most: 250 events a page, far beyond any window's mirrors. A list that has more
+    // pages is not complete and changes nothing.
+    public const int MaximumListPages = 400;
+
     public Task<ApplyOutcome> ApplyAsync(CancellationToken cancellationToken) => (_request.Event, _request.Link) switch
     {
         (null, null) => Task.FromResult<ApplyOutcome>(new ApplyOutcome.Removed()),
         (null, { } link) => RemoveAsync(link, cancellationToken),
-        ({ } mirror, null) => InsertAsync(mirror, generation: 0, recreating: false, cancellationToken),
+        ({ } mirror, null) => InsertAsync(mirror, generation: _request.FirstGeneration, recreating: false, cancellationToken),
         ({ } mirror, { } link) => UpdateAsync(mirror, link, cancellationToken),
     };
+
+    // The flow's events between the two times (cf.flow of this flow, cancelled ones included), every page read before
+    // the caller changes anything: Google promises no snapshot across pages, and its page tokens may be offsets, so a
+    // write while paging could make the list repeat or skip an event. A 404 is a calendar that is gone.
+    public async Task<TargetListing> ListAsync(DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
+    {
+        var events = new List<TargetEvent>();
+        string? pageToken = null;
+        for (var page = 0; page < MaximumListPages; page++)
+        {
+            var token = pageToken;
+            var call = await SendAsync(
+                write: false,
+                (accessToken, ct) => _events.ListTaggedAsync(accessToken, _settings.CalendarId, MirrorTags.FlowFilter(_request.FlowId), startUtc, endUtc, token, ct),
+                cancellationToken);
+            switch (call)
+            {
+                case { End: ApplyOutcome.Stop stop }:
+                    return new TargetListing.Stop(stop.Reason);
+                case { End: ApplyOutcome.Failed failed }:
+                    return new TargetListing.Failed(failed.ErrorCode);
+                case { End: { } other }:
+                    throw new InvalidOperationException($"A request ended as {other.GetType().Name}, which a list does not expect.");
+                case { Answer: GoogleEventPage listed }:
+                    events.AddRange(listed.Events.Select(Listed));
+                    if (listed.NextPageToken is null)
+                    {
+                        return new TargetListing.Complete(events);
+                    }
+
+                    pageToken = listed.NextPageToken;
+                    break;
+                case { Answer: GoogleEventAnswer.NotFound }:
+                    return new TargetListing.Stop(StopReason.TargetCalendarMissing);
+                default:
+                    return new TargetListing.Failed(Failed(call.Answer!).ErrorCode);
+            }
+        }
+
+        return new TargetListing.Failed(GoogleMirrorCodes.ListTooLong);
+    }
+
+    // A linked mirror that is gone. Listed cancelled: the next generation is inserted at once, without its etag, which a
+    // cancelled event in a list may not have. Not listed at all (Google purged it, or the list missed it): read first,
+    // and only a mirror that is not there, cancelled, or no longer this flow's own is written again; one that is there is
+    // written over when its etag differs from the link's, and otherwise left as it is.
+    public async Task<ApplyOutcome> RecreateAsync(TargetEvent? listed, MirrorEvent mirror, LinkEntry link, CancellationToken cancellationToken)
+    {
+        if (!IsOwnLink(link))
+        {
+            return new ApplyOutcome.Failed(GoogleMirrorCodes.NotOwnMirror);
+        }
+
+        if (listed is not null)
+        {
+            return await InsertAsync(mirror, link.Generation + 1, recreating: true, cancellationToken);
+        }
+
+        var read = await SendAsync(write: false, (token, ct) => _events.GetAsync(token, _settings.CalendarId, link.TargetId, ct), cancellationToken);
+        switch (read)
+        {
+            case { End: { } end }:
+                return end;
+            case { Answer: GoogleEventAnswer.Found { Event: { IsCancelled: false, ETag: { } etag } found } } when IsOwn(found):
+                return etag == link.Etag
+                    ? new ApplyOutcome.Unchanged(link)
+                    : await UpdateAsync(mirror, link with { Etag = etag }, cancellationToken);
+            case { Answer: GoogleEventAnswer.Found or GoogleEventAnswer.Gone }:
+                return await InsertAsync(mirror, link.Generation + 1, recreating: true, cancellationToken);
+            case { Answer: GoogleEventAnswer.NotFound }:
+                // A purged event, or a calendar that is gone: the insert tells them apart (404 stops the run).
+                return await InsertAsync(mirror, link.Generation + 1, recreating: true, cancellationToken);
+            default:
+                return Failed(read.Answer!);
+        }
+    }
+
+    // A linked mirror whose etag in the list differs from the link's: written over with the listed etag, which proves it
+    // is the version just listed; the list's tags and the link's id prove it is this flow's mirror of this source event.
+    // A 412 (changed again since the list) reads it and writes once more, as an update does.
+    public async Task<ApplyOutcome> OverwriteAsync(TargetEvent listed, MirrorEvent mirror, LinkEntry link, CancellationToken cancellationToken)
+    {
+        if (!IsOwnLink(link) || listed.Id != link.TargetId || listed.IsCancelled || listed.Kind != TargetEventKind.Mirror
+            || listed.SourceKeyHash != SourceKeyHash(_request.SourceKey) || listed.Etag is null)
+        {
+            return new ApplyOutcome.Failed(GoogleMirrorCodes.NotOwnMirror);
+        }
+
+        return await UpdateAsync(mirror, link with { Etag = listed.Etag }, cancellationToken);
+    }
+
+    // An event of this flow that no link follows: deleted, when its tags make it a mirror of this flow (cf.flow of this
+    // flow and cf.src, no cf.marker) and its id has the form of a mirror's. 410 counts as done, and 404 once the calendar
+    // was read and is there.
+    public async Task<ApplyOutcome> RemoveOrphanAsync(TargetEvent listed, CancellationToken cancellationToken)
+    {
+        if (listed.IsCancelled || listed.Kind != TargetEventKind.Mirror || listed.Id.Length != MirrorEventId.Length || !MirrorEventId.IsValidEventId(listed.Id))
+        {
+            return new ApplyOutcome.Failed(GoogleMirrorCodes.NotOwnMirror);
+        }
+
+        var call = await SendAsync(write: true, (token, ct) => _events.DeleteAsync(token, _settings.CalendarId, listed.Id, ct), cancellationToken);
+        return call switch
+        {
+            { End: { } end } => end,
+            { Answer: GoogleEventAnswer.Deleted or GoogleEventAnswer.Gone } => new ApplyOutcome.Removed(),
+            { Answer: GoogleEventAnswer.NotFound } => await UnexplainedNotFoundAsync(new ApplyOutcome.Removed(), cancellationToken),
+            _ => Failed(call.Answer!),
+        };
+    }
+
+    // What the target check may know of a listed event: no content. Only cf.flow of this flow makes it this flow's; with
+    // cf.marker it is the stop marker; with a well-formed cf.src and an id of a mirror's form a mirror; anything else is
+    // unknown, so that an event the owner copied in Google (its tags copied, its id Google's) is never taken for one.
+    private TargetEvent Listed(GoogleEvent listed)
+    {
+        var kind = TargetEventKind.Unknown;
+        string? sourceKeyHash = null;
+        if (listed.Tags.TryGetValue(MirrorTags.FlowKey, out var flow) && flow == MirrorTags.FlowValue(_request.FlowId))
+        {
+            if (listed.Tags.ContainsKey(MirrorTags.MarkerKey))
+            {
+                kind = TargetEventKind.Marker;
+            }
+            else if (listed.Tags.TryGetValue(MirrorTags.SourceKey, out var source) && Base32Hex.Decode(source, SHA256.HashSizeInBytes) is { } hash
+                && listed.Id.Length == MirrorEventId.Length && MirrorEventId.IsValidEventId(listed.Id))
+            {
+                kind = TargetEventKind.Mirror;
+                sourceKeyHash = Convert.ToHexStringLower(hash);
+            }
+        }
+
+        var start = listed.Start switch
+        {
+            { DateTimeUtc: { } utc } => utc,
+            { Date: { } date } => date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+            _ => (DateTime?)null,
+        };
+        return new TargetEvent(listed.Id, listed.ETag, listed.IsCancelled, kind, sourceKeyHash, start);
+    }
+
+    // The link's id is the one this flow writes for its source key and generation.
+    private bool IsOwnLink(LinkEntry link) => link.TargetId == MirrorEventId.For(_request.FlowId, _request.SourceKey, link.Generation);
+
+    private static string SourceKeyHash(string sourceKey) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sourceKey)));
 
     private async Task<ApplyOutcome> RemoveAsync(LinkEntry link, CancellationToken cancellationToken)
     {
@@ -370,6 +521,7 @@ internal static class GoogleMirrorCodes
     public const string TokenUnavailable = "token.unavailable";
     public const string NotConnected = "connection.notConnected";
     public const string NotOwnMirror = "google.notOwnMirror";
+    public const string ListTooLong = "google.listTooLong";
 
     public static string Status(int status, string? reason) =>
         reason is null ? $"google.{status.ToString(CultureInfo.InvariantCulture)}" : $"google.{status.ToString(CultureInfo.InvariantCulture)}.{reason}";

@@ -29,6 +29,7 @@ export const flowKinds = {
   deletionIncomplete: 'flow.deletionIncomplete',
   targetCalendarMissing: 'flow.targetCalendarMissing',
   definitionNotRunnable: 'flow.definitionNotRunnable',
+  orphansKept: 'flow.orphansKept',
 } as const;
 
 // The kinds whose cause the owner corrects on the flow's page, so the list links to it beside the item's action.
@@ -162,6 +163,17 @@ export function describeItem(item: AttentionItem): Described {
         body: [count === 1 ? t('attention.flow.deletionIncomplete.bodyOne') : t('attention.flow.deletionIncomplete.body', { count: count ?? 0 })],
         next: t('attention.flow.deletionIncomplete.next'),
         code: item.details.reason,
+        known: true,
+      };
+    case flowKinds.orphansKept:
+      // No action (S-048): the next daily check that no longer finds too many resolves it.
+      return {
+        tone: 'warn',
+        icon: 'shield',
+        title: title(item, 'attention.flow.orphansKept.title', { count: count ?? 0 }),
+        body: [t('attention.flow.orphansKept.body', { count: count ?? 0, threshold: item.details.threshold ?? 0 })],
+        next: t('attention.flow.orphansKept.next'),
+        code: null,
         known: true,
       };
     case 'connection.reauthorizationRequired':

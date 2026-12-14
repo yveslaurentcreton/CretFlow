@@ -123,6 +123,10 @@ internal static class AttentionKinds
     // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
     // (REQ-018).
     public const string FlowDeletionIncomplete = "flow.deletionIncomplete";
+
+    // The target check left the flow's orphans on the target because they were above the guard's threshold with the
+    // run's other removals (S-048). No action: resolved by the next check that no longer finds too many.
+    public const string FlowOrphansKept = "flow.orphansKept";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage
