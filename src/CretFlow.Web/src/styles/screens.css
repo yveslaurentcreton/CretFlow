@@ -49,15 +49,61 @@
 .account-form { max-width: 460px; }
 .account-submit { margin-top: var(--cf-space-6); }
 
+/* The attention list (S-051): one card, a row per item with its severity, what happened, what to do, and its actions. */
 .attention { margin-bottom: var(--cf-space-6); }
-.attention-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cf-space-3); }
-.attention-item { padding: var(--cf-space-4) var(--cf-space-5); border-left: 3px solid var(--cf-warn); }
-.attention-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--cf-space-3); }
-.attention-subject { font-weight: 650; }
-.attention-kind { font-size: var(--cf-text-sm); color: var(--cf-warn); font-weight: 600; }
-.attention-what { margin-top: var(--cf-space-2); }
-.attention-explanation { margin-top: var(--cf-space-1); font-size: var(--cf-text-sm); color: var(--cf-text-muted); max-width: 92ch; }
-.attention-facts { margin: var(--cf-space-3) 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--cf-space-4); font-size: var(--cf-text-sm); }
-.attention-facts dt { color: var(--cf-text-muted); }
-.attention-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.attention-facts code { padding: 1px 5px; border-radius: var(--cf-radius-sm); background: var(--cf-surface-sunken); color: var(--cf-text-2); }
+.attention-list { list-style: none; margin: 0; padding: 0; }
+.attention-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: var(--cf-space-4); align-items: start; padding: var(--cf-space-4) var(--cf-space-5); }
+.attention-item + .attention-item { border-top: 1px solid var(--cf-line); }
+.attention-item:focus { outline: none; }
+.attention-item:focus-visible { box-shadow: inset 0 0 0 2px var(--cf-accent); }
+.sev { width: 32px; height: 32px; border-radius: var(--cf-radius-md); display: grid; place-items: center; }
+.sev.danger { background: var(--cf-danger-soft); color: var(--cf-danger); }
+.sev.warn { background: var(--cf-warn-soft); color: var(--cf-warn); }
+.sev.ok { background: var(--cf-ok-soft); color: var(--cf-ok); }
+.sev.neutral { background: var(--cf-surface-sunken); color: var(--cf-text-muted); }
+.attention-main { min-width: 0; }
+.attention-title { font-size: var(--cf-text-md); font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.attention-title .badge { margin-left: var(--cf-space-2); vertical-align: 2px; }
+.attention-subject { color: inherit; text-decoration: underline; text-decoration-color: var(--cf-line-strong); text-underline-offset: 3px; }
+.attention-subject:hover { color: var(--cf-accent-text); text-decoration-color: currentColor; }
+.attention-body { margin-top: 2px; font-size: var(--cf-text-sm); color: var(--cf-text-2); max-width: 100ch; }
+.attention-next { margin-top: var(--cf-space-1); font-size: var(--cf-text-sm); color: var(--cf-text); font-weight: 500; max-width: 100ch; }
+.attention-meta { display: flex; flex-wrap: wrap; gap: 2px var(--cf-space-4); margin-top: var(--cf-space-2); font-size: var(--cf-text-xs); color: var(--cf-text-muted); font-variant-numeric: tabular-nums; }
+.attention-meta code, .attention-failed code { padding: 0 5px; border-radius: var(--cf-radius-sm); background: var(--cf-surface-sunken); color: var(--cf-text-2); font-size: var(--cf-text-xs); overflow-wrap: anywhere; }
+.attention-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--cf-space-2); }
+.attention-actions:empty { display: none; }
+.attention-notice { display: flex; gap: 6px; align-items: flex-start; margin-top: var(--cf-space-2); font-size: var(--cf-text-sm); color: var(--cf-danger); }
+.attention-notice.warn { color: var(--cf-warn); }
+.attention-notice .ic { flex: none; margin-top: 3px; }
+.attention-details { margin-top: var(--cf-space-2); }
+.attention-toggle { margin-left: -8px; color: var(--cf-text-2); }
+.attention-toggle .ic { transform: rotate(180deg); transition: transform var(--cf-dur-fast); }
+.attention-toggle[aria-expanded="true"] .ic { transform: rotate(-90deg); }
+.attention-failed { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cf-space-1); font-size: var(--cf-text-sm); }
+.attention-failed li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--cf-space-3); }
+.attention-failed-when { font-weight: 600; font-variant-numeric: tabular-nums; }
+.attention-failed-why { color: var(--cf-text-2); }
+.attention-failed + .attention-toggle { margin-top: var(--cf-space-1); }
+.attention-item.resolved .attention-title { color: var(--cf-text-2); }
+
+.held-groups { list-style: none; margin: var(--cf-space-2) 0 0; padding: 0; display: grid; gap: var(--cf-space-3); font-size: var(--cf-text-sm); }
+.held-scroll .held-groups { margin-top: 0; }
+.held-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--cf-space-2); overflow-wrap: anywhere; }
+.held-group-head .muted { font-size: var(--cf-text-xs); }
+.held-events { list-style: none; margin: var(--cf-space-1) 0 0; padding: 0; display: grid; gap: 2px; }
+.held-events li { display: flex; flex-wrap: wrap; gap: 0 var(--cf-space-3); }
+.held-events time { min-width: 17ch; color: var(--cf-text-2); font-variant-numeric: tabular-nums; }
+.held-title { overflow-wrap: anywhere; }
+.held-events.held-dates { display: flex; flex-wrap: wrap; gap: var(--cf-space-1); }
+.held-dates li { padding: 1px 8px; border-radius: 999px; background: var(--cf-surface-sunken); border: 1px solid var(--cf-line); }
+.held-dates time { min-width: 0; }
+.held-dialog > p:first-child { color: var(--cf-text-2); }
+.held-scroll { max-height: 260px; overflow: auto; margin: var(--cf-space-3) 0; padding: var(--cf-space-3) var(--cf-space-4); border: 1px solid var(--cf-line); border-radius: var(--cf-radius-md); background: var(--cf-bg); }
+.held-does p + p { margin-top: var(--cf-space-1); }
+.held-confirm { margin-top: var(--cf-space-4); display: grid; gap: var(--cf-space-2); }
+.held-confirm .check { font-size: var(--cf-text-sm); font-weight: 550; }
+
+@media (max-width: 760px) {
+  .attention-item { grid-template-columns: 32px minmax(0, 1fr); padding: var(--cf-space-4); gap: var(--cf-space-3); }
+  .attention-actions { grid-column: 2; justify-content: flex-start; }
+}

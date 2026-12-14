@@ -255,7 +255,7 @@ describe('App', () => {
     expect(page.querySelector('.health')?.textContent).toBe('1 disabled');
   });
 
-  it('render_OpenAttentionItems_ListsThemOnTheOverviewWithCodeAndTimesAndCountsThemOnConnections', async () => {
+  it('render_OpenAttentionItems_ListsThemOnTheOverviewWithCodeAndTimesAndCountsThemOnOverview', async () => {
     // Arrange
     server({
       'GET /api/session': { status: 200, body: owner },
@@ -271,15 +271,17 @@ describe('App', () => {
     const items = page.querySelectorAll('.attention-item');
     expect(items).toHaveLength(1);
     const item = items[0];
-    expect(item.querySelector('.attention-subject')?.textContent).toBe('Contoso');
+    expect(item.querySelector('.attention-title')?.textContent).toBe('Contoso needs re-authorization');
     expect(item.querySelector('.attention-subject')?.getAttribute('href')).toBe('/connections/00000000-0000-0000-0000-000000000011');
-    expect(item.querySelector('.attention-kind')?.textContent).toBe('Re-authorization required');
-    expect(item.querySelector('.attention-what')?.textContent).toContain('The provider refused the authorization.');
-    expect(item.querySelector('.attention-explanation')?.textContent).toBe('The authorization expired or was revoked.');
+    const body = [...item.querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent);
+    expect(body[0]).toContain('The provider refused the authorization.');
+    expect(body).toContain('The authorization expired or was revoked.');
     expect(item.querySelector('code')?.textContent).toBe('AADSTS700082');
     expect([...item.querySelectorAll('time')].map((time) => time.getAttribute('datetime'))).toEqual(['2026-12-10T09:00:00Z', '2026-12-10T10:30:00Z']);
+    expect(item.querySelector('a.btn')?.getAttribute('href')).toBe('/connections/00000000-0000-0000-0000-000000000011?reauthorize=1');
     expect(page.querySelector('.attention .section-head .muted')?.textContent).toBe('1 open');
-    expect(page.querySelector('.nav a[href="/connections"] .nav-count')?.textContent).toBe('1');
+    expect(page.querySelector('.nav a[href="/"] .nav-count')?.textContent).toBe('1');
+    expect(page.querySelector('.nav a[href="/connections"] .nav-count')).toBeNull();
     expect(page.querySelectorAll('.stat')).toHaveLength(4);
   });
 

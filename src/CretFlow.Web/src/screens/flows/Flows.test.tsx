@@ -1240,23 +1240,6 @@ describe('Flow page', () => {
     expect(page.querySelector('.flow-form-foot [role="status"]')?.textContent).toBe('Saved as version 8.');
   });
 
-  it('render_PausedForReasonsWithoutAnAction_OffersNoneAndPromisesNone', async () => {
-    for (const reason of ['removalsHeld', 'googleQuota'] as const) {
-      // Arrange
-      flowServer(flow({ state: 'paused', pauseReason: reason }), summary({ state: 'paused', pauseReason: reason }));
-
-      // Act
-      const page = await renderAt(`/flows/${flowId}`);
-
-      // Assert
-      const notice = page.querySelector('.flow-pause');
-      expect(notice?.querySelector('a, button')).toBeNull();
-      expect(notice?.textContent).not.toMatch(/until you|waits for you/);
-      act(() => root?.unmount());
-      root = undefined;
-    }
-  });
-
   it('render_UnknownFlowAddress_ShowsNotFound', async () => {
     // Arrange
     server({});

@@ -33,7 +33,7 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
   const [open, setOpen] = useState<Open>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [reauthorizeFor, setReauthorizeFor] = useState<{ id: string; calendarDetail: CalendarDetail | undefined } | null>(null);
+  const [reauthorizeFor, setReauthorizeFor] = useState<{ id: string; calendarDetail: CalendarDetail | undefined; secret?: boolean } | null>(null);
   const publicUrl = usePublicUrl();
   const mounted = useRef(true);
 
@@ -78,6 +78,7 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
     const authorization = query.get('authorization');
     const reauthorize = query.get('reauthorize') === '1';
     const detail = query.get('calendarDetail');
+    const secret = query.get('secret') === '1';
     if (window.location.search !== '') {
       replace(pathname);
     }
@@ -97,6 +98,9 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
         // visit only opens the dialog; the sign-in starts when the owner continues. Only "full" is taken from an address:
         // nothing in CretFlow links to a narrower permission, which the dialog would not announce.
         setReauthorizeFor({ id, calendarDetail: detail === 'full' ? 'full' : undefined });
+      } else if (id !== null && secret) {
+        // The attention list's "Update secret" opens the connection's secret dialog; nothing is sent until the owner saves.
+        setReauthorizeFor({ id, calendarDetail: undefined, secret: true });
       } else if (id !== null) {
         setFocusId(id);
       }
@@ -122,6 +126,8 @@ export function Connections({ onSessionEnded }: { onSessionEnded: () => void }) 
       setReauthorizeFor(null);
       if (connection === undefined) {
         setNotice({ kind: 'gone' });
+      } else if (reauthorizeFor.secret === true) {
+        setOpen({ kind: 'secret', connection, opener: null });
       } else {
         const calendarDetail = connection.provider === 'microsoft365' ? reauthorizeFor.calendarDetail : undefined;
         setOpen({ kind: 'wizard', start: { kind: 'reauthorize', connection, calendarDetail }, opener: null });

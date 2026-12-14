@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { attentionChangedEvent, getOpenAttentionItems } from '../api/attention';
 import { getPublicUrl } from '../api/settings';
 import { t, type MessageKey } from '../messages/messages';
+import { useAttentionItems } from '../screens/attention/useAttentionItems';
 import { Icon, Logo, type IconName } from './Icon';
 import { Link } from './Link';
 import { pathFor, type Screen } from './router';
@@ -23,7 +23,7 @@ export function Sidebar({ current }: { current: Screen }) {
     <Link key={item.screen} href={pathFor(item.screen)} aria-current={item.screen === sectionOf(current) ? 'page' : undefined}>
       <Icon name={item.icon} />
       <span>{t(item.label)}</span>
-      {item.screen === 'connections' && attentionCount > 0 ? (
+      {item.screen === 'overview' && attentionCount > 0 ? (
         <span className="nav-count" aria-label={t('nav.attentionCount', { count: attentionCount })}>
           {attentionCount}
         </span>
@@ -47,27 +47,10 @@ export function Sidebar({ current }: { current: Screen }) {
   );
 }
 
-// The open attention items, all of which are about connections for now; read when the shell opens and again when a
-// screen announces a change that may have raised or resolved one.
+// Every open attention item, counted on Overview, where they are listed (S-051).
 function useAttentionCount(): number {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    const read = () =>
-      getOpenAttentionItems().then(
-        (items) => current && setCount(items.length),
-        () => current && setCount(0),
-      );
-    void read();
-    window.addEventListener(attentionChangedEvent, read);
-    return () => {
-      current = false;
-      window.removeEventListener(attentionChangedEvent, read);
-    };
-  }, []);
-
-  return count;
+  const { state } = useAttentionItems();
+  return state.kind === 'loaded' ? state.items.length : 0;
 }
 
 function SidebarFoot() {
