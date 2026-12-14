@@ -985,6 +985,9 @@ describe('Flow page pause notice', () => {
       [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
         paused = false;
         routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
+        // The flow page reads its own flow as well (S-054).
+        const own = routes[`GET /api/flows/${contosoFlow}`] as Answer;
+        routes[`GET /api/flows/${contosoFlow}`] = { status: 200, body: { ...(own.body as object), state: 'active', pauseReason: null, pausedAt: null } };
         return { status: 204 };
       },
     });
