@@ -260,7 +260,7 @@ describe('Attention list', () => {
       name: 'render_ItemFailed_ShowsTitleBodyFirstAndLastSeenAndActions',
       item: failed,
       title: 'Fabrikam to Clients: 2 events could not be mirrored',
-      body: 'CretFlow tried each of them 8 times and then stopped trying. The flow keeps mirroring all other events.',
+      body: 'CretFlow tried each of them 8 times and then stopped trying. The flow’s other events are not affected.',
       next: 'Retry now to try them again at the flow’s next run, for example once the cause below is resolved.',
       actions: ['Retry now'],
       href: `/flows/${fabrikamFlow}`,
@@ -932,6 +932,7 @@ describe('Flow page pause notice', () => {
     expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
     expect(page.querySelector('.flow-pause')).toBeNull();
     expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow resumed and runs now: it removes the 5 events from Google.');
+    expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
   });
 
   it('keepHeld_FromTheFlowPageRefused_SaysWhyOnThePage', async () => {
@@ -948,6 +949,7 @@ describe('Flow page pause notice', () => {
 
     // Assert
     expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow is no longer waiting for this decision, so nothing was changed.');
+    expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
   });
 
   it.each([

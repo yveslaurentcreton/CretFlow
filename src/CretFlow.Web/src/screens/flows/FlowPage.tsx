@@ -522,7 +522,8 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       announceAttentionChanged();
       await load(true);
       if (mounted.current) {
-        showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count) } : { kind: 'refused', text: refusalText(answer.problem, state) }, false);
+        // The pause notice and its buttons are gone or changed: the focus goes to what the action did.
+        showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count) } : { kind: 'refused', text: refusalText(answer.problem, state) });
       }
 
       return;
