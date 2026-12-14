@@ -1,7 +1,7 @@
 import { Icon } from '../app/Icon';
 import { Link } from '../app/Link';
 import { t, type MessageKey } from '../messages/messages';
-import { AttentionList } from './AttentionList';
+import { AttentionList } from './attention/AttentionList';
 import { InactiveNotice } from './connections/parts';
 import { FlowCards, useFlowList } from './flows/FlowList';
 import { FailedNotice, LoadingLine } from './flows/parts';
@@ -30,7 +30,7 @@ export function Overview({ onSessionEnded }: { onSessionEnded: () => void }) {
           <p>{t('overview.intro')}</p>
         </div>
       </div>
-      <AttentionList />
+      <AttentionList onSessionEnded={onSessionEnded} flows={flows} />
       {flows !== null && flows.length === 0 ? (
         <div className="stats">
           {stats.map((stat) => (
