@@ -223,6 +223,24 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         }
     }
 
+    // Every kind is closed by the start of the removal, not only the held removals.
+    [Theory]
+    [InlineData("usageLimit")]
+    [InlineData("itemFailed")]
+    public async Task Delete_RemoveOnAFlowWithAnItemOfAnotherKind_ClosesIt(string kind)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = kind == "usageLimit" ? await PausedForTheUsageLimitAsync() : await WithAbandonedItemAsync();
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Empty(await OpenItemsAsync(flowId));
+    }
+
     // A flow with nothing held and no open item has still nothing to decide, and an active flow nothing to resume.
     [Fact]
     public async Task Answers_ActiveFlowWithoutAnItem_StayRefused()
