@@ -40,25 +40,33 @@ export function TopBar({ title, owner, onSignedOut }: { title: string; owner: Ow
 
 type Part = { key: string; tone: 'warn' | 'ok' | 'neutral'; text: string };
 
-// The overall state, only as far as the flows list and the open attention items support it: how many things need
-// attention (every open item, and each flow that is paused, late or never checked successfully without an item about
-// it; see attentionSummary), how many flows are healthy and how many disabled. Nothing is said while the flows list
+// The open attention items, the same number as the sidebar's count on Overview, and apart from them the flows that need
+// attention without an item (late, for example).
+function attentionParts(open: number, waiting: number, parts: Part[]) {
+  if (open > 0) {
+    parts.push({ key: 'items', tone: 'warn', text: t(open === 1 ? 'topbar.health.items.one' : 'topbar.health.items', { count: open }) });
+  }
+
+  if (waiting > 0) {
+    parts.push({ key: 'attention', tone: 'warn', text: t(waiting === 1 ? 'topbar.health.attention' : 'topbar.health.attention.many', { count: waiting }) });
+  }
+}
+
+// The overall state, only as far as the flows list and the open attention items support it: how many attention items
+// are open, how many flows need attention without an item about them (paused, late or never checked successfully; see
+// attentionSummary), how many flows are healthy and how many disabled. Nothing is said while the flows list
 // cannot be read; without the items, the flows alone are counted.
 function Health({ flows, items }: { flows: FlowSummary[]; items: AttentionItem[] }) {
-  const { count: attention, covered } = attentionSummary(items, flows);
+  const { items: open, flows: waiting, covered } = attentionSummary(items, flows);
   const healthy = flows.filter((flow) => flow.state === 'active' && !flow.running && stateBadge(flow).tone === 'ok' && !covered.has(flow.id)).length;
   const disabled = flows.filter((flow) => flow.state === 'disabled').length;
   const parts: Part[] = [];
   if (flows.length === 0) {
-    if (attention > 0) {
-      parts.push({ key: 'attention', tone: 'warn', text: t(attention === 1 ? 'topbar.health.attention' : 'topbar.health.attention.many', { count: attention }) });
-    }
+    attentionParts(open, waiting, parts);
 
     parts.push({ key: 'none', tone: 'neutral', text: t('topbar.health.noFlows') });
   } else {
-    if (attention > 0) {
-      parts.push({ key: 'attention', tone: 'warn', text: t(attention === 1 ? 'topbar.health.attention' : 'topbar.health.attention.many', { count: attention }) });
-    }
+    attentionParts(open, waiting, parts);
 
     if (healthy > 0) {
       parts.push({ key: 'healthy', tone: 'ok', text: t('topbar.health.healthy', { count: healthy }) });

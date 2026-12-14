@@ -206,16 +206,18 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   `GET /api/attention?state=open` through `useAttentionItems` (on opening,
   every 30 seconds while visible, and on `announceAttentionChanged()`); the
   sidebar's count on Overview and the top bar's state read it too
-  (`attentionSummary` counts each item once and each flow that needs attention
-  without an item). `describeItem` (`kinds.tsx`) gives each kind its title,
+  (`attentionSummary` counts each item once and, apart from them, each flow that
+  needs attention without an item; the top bar shows the two numbers apart). `describeItem` (`kinds.tsx`) gives each kind its title,
   body and next step; an unknown kind gets a general form, never hidden.
   Buttons come from the item's `actions[]` by action kind (`actions.ts`, shared
   with the flow page's pause notice); "Remove them", "Keep them" and "Keep the
   rest" ask first (`HeldRemovalsDialog` reads the held events fresh, starts on
   Cancel, ignores the second click of a double click and needs a ticked box to
-  remove). An item resolved on the screen stays in place as resolved; a 409
+  remove; right before it sends it reads the item again and, when the held links
+  changed, shows the new ones and sends nothing). An item resolved on the screen stays in place as resolved; a 409
   reloads the list and either marks it resolved or says why nothing changed.
-  `/connections/{id}?secret=1` opens a connection's secret dialog.
+  `/connections/{id}?secret=1` opens a Microsoft 365 connection's secret dialog
+  (nothing is sent until the owner saves; any other value or provider opens nothing).
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,

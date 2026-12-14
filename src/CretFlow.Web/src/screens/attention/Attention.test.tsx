@@ -842,7 +842,7 @@ describe('Top bar and sidebar', () => {
     const page = await renderAt('/flows');
 
     // Assert
-    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['4 need attention', '1 healthy']);
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['3 open items', '1 flow needs attention', '1 healthy']);
     expect(page.querySelector('.health')?.getAttribute('href')).toBe('/');
     expect(navCount(page)).toBe('3');
   });
@@ -855,7 +855,7 @@ describe('Top bar and sidebar', () => {
     const page = await renderAt('/settings');
 
     // Assert
-    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['1 needs attention', 'No flows yet']);
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['1 open item', 'No flows yet']);
   });
 });
 

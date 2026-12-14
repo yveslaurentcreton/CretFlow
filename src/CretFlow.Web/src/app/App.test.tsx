@@ -223,7 +223,7 @@ describe('App', () => {
     await settle();
 
     // Assert
-    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['2 need attention', '1 healthy', '1 disabled']);
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['2 flows need attention', '1 healthy', '1 disabled']);
   });
 
   it('render_TopBarFlowsUnreadable_MakesNoClaim', async () => {

@@ -54,12 +54,13 @@ of them are unanswered invitations. The states:
 The list reads the states again every 5 seconds while a run is under way, and
 every 30 seconds otherwise. The **Overview** shows the same cards below its
 attention list (see [What needs your attention](#what-needs-your-attention)).
-The state in the top bar counts what needs attention: every open attention
-item, and each flow that is paused, late, without a successful check or with a
-stopped deletion and that no open item names yet. A flow is counted once,
-through its item; a flow paused because its connection must be signed in again
-is counted through the connection's item. It also counts the healthy flows and
-the disabled ones.
+The state in the top bar shows what needs attention in two numbers: the open
+attention items ("7 open items", the same number as the sidebar's count on
+**Overview**), and the flows that need attention without an item about them
+("2 flows need attention": paused, late, without a successful check or with a
+stopped deletion). A flow with an item is counted once, through its item; a
+flow paused because its connection must be signed in again is counted through
+the connection's item. It also counts the healthy flows and the disabled ones.
 
 ## The flow page
 
@@ -92,7 +93,7 @@ is read again every 30 seconds.
 
 | Item | What you can do |
 | --- | --- |
-| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. While the flow is not paused for them (for example disabled), neither is offered. |
+| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. When the held events changed while the dialog was open, it shows the new ones and asks again. While the flow is not paused for them (for example disabled), neither is offered. |
 | Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
