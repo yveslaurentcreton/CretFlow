@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { announceAttentionChanged } from '../../api/attention';
 import { listConnections, type ApiAnswer, type Connection, type Problem } from '../../api/connections';
 import {
   actionType,
@@ -21,6 +22,8 @@ import { navigate, replace } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { formatMoment } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
+import { doneText, failedTexts, refusalText, sendFlowAction, type FlowActionKind } from '../attention/actions';
+import { FlowPauseActions } from '../attention/FlowPauseActions';
 import { InactiveNotice } from '../connections/parts';
 import { EmptyState } from '../NothingYet';
 import { DeleteFlowDialog, DeletionNotice, FlowMenu, KeepRestDialog, type DeletionOutcome } from './FlowDeletion';
@@ -63,9 +66,10 @@ type Notice =
   | { kind: 'reauthorize'; connectionId: string; scopes: string[]; variant: ReauthorizeVariant }
   | { kind: 'definitionInvalid'; other: string[] }
   | { kind: 'refused'; text: string }
+  | { kind: 'done'; text: string }
   | { kind: 'failed'; text: MessageKey; retry: () => void };
 
-type Action = 'save' | 'switch' | 'run' | 'load' | 'retry';
+type Action = 'save' | 'switch' | 'run' | 'load' | 'retry' | FlowActionKind;
 
 // The deletion's dialogs (S-050) and the control that opened each, which gets the focus back.
 type OpenDialog = { kind: 'delete' | 'keepRest'; opener: HTMLElement | null };
@@ -535,6 +539,31 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     }
   };
 
+  // "Remove them", "Keep them" and "Resume" on the pause notice (S-051), as the attention list sends them.
+  const resolvePause = async (kind: FlowActionKind, count: number | null) => {
+    setNotice(null);
+    const answer = await sendFlowAction(kind, flow.id);
+    if (!mounted.current) {
+      return;
+    }
+
+    if (answer.kind === 'ok' || answer.kind === 'conflict') {
+      announceFlowsChanged();
+      announceAttentionChanged();
+      await load(true);
+      if (mounted.current) {
+        // The pause notice and its buttons are gone or changed: the focus goes to what the action did.
+        showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count) } : { kind: 'refused', text: refusalText(answer.problem, state) });
+      }
+
+      return;
+    }
+
+    if (!common(answer, () => void act(kind, () => resolvePause(kind, count)), failedTexts[kind])) {
+      refusedNotice(answer, false);
+    }
+  };
+
   const clickRun = () => {
     // While a run is under way, or the flow does not run, the button says why and sends nothing.
     if (runBlock !== null) {
@@ -613,7 +642,20 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       <div className="flow-notices" aria-live="polite">
         {notice === null ? null : <PageNotice notice={notice} connections={connections} onReload={reload} busy={busy !== null} ref={noticeRef} />}
       </div>
-      {state === 'paused' ? <PauseNotice reason={pauseReason} sourceId={sourceId} targetId={targetId} connections={connections} pausedAt={summary?.pausedAt ?? flow.pausedAt} /> : null}
+      {state === 'paused' ? (
+        <PauseNotice reason={pauseReason} sourceId={sourceId} targetId={targetId} connections={connections} pausedAt={summary?.pausedAt ?? flow.pausedAt}>
+          <FlowPauseActions
+            flowId={flow.id}
+            flowName={flow.name}
+            reason={pauseReason}
+            busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
+            disabled={busy !== null}
+            onAct={(kind, count) => void act(kind, () => resolvePause(kind, count))}
+            onGone={() => void act('load', () => load(true))}
+            onSessionEnded={onSessionEnded}
+          />
+        </PauseNotice>
+      ) : null}
       {deleting ? (
         <DeletionNotice
           remaining={summary?.linkCount ?? 0}
@@ -839,6 +881,11 @@ const PageNotice = ({ ref, notice, connections, onReload, busy }: NoticeProps & 
       tone = 'danger';
       title = notice.text;
       break;
+    case 'done':
+      tone = 'ok';
+      icon = 'check';
+      title = notice.text;
+      break;
   }
 
   const live = tone === 'danger' || tone === 'warn' ? 'alert' : 'status';
@@ -859,10 +906,11 @@ const PageNotice = ({ ref, notice, connections, onReload, busy }: NoticeProps & 
   );
 };
 
-type PauseProps = { reason: PauseReason | null; sourceId: string; targetId: string; connections: Connection[]; pausedAt: string | null };
+type PauseProps = { reason: PauseReason | null; sourceId: string; targetId: string; connections: Connection[]; pausedAt: string | null; children?: ReactNode };
 
-// A paused flow: the reason in words, what it means, and the action that resolves it where the API has one.
-function PauseNotice({ reason, sourceId, targetId, connections, pausedAt }: PauseProps) {
+// A paused flow: the reason in words, what it means, and the action that resolves it where the API has one; children
+// are the actions that the pause's own endpoints offer (S-051).
+function PauseNotice({ reason, sourceId, targetId, connections, pausedAt, children }: PauseProps) {
   let action: ReactNode = null;
   let body: MessageKey = 'flows.pause.unknown.body';
   let icon: IconName = 'alert';
@@ -910,7 +958,12 @@ function PauseNotice({ reason, sourceId, targetId, connections, pausedAt }: Paus
           {pausedAt === null ? null : ` ${t('flows.pause.since', { time: formatMoment(pausedAt) })}`}
         </p>
       </div>
-      {action}
+      {action === null || children === undefined ? (action ?? children) : (
+        <div className="flow-pause-actions">
+          {action}
+          {children}
+        </div>
+      )}
     </div>
   );
 }

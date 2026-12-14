@@ -59,6 +59,7 @@
 .flow-deleting { align-items: center; margin-bottom: var(--cf-space-4); }
 .flow-deleting p { margin: 2px 0 0; }
 .flow-deleting-actions { display: flex; flex-wrap: wrap; gap: var(--cf-space-2); }
+.flow-pause-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--cf-space-2); }
 .flow-delete-choice .choice label { cursor: pointer; }
 .flow-delete-history { margin: var(--cf-space-4) 0 0; }
 .flow-form-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -126,6 +127,9 @@
   .flow-deleting { flex-wrap: wrap; }
   .flow-deleting .grow { flex-basis: calc(100% - 40px); }
   .flow-deleting-actions { margin-left: 32px; }
+  .flow-pause { flex-wrap: wrap; }
+  .flow-pause .grow { flex-basis: calc(100% - 40px); }
+  .flow-pause-actions { margin-left: 32px; justify-content: flex-start; }
   .flow-actions .menu { right: auto; left: 0; }
   .flow-cards, .flow-connections, .choice.columns, .flow-grid.three, .flow-marker { grid-template-columns: minmax(0, 1fr); }
   .flow-section, .flow-form-foot { padding-left: var(--cf-space-4); padding-right: var(--cf-space-4); }

@@ -121,10 +121,14 @@ export function listTemplates(): Promise<ApiAnswer<FlowTemplate[]>> {
 // A node type and the JSON Schema of its settings, where the ranges of its numbers and texts are declared.
 export type NodeTypeSchema = { key: string; settingsSchema: unknown };
 
+// The node types, and the flow's own settings (the guard's range) as one more entry with the key "flow".
 export function listNodeTypes(): Promise<ApiAnswer<NodeTypeSchema[]>> {
   return call(
     () => get('/api/node-types'),
-    async (response) => ((await response.json()) as { nodeTypes: NodeTypeSchema[] }).nodeTypes,
+    async (response) => {
+      const body = (await response.json()) as { nodeTypes: NodeTypeSchema[]; flowSettings?: { settingsSchema: unknown } | null };
+      return body.flowSettings == null ? body.nodeTypes : [...body.nodeTypes, { key: 'flow', settingsSchema: body.flowSettings.settingsSchema }];
+    },
   );
 }
 
