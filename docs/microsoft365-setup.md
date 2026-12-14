@@ -212,8 +212,9 @@ In the wizard's step **App details**, enter the value under **Client secret**
 and the date under **Secret expires on**. The date is optional, but with it
 CretFlow warns you: from 30 days before that date the connection shows
 **Secret expires soon** with the days left, and the attention list shows
-"Client secret expires". After the date it shows **Secret expired**. Without a
-date the connection shows **Secret expiry unknown**.
+"Contoso: client secret expires on" with the date. After the date it shows
+**Secret expired**. Without a date the connection shows **Secret expiry
+unknown**.
 
 CretFlow stores the secret encrypted and never shows it again; the wizard and
 the list say only whether one is set.

@@ -1,8 +1,8 @@
 # Configuration
 
-CretFlow reads a few environment variables when it starts. Everything else
-you change while it runs will live in its database and be edited in
-**Settings**.
+CretFlow reads a few environment variables when it starts. What you change
+while it runs, such as connections and flows, lives in its database. The
+**Settings** page shows only the version so far.
 
 CretFlow checks the variables at start. A missing or invalid value stops the
 start: the container exits with code 1 and logs `CretFlow did not start:`

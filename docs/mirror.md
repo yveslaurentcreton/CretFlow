@@ -332,12 +332,13 @@ traffic to them ([Outbound connections](outbound-hosts.md)):
 
 A mirror is written only when what it shows, or your answer to the
 appointment, changes. A change that the mirror does not show, such as a
-category or another attendee's answer, writes nothing. The activity history may keep an appointment's subject and location,
-never its description, attendees, organizer or join link; at "Busy only" it
-keeps neither subject nor location. Subjects and locations stay in the history
-for the title retention, 30 days unless you set another value from 0 (never
-kept) to 365 days; after that a daily job removes them, and the rest of the
-entry, such as a changed time or answer, stays. Runs and their entries are
+category or another attendee's answer, writes nothing. The activity history
+may keep an appointment's subject and location, never its description,
+attendees, organizer or join link; at "Busy only" it keeps neither subject nor
+location. Subjects and locations stay in the history for the title retention,
+30 days; the setting allows 0 (never kept) to 365 days, but this version has
+no screen to change it. After that a daily job removes them, and the rest of
+the entry, such as a changed time or answer, stays. Runs and their entries are
 deleted after 180 days.
 
 What the daily job removes is gone from the database file and its `-wal` file,

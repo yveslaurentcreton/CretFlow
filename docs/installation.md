@@ -148,6 +148,24 @@ machines before the owner exists.
 - Once the owner exists, CretFlow writes no code and the first-start screen
   is gone for good.
 
+## After the first start
+
+A mirror needs two connections and a flow. In this order:
+
+1. When you open CretFlow from another machine, set its public URL first
+   ([Choosing the public URL](public-url.md)): the redirect URIs you register
+   at Microsoft and Google follow from it.
+2. Add the Microsoft 365 connection, the calendar CretFlow reads
+   ([Setting up Microsoft 365](microsoft365-setup.md)).
+3. Add the Google connection, the calendar CretFlow writes to, and choose its
+   target calendar ([Setting up Google](google-setup.md)).
+4. Create a flow from the template on the **Flows** page. It is created
+   disabled; switch it on with **Enabled** on its page
+   ([Flows](flows.md)).
+5. The next daily backup, a day after the first start, is the first one that
+   holds the owner account and the connections. Copy it off the machine then
+   ([Backup and restore](backup-and-restore.md)).
+
 ## What the compose example sets
 
 [`compose.yaml`](../compose.yaml) runs the container hardened:
