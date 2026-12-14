@@ -744,9 +744,12 @@ catalogue and the endpoints.
   their retention.
 - Stopped flows (S-039): `StopMarkerService` checks every flow once a minute
   under the lease (`CheckStoppedFlows`, which tests call directly). An active
-  flow late for an hour more (`FlowStop.LateItemAfter`) and not due now gets
-  one `flow.late` item (no action, no details), resolved once it is no longer
-  late. `StopMarker` keeps the stop marker on the Google target calendar
+  flow late for an hour more (`FlowStop.LateItemAfter`) gets one `flow.late`
+  item (no action, no details), resolved once it is no longer late; a flow
+  that became due less than one interval ago waits for its run first
+  (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
+  (`TryHold`, which shows no progress) while it looks at it, so no run, delete
+  or removal meets a marker write; a delete then answers `409 runInProgress`. `StopMarker` keeps the stop marker on the Google target calendar
   (REQ-078): one all-day, transparent event for today in the calendar's time
   zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
   attendees, tagged `MirrorTags.ForMarker`, id
@@ -761,7 +764,9 @@ catalogue and the endpoints.
   nothing while the target connection is not connected; a calendar that is
   gone clears the id. `StopMarkerKillTests` kill the process at
   `RunHook.MarkerIntended` and `AfterMarkerWrite`. "Keep" removes the marker
-  before deleting the flow (`409 markerNotRemoved` when Google does not), and
+  before deleting the flow (`409 markerNotRemoved` when Google does not; when
+  the target connection cannot be used the flow is deleted and the answer is
+  `200 { "markerLeft": true }` instead of `204`, which the dialogs show), and
   `DeletionRun` before the flow goes (stuck with
   `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`). Tests use
   `MarkerWorld` over `MirrorWorld`.

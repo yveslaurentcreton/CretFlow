@@ -183,7 +183,8 @@ Before a run applies anything, CretFlow counts the mirrors it would remove.
 When that is more than the flow's guard allows, by default the larger of 20
 events and 25 percent of the mirrored events in the window, the run applies
 nothing, not even its other changes, and the flow pauses with one attention
-item that lists the appointments by series with their dates. You choose:
+item that lists the appointments by series with their dates. You choose with
+the item's buttons on **Needs your attention**, or on the flow page:
 
 - **Remove them** (`POST /api/flows/{id}/held-removals/remove`): the next run,
   which starts at once, removes those mirrors. It still removes only what a
@@ -209,7 +210,9 @@ enabled it if that is later: a flow whose runs have failed since you enabled
 it is late too. The flows list says so at once. When it stays late for an
 hour more, it also gets an attention item, "no successful run for over an
 hour"; that item has no action and closes by itself after the next successful
-run, or when you disable the flow.
+run, or when you disable the flow. A flow that has just become due (after a
+resume, for example) gets one interval for its run to start before the item
+is raised; a flow that stays due without a run gets the item too.
 
 You look at your Google calendar more often than at CretFlow, so a flow that
 has stopped mirroring says so there too. When a flow has been paused for the
@@ -288,13 +291,16 @@ disabled, and the next run after you enable it tries again.
 Google ([Delete a flow](flows.md#delete-a-flow)). **Remove** deletes every
 event the flow wrote, found through its own record of what it wrote, and then
 the flow; **Keep** deletes the flow at once and leaves its events as ordinary
-events that nothing changes any more. Either way the stop marker is removed
-first. When Google does not accept that removal just then, **Keep** deletes
+events that nothing changes any more. The stop marker is removed too: by
+**Keep** before the flow is deleted, by **Remove** after the events and before
+the flow. When Google does not accept that removal just then, **Keep** deletes
 nothing and asks you to try again in a minute, and **Remove** stops with the
 flow's attention item like a removal of its events. A flow whose Google
 connection must be signed in again cannot remove its marker; deleted with
-**Keep**, it leaves the marker on the calendar, and you delete that event in
-Google Calendar yourself.
+**Keep** (or **Keep the rest**), the flow is deleted and the marker stays on
+the calendar: the dialog says so, and you delete that event in Google
+Calendar yourself.
+
 ## When an appointment fails
 
 An appointment that could not be read or written is tried again at a later

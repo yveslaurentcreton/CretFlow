@@ -171,11 +171,17 @@ export type MirrorsChoice = 'remove' | 'keep';
 
 // "keep" answers 204 once the flow is deleted; "remove" answers 202 with the mirrors left to remove, and the flow is
 // deleted once they are gone.
-export function deleteFlow(id: string, mirrors: MirrorsChoice): Promise<ApiAnswer<{ remaining: number } | null>> {
-  return call(
-    () => sendJson('DELETE', `${base}/${id}`, { mirrors }),
-    async (response) => (response.status === 202 ? ((await response.json()) as { remaining: number }) : null),
-  );
+// What a delete answered: the removal started with the events it removes (202), or the flow is deleted with its events
+// kept (204), and with markerLeft when its stop marker stays on the calendar because the Google connection must be
+// signed in again (200, S-039).
+export type FlowDeleted = { remaining?: number; markerLeft?: boolean } | null;
+
+async function deleted(response: Response): Promise<FlowDeleted> {
+  return response.status === 202 || response.status === 200 ? ((await response.json()) as FlowDeleted) : null;
+}
+
+export function deleteFlow(id: string, mirrors: MirrorsChoice): Promise<ApiAnswer<FlowDeleted>> {
+  return call(() => sendJson('DELETE', `${base}/${id}`, { mirrors }), deleted);
 }
 
 // A stuck removal is tried again at once.
@@ -184,6 +190,6 @@ export function retryDeletion(id: string): Promise<ApiAnswer<{ remaining: number
 }
 
 // A flow being deleted is deleted now, and the mirrors that remain stay on Google.
-export function keepRemainingMirrors(id: string): Promise<ApiAnswer<void>> {
-  return call(() => sendJson('POST', `${base}/${id}/deletion/keep`), nothing);
+export function keepRemainingMirrors(id: string): Promise<ApiAnswer<FlowDeleted>> {
+  return call(() => sendJson('POST', `${base}/${id}/deletion/keep`), deleted);
 }

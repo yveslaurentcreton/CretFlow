@@ -152,7 +152,10 @@ and nothing is deleted until you choose and select **Delete**.
   follow changes.
 
 Either way the flow's stop marker, if it shows on the calendar, is removed
-first ([the stop marker](mirror.md#pauses-late-flows-and-the-stop-marker)).
+too ([the stop marker](mirror.md#pauses-late-flows-and-the-stop-marker)).
+When the Google connection must be signed in again, **Keep** cannot remove
+it: the flow is deleted, the dialog says that the marker stays, and you
+delete that event in Google Calendar yourself.
 A flow cannot be deleted while it runs; try again when the run has ended.
 When the removal stops, for example because the Google connection must be
 signed in again, the flow stays in **Deleting** with the number of events that

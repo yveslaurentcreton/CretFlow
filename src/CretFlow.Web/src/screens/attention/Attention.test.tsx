@@ -700,6 +700,31 @@ describe('Attention actions', () => {
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
   });
 
+  // S-039: the flow is deleted, and its stop marker stays because the Google connection must be signed in again.
+  it('keepRemaining_AnsweredMarkerLeft_SaysToDeleteTheMarkerInGoogleBeforeTheItemResolves', async () => {
+    // Arrange
+    let items = [deletion];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${oldFlow}/deletion/keep`]: () => {
+        items = [];
+        return { status: 200, body: { markerLeft: true } };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /deletion incomplete/), 'Keep the rest'));
+
+    // Act
+    await click(button(dialog(), 'Keep the rest and delete'));
+    const text = dialog().textContent;
+    await click(button(dialog(), 'Close'));
+
+    // Assert
+    expect(text).toContain('Delete that event in Google Calendar yourself');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
+  });
+
   it('action_Inactive_SaysSoInsideTheItemAndKeepsTheList', async () => {
     // Arrange
     server({
