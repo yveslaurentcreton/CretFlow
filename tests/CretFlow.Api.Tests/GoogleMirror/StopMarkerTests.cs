@@ -220,6 +220,24 @@ public sealed class StopMarkerTests
         Assert.Empty(world.Markers());
     }
 
+    // A pause for the target's own causes shows no marker, also in the moment the connection is connected again or the
+    // calendar is back before the flow resumed: the target is not stopped for a reason the marker speaks of.
+    [Theory]
+    [InlineData(nameof(PauseReason.TargetReauthorization))]
+    [InlineData(nameof(PauseReason.TargetCalendarMissing))]
+    public async Task Check_FlowPausedForItsTargetWhileTheTargetIsUsable_NoMarker(string reason)
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(Enum.Parse<PauseReason>(reason));
+
+        // Act
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+
+        // Assert
+        Assert.Empty(world.Markers());
+    }
+
     // A marker written before the target needed re-authorization stays known, and goes once the flow mirrors again and
     // the target is connected.
     [Fact]

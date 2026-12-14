@@ -51,7 +51,8 @@ public sealed class ClosingPrivacyTests
     {
         // Arrange
         await using var collector = await OtlpCollectorStub.StartAsync();
-        using var world = await MirrorWorld.StartAsync(configure: application => application
+        // At "Full", so that the bodies go through the whole chain to Google, the one place they belong.
+        using var world = await MirrorWorld.StartAsync(definition => FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full", application => application
             .WithSetting("OTEL_EXPORTER_OTLP_ENDPOINT", collector.Endpoint)
             .WithSetting("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
             .WithServices(services =>
@@ -71,7 +72,9 @@ public sealed class ClosingPrivacyTests
         await world.RunExpectingAsync();
         world.Graph.Cancel(call);
         await world.RunExpectingAsync();
-        Assert.Equal("[?] " + ChangedSubject, Assert.Single(world.Visible).Title);
+        var mirrored = Assert.Single(world.Visible);
+        Assert.Equal("[?] " + ChangedSubject, mirrored.Title);
+        Assert.Contains(Body, mirrored.Description, StringComparison.Ordinal);
 
         // Act: an hour and more of failing runs, with the minute's checks.
         for (var minutes = 0; minutes < 70; minutes += 10)
