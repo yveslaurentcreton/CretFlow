@@ -212,6 +212,38 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         Assert.Contains(Microsoft365Scopes.CalendarsRead, Scopes(connection, "grantedScopes"));
     }
 
+    // The check at completion refuses only a narrowing: a re-authorization with new app details that keeps "full" while a
+    // flow reads the connection at "full" completes.
+    [Fact]
+    public async Task Reauthorization_WithNewAppDetailsKeepingFull_WhileAFlowAtFullReadsTheConnection_Completes()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedWebAsync(browser, new { redirectChoice = "public", calendarDetail = "full" });
+        var definition = FlowSeed.Definition(connectionId, await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam"));
+        FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full";
+        await FlowSeed.FlowAsync(application, definition);
+        _tokenEndpoint.ExpectSecret(WebClientId, "synthetic-client-secret-2");
+
+        // Act
+        var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId, new
+        {
+            redirectChoice = "public",
+            calendarDetail = "full",
+            providerSettings = new { clientId = WebClientId, tenantId = TenantId, shape = "web" },
+            secret = "synthetic-client-secret-2",
+        });
+        redirect.Dispose();
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
+
+        // Assert
+        Assert.Equal("completed", outcome.GetProperty("status").GetString());
+        Assert.Equal("connected", connection.GetProperty("state").GetString());
+        Assert.Equal(FullRequired, Scopes(connection, "requiredScopes"));
+    }
+
     [Fact]
     public async Task Start_UnknownCalendarDetail_IsRefusedNamingTheField()
     {

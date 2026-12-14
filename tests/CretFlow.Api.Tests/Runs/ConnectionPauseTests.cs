@@ -404,6 +404,33 @@ public sealed class ConnectionPauseTests : IDisposable
         Assert.Equal(2, (await ReadItemsAsync()).Count);
     }
 
+    // A pause never keeps an item after its cause is gone: a flow disabled while paused keeps its item, and the first run
+    // after the owner enables it with the cause gone (the definition corrected, the calendar back) resolves it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Run_EnabledAgainWithTheCauseGone_ResolvesTheItemThatWasLeftOpen(bool calendarMissing)
+    {
+        // Arrange
+        var flowId = await PausedForAsync(calendarMissing ? PauseReason.TargetCalendarMissing : PauseReason.DefinitionNotRunnable);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        Assert.Single(await OpenItemsAsync());
+        _world.Target.Script = null;
+        if (!calendarMissing)
+        {
+            await _world.ChangeFlowAsync(flowId, flow => flow.SaveDefinition(Api.Flows.FlowDefinition.FromJson(RunWorld.Definition().ToJsonString()), _world.Clock.GetUtcNow().UtcDateTime));
+        }
+
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+
+        // Act
+        await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
+        Assert.Empty(await OpenItemsAsync());
+    }
+
     // A flow being deleted has nothing to resume, even with a pause item still open.
     [Fact]
     public async Task Resume_FlowBeingDeletedWithItsPauseItemOpen_AnswersNotPaused()
