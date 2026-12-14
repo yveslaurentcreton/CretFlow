@@ -350,6 +350,27 @@ public sealed class StopMarkerTests
         Assert.Empty(await world.ItemsAsync(run));
     }
 
+    // S-054: the marker counts as the flow having written to its calendar, so its connections and calendar are fixed.
+    [Fact]
+    public async Task GetFlow_FlowWhoseOnlyEventIsItsMarker_HasItsConnectionsFixed()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.SourceReauthorization);
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        var before = await FlowManagementSeed.GetAsync(browser, $"/api/flows/{world.FlowId}");
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+
+        // Act
+        var after = await FlowManagementSeed.GetAsync(browser, $"/api/flows/{world.FlowId}");
+
+        // Assert
+        Assert.Single(world.VisibleMarkers());
+        Assert.False(before.GetProperty("connectionsFixed").GetBoolean());
+        Assert.True(after.GetProperty("connectionsFixed").GetBoolean());
+        Assert.Equal(0, after.GetProperty("mirroredCount").GetInt32());
+    }
+
     // A marker write that fails is written at the next check, and raises no attention item.
     [Fact]
     public async Task Check_MarkerWriteAnswered503_WrittenAtTheNextCheckWithoutAnAttentionItem()
