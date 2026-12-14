@@ -71,6 +71,14 @@ the settings, which **Save** stores as a new version.
   by the mass-deletion guard and the Google usage limit have no action on this
   page yet; the API already answers "Remove them" and "Keep them" for held
   removals (see [What CretFlow reads](mirror.md#what-cretflow-reads)).
+- A flow paused because one of its connections must be signed in again
+  resumes by itself within seconds of the re-authorization and continues
+  where it stopped; nothing is mirrored twice. A flow whose saved settings
+  cannot run (for example a step that no longer exists) pauses after one
+  failed run with an attention item; correct the settings and resume it.
+  Resuming is not on this page yet; the API answers it
+  (`POST /api/flows/{id}/resume`), also for a missing target calendar and the
+  Google usage limit.
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which

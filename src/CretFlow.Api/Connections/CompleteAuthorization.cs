@@ -9,7 +9,9 @@ namespace CretFlow.Api.Connections;
 // account per app registration rule) and stored with the connection in one save; a refused grant changes nothing on
 // the connection. Once the authorization is used, the redemption and the save run on the application's stopping token,
 // not the request's, so a browser that leaves does not cut a code that the provider may already have redeemed; and
-// any failure from then on is recorded as the outcome instead of leaving the authorization used without one.
+// any failure from then on is recorded as the outcome instead of leaving the authorization used without one. A
+// re-authorization that would take from the connection the scope a flow at detail level "full" needs is refused before
+// the code is redeemed, under ConnectionUseGate.
 internal sealed partial class CompleteAuthorization(
     IPendingAuthorizationRepository pendingAuthorizations,
     IConnectionRepository connections,
@@ -21,7 +23,9 @@ internal sealed partial class CompleteAuthorization(
     ConnectionAttention attention,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
-    ILogger<CompleteAuthorization> logger)
+    ILogger<CompleteAuthorization> logger,
+    IConnectionUsage usage,
+    ConnectionUseGate useGate)
 {
     private readonly IPendingAuthorizationRepository _pendingAuthorizations = pendingAuthorizations;
     private readonly IConnectionRepository _connections = connections;
@@ -34,6 +38,8 @@ internal sealed partial class CompleteAuthorization(
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly ILogger<CompleteAuthorization> _logger = logger;
+    private readonly IConnectionUsage _usage = usage;
+    private readonly ConnectionUseGate _useGate = useGate;
 
     // The access token of a completed grant and its connection, remembered only once the grant is saved.
     private CachedAccessToken? _grantedAccessToken;
@@ -77,8 +83,24 @@ internal sealed partial class CompleteAuthorization(
         var stopping = _lifetime.ApplicationStopping;
         try
         {
-            await RedeemAsync(pending, answer, stopping);
-            await _unitOfWork.SaveChangesAsync(stopping);
+            if (pending.Reconfiguration is null)
+            {
+                await RedeemAsync(pending, answer, stopping);
+                await _unitOfWork.SaveChangesAsync(stopping);
+            }
+            else
+            {
+                // New required scopes may narrow the connection: the check of the flows that read it at "full" and the
+                // save run under the gate that saving a definition holds, so no save lands in between (S-046).
+                await _useGate.RunAsync(
+                    async () =>
+                    {
+                        await RedeemAsync(pending, answer, stopping);
+                        return await _unitOfWork.SaveChangesAsync(stopping);
+                    },
+                    stopping);
+            }
+
             if (_grantedAccessToken is { } accessToken && _grantedConnection is { } granted)
             {
                 _accessTokens.Remember(pending.ConnectionId, accessToken, granted.Version);
@@ -131,6 +153,17 @@ internal sealed partial class CompleteAuthorization(
         }
 
         var settings = appDetails?.Settings ?? connection.Settings;
+
+        // A flow saved at "full" after a re-authorization back to basic started, while the connection still granted the
+        // scope, would be left without it (REQ-007): nothing is redeemed, the owner changes that flow first.
+        if (pending.Reconfiguration is { } reconfiguration
+            && !profile.GetRequiredScopes(settings, CalendarDetail.Full).IsSubsetOf(reconfiguration.RequiredScopes)
+            && await _usage.ListFullDetailReadersAsync(connection.Id, cancellationToken) is [_, ..] readers)
+        {
+            Refuse(pending, AuthorizationFailureReason.FullDetailInUse, string.Join(", ", readers.Select(reader => reader.Name)));
+            return;
+        }
+
         var secret = appDetails is null ? connection.ClientSecret : appDetails.ClientSecret;
         var verifier = Unprotect(CredentialKind.PkceVerifier, pending.PkceVerifier);
         var plainSecret = secret is { } protectedSecret ? Unprotect(CredentialKind.ClientSecret, protectedSecret) : null;

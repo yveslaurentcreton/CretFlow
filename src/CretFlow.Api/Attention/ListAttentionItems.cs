@@ -37,13 +37,19 @@ internal sealed record DescribedAttentionItem(AttentionItem Item, AttentionItemD
 // SubjectName is null for a subject that no longer exists. Explanation, ExplanationAction and GuideSection explain the
 // provider's code where the part knows it. FailedItems lists a flow's abandoned items while its flow.itemFailed is open;
 // HeldRemovals lists the links whose removal the guard holds, by series, while its flow.removalsHeld is open.
+// TargetCalendar names the missing calendar and its connection while a flow.targetCalendarMissing is open.
 internal sealed record AttentionItemDescription(
     string? SubjectName,
     string? Explanation,
     string? ExplanationAction,
     string? GuideSection,
     IReadOnlyList<AbandonedItem>? FailedItems = null,
-    IReadOnlyList<HeldRemovalGroup>? HeldRemovals = null);
+    IReadOnlyList<HeldRemovalGroup>? HeldRemovals = null,
+    TargetCalendar? TargetCalendar = null);
+
+// The target calendar a flow.targetCalendarMissing names, from the flow's definition as it is now: the calendar's name
+// and the Google connection that writes to it, with its label (null for a connection that is gone).
+internal sealed record TargetCalendar(string? Name, Guid? ConnectionId, string? ConnectionLabel);
 
 // One abandoned item of a flow: the code of its last failure (a step and a type, or a provider's code; never content)
 // and the start of its event when a run knew it.

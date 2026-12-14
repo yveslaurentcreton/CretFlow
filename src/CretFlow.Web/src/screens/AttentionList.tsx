@@ -6,6 +6,8 @@ import { t, type MessageKey } from '../messages/messages';
 const kindTitles: Record<string, MessageKey> = {
   'connection.reauthorizationRequired': 'attention.kind.reauthorizationRequired',
   'connection.secretExpiresSoon': 'attention.kind.secretExpiresSoon',
+  'flow.targetCalendarMissing': 'attention.kind.targetCalendarMissing',
+  'flow.definitionNotRunnable': 'attention.kind.definitionNotRunnable',
 };
 
 const reasons: Record<string, MessageKey> = {
@@ -16,6 +18,8 @@ const reasons: Record<string, MessageKey> = {
   keysMissing: 'attention.reason.keysMissing',
   secretExpiresSoon: 'attention.reason.secretExpiresSoon',
   secretExpired: 'attention.reason.secretExpired',
+  targetCalendarMissing: 'attention.reason.targetCalendarMissing',
+  definitionNotRunnable: 'attention.reason.definitionNotRunnable',
 };
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });

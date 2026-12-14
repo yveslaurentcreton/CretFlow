@@ -8,6 +8,7 @@ internal static class SchedulerServiceCollectionExtensions
     {
         services.AddSingleton<RunSlots>();
         services.AddScoped<ScheduleDueFlows>();
+        services.AddScoped<ResumeFlowsForConnections>();
         services.AddScoped<RunFlowNow>();
         services.AddHostedService<FlowScheduler>();
         return services;

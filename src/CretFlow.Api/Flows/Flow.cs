@@ -93,7 +93,8 @@ internal sealed class Flow
         ClearPause();
     }
 
-    // A run that stopped: re-authorization needed, Google usage limit, target calendar missing, removals held.
+    // A run that stopped: re-authorization needed, Google usage limit, target calendar missing, removals held, a
+    // definition that cannot run.
     public void Pause(PauseReason reason, DateTime now)
     {
         Require(FlowTransition.Pause, FlowState.Active);
@@ -242,6 +243,9 @@ internal enum PauseReason
     SourceReauthorization,
     TargetReauthorization,
     TargetCalendarMissing,
+
+    // A run found that the stored definition cannot run, for example a node type that is gone (S-046).
+    DefinitionNotRunnable,
 }
 
 internal enum DeletionChoice

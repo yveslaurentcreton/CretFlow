@@ -849,6 +849,9 @@ function PauseNotice({ reason, sourceId, targetId, connections, pausedAt }: Paus
     case 'googleQuota':
       body = 'flows.pause.googleQuota.body';
       break;
+    case 'definitionNotRunnable':
+      body = 'flows.pause.definitionNotRunnable.body';
+      break;
   }
 
   const connection = reason === 'sourceReauthorization' ? sourceId : targetId;

@@ -5,8 +5,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace CretFlow.Api.Runs;
 
-// Resumes a flow that a run paused for Google's usage limit or for its missing target calendar (REQ-017, REQ-045): the
-// flow is active again and due now, and its usage-limit item is resolved in the same save. Any other flow answers
+// Resumes a flow that a run paused for Google's usage limit, for its missing target calendar or for a definition that
+// cannot run (REQ-017, REQ-045, S-046): the flow is active again and due now, and its pause's item is resolved in the
+// same save. A run that finds the cause still there reopens that same item. Any other flow answers
 // notPaused, since its pause has a way out of its own (a re-authorization, the removals' confirmation) or it is not
 // paused. A save that loses to another writer of the flow is tried once more on fresh data.
 internal sealed partial class ResumeFlow(
@@ -33,7 +34,7 @@ internal sealed partial class ResumeFlow(
             return new RetrySetOutcome.NotFound();
         }
 
-        if (flow is not { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing })
+        if (flow is not { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing or PauseReason.DefinitionNotRunnable })
         {
             _unitOfWork.DiscardChanges();
             return new RetrySetOutcome.NotPaused(flow.State, flow.PauseReason);
@@ -186,7 +187,7 @@ internal static class RetrySetEndpoints
         RetrySetOutcome.Changed => TypedResults.NoContent(),
         RetrySetOutcome.NotFound => TypedResults.NotFound(),
         RetrySetOutcome.NotPaused notPaused => TypedResults.Problem(
-            title: "Only a flow paused for Google's usage limit or a missing target calendar can be resumed here.",
+            title: "Only a flow paused for Google's usage limit, a missing target calendar or a definition that cannot run can be resumed here.",
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?>
             {

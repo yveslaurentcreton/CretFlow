@@ -194,7 +194,10 @@ internal sealed class GoogleMirrorApply(
 
     // A 404 that may mean the calendar is gone: on the read of an event that a 409 has just shown to exist, or on a delete.
     // The calendar is read with the method its calendar access allows: not found stops the run, found gives the outcome
-    // the caller names, and anything else fails the item for the retry.
+    // the caller names. The read is sent as every other request is (S-046): a rate limit waits against the run's budget
+    // and reads again, and a 401 gets one fresh token, shared with the item's other requests. A refusal fails the item
+    // with Google's status and reason, and anything else (a 5xx the handler already repeated, no answer) with
+    // google.unavailable, for the retry.
     private async Task<ApplyOutcome> UnexplainedNotFoundAsync(ApplyOutcome calendarFound, CancellationToken cancellationToken)
     {
         if (await _calendarAccess.FindCalendarAccessAsync(_request.ConnectionId, cancellationToken) is not { } access)
@@ -202,13 +205,44 @@ internal sealed class GoogleMirrorApply(
             return new ApplyOutcome.Failed(GoogleMirrorCodes.NotConnected);
         }
 
-        var calendar = await _calendars.GetCalendarAsync(_accessToken!, _settings.CalendarId, access, cancellationToken);
-        return calendar switch
+        while (true)
         {
-            GoogleCalendarAnswer.NotFound => new ApplyOutcome.Stop(StopReason.TargetCalendarMissing),
-            GoogleCalendarAnswer.Calendar => calendarFound,
-            _ => new ApplyOutcome.Failed(GoogleMirrorCodes.Unavailable),
-        };
+            if (_accessToken is null && Token(await _context.Tokens.GetAccessTokenAsync(_request.ConnectionId, cancellationToken)) is { } noToken)
+            {
+                return noToken;
+            }
+
+            var calendar = await _calendars.GetCalendarAsync(_accessToken!, _settings.CalendarId, access, cancellationToken);
+            switch (calendar)
+            {
+                case GoogleCalendarAnswer.NotFound:
+                    return new ApplyOutcome.Stop(StopReason.TargetCalendarMissing);
+                case GoogleCalendarAnswer.Calendar:
+                    return calendarFound;
+                case GoogleCalendarAnswer.Unavailable { RateLimited: true }:
+                    var wait = Backoff();
+                    if (!await _context.WaitForThrottleAsync(wait < MinimumThrottleWait ? MinimumThrottleWait : wait, cancellationToken))
+                    {
+                        return new ApplyOutcome.Stop(StopReason.ThrottleBudgetSpent);
+                    }
+
+                    continue;
+                case GoogleCalendarAnswer.Refused { StatusCode: 401 } when !_refreshed:
+                    _refreshed = true;
+                    var refused = _accessToken!;
+                    _accessToken = null;
+                    if (Token(await _context.Tokens.GetFreshAccessTokenAsync(_request.ConnectionId, refused, cancellationToken)) is { } noFreshToken)
+                    {
+                        return noFreshToken;
+                    }
+
+                    continue;
+                case GoogleCalendarAnswer.Refused refusedRead:
+                    return new ApplyOutcome.Failed(GoogleMirrorCodes.Status(refusedRead.StatusCode, refusedRead.Reason));
+                default:
+                    return new ApplyOutcome.Failed(GoogleMirrorCodes.Unavailable);
+            }
+        }
     }
 
     // One request with what every request needs: a token, the pacer before a write, a wait and the same request again
