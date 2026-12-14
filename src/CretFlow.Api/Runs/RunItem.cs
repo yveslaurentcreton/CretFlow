@@ -47,7 +47,20 @@ internal sealed class RunItem
 
     public string? ErrorCode { get; set; }
 
+    // Why the item happened, as a code the activity screen turns into words (RunItemNotes); null for an item of the
+    // source's own change.
+    public string? Note { get; set; }
+
     public List<RunItemField> Fields { get; private set; } = [];
+}
+
+// The notes of the target check (S-048): a mirror written again after it was deleted in Google, written over after it
+// was edited in Google, and an event of the flow that no link followed, removed.
+internal static class RunItemNotes
+{
+    public const string DeletedInGoogle = "deletedInGoogle";
+    public const string EditedInGoogle = "editedInGoogle";
+    public const string Orphan = "orphan";
 }
 
 internal enum RunItemAction

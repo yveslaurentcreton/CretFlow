@@ -140,4 +140,8 @@ internal static class RunNotes
     public const string DeltaRejected = "deltaRejected";
     public const string RemovalsHeld = "removalsHeld";
     public const string DefinitionNotRunnable = "definitionNotRunnable";
+
+    // The target check found more events tagged as the flow's mirrors without a link than the guard allows, with the
+    // run's other removals, and removed none of them (S-048).
+    public const string OrphansKept = "orphansKept";
 }

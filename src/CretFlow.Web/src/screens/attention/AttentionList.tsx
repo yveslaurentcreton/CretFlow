@@ -11,7 +11,7 @@ import { KeepRestDialog, type DeletionOutcome } from '../flows/FlowDeletion';
 import { FailedNotice } from '../flows/parts';
 import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type Later } from './actions';
 import { formatEventStart, HeldEventList, HeldRemovalsDialog, heldCount } from './HeldRemovals';
-import { describeItem, flowKinds, subjectHref, withNodes } from './kinds';
+import { correctedOnTheFlow, describeItem, flowKinds, subjectHref, withNodes } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
 
 // The open attention items on the overview (REQ-048), in the concept's list: for each, what happened, what CretFlow
@@ -362,7 +362,7 @@ function FailedItems({ items }: { items: FailedItem[] }) {
 type ActionsProps = Pick<RowProps, 'item' | 'busy' | 'onAct' | 'onDialog'> & { known: boolean; disabled: boolean };
 
 // The item's actions, by the kinds the API names; an action this screen does not know is left out, and an item without
-// a known action links to its subject.
+// a known action links to its subject, as does one whose cause the owner corrects on the flow's page.
 function Actions({ item, known, busy, disabled, onAct, onDialog }: ActionsProps) {
   const buttons: ReactNode[] = [];
   let primaryGiven = false;
@@ -414,7 +414,7 @@ function Actions({ item, known, busy, disabled, onAct, onDialog }: ActionsProps)
   }
 
   const href = subjectHref(item);
-  if ((buttons.length === 0 || !known) && href !== null && item.subject.label !== null) {
+  if ((buttons.length === 0 || !known || correctedOnTheFlow.has(item.kind)) && href !== null && item.subject.label !== null) {
     buttons.push(
       <Link key="open" className="btn sm" href={href}>
         {t(item.subject.kind === 'connection' ? 'attention.action.openConnection' : 'attention.action.openFlow')}

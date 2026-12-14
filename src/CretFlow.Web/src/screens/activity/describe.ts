@@ -209,9 +209,9 @@ export function describeItem(item: RunItem, timeZone: string): string {
     case 'created':
       return t('activity.sentence.created', { subject });
     case 'updated':
-      return describeUpdate(item, timeZone);
+      return item.note === 'editedInGoogle' ? t('activity.sentence.editedInGoogle', { subject }) : describeUpdate(item, timeZone);
     case 'removed':
-      return t('activity.sentence.removed', { subject });
+      return item.note === 'orphan' ? t('activity.sentence.orphanRemoved') : t('activity.sentence.removed', { subject });
     case 'retired':
       return t('activity.sentence.retired', { subject });
     case 'recreated':
@@ -326,7 +326,8 @@ export function outcomeOf(outcome: RunOutcome): { text: string; tone: Tone } {
   return { text: t(known.key), tone: known.tone };
 }
 
-// Why a run ended as it did, for the outcomes that need a word; null for a run that did its work.
+// Why a run ended as it did, for the outcomes that need a word, and the orphans a check left (S-048); null for a run
+// that did its work.
 export function runExplanation(run: Pick<Run, 'outcome' | 'note' | 'nodes'>): string | null {
   switch (run.outcome) {
     case 'failed': {
@@ -342,7 +343,7 @@ export function runExplanation(run: Pick<Run, 'outcome' | 'note' | 'nodes'>): st
       return run.note === null ? t('activity.explain.readFailed') : t('activity.explain.readFailedBecause', { reason: failureReason(run.note) });
     }
     case 'failedItems':
-      return t('activity.explain.failedItems');
+      return run.note === 'orphansKept' ? `${t('activity.explain.failedItems')} ${t('activity.explain.orphansKept')}` : t('activity.explain.failedItems');
     case 'held':
       return t('activity.explain.held');
     case 'paused': {
@@ -353,6 +354,9 @@ export function runExplanation(run: Pick<Run, 'outcome' | 'note' | 'nodes'>): st
       return t('activity.explain.throttled');
     case 'interrupted':
       return t('activity.explain.interrupted');
+    case 'succeeded':
+      // The target check left orphans above the guard for the owner (S-048).
+      return run.note === 'orphansKept' ? t('activity.explain.orphansKept') : null;
     default:
       return null;
   }

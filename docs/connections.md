@@ -111,7 +111,9 @@ events to:
 
 **Skip for now** leaves the connection without a target; **Choose calendar**
 on its row opens the same step later, and also changes the target of a
-connection that has one. A re-authorization keeps the target calendar.
+connection that has one. That target is what a new flow writes to: a flow
+keeps the calendar it was created with. A re-authorization keeps the target
+calendar.
 
 ## Rename and remove
 

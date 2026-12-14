@@ -43,6 +43,8 @@ internal sealed record RunCountsResponse(int Read, int Created, int Updated, int
 // Outcome is null for a node the run did not reach.
 internal sealed record RunNodeResponse(string NodeId, int Position, RunCountsResponse Counts, long DurationMilliseconds, string? Outcome);
 
+// Note says why an item happened when it was not the source's own change: deletedInGoogle, editedInGoogle or orphan
+// (S-048); null otherwise.
 internal sealed record RunItemResponse(
     Guid Id,
     Guid RunId,
@@ -54,6 +56,7 @@ internal sealed record RunItemResponse(
     string? Title,
     DateTime? EventStart,
     string? ErrorCode,
+    string? Note,
     IReadOnlyList<RunItemFieldResponse> Fields);
 
 // Field is time, title, location or responseState. Time is an ISO 8601 interval in UTC, or of dates for an all-day

@@ -66,23 +66,51 @@ the connection's item. It also counts the healthy flows and the disabled ones.
 
 The header has the state, the **Enabled** switch and **Run now**. Below it are
 the facts (source, target, window, last re-baseline, version and counts) and
-the settings, which **Save** stores as a new version.
+the settings, which **Save** stores as a new version. The page reads only its
+own flow, again every 5 seconds while a run is under way and every 30 seconds
+otherwise.
+
+- **Name** renames the flow with the next **Save**, with the same rule as
+  when it was created (1 to 60 characters). The name is not part of the
+  settings: a rename alone keeps the version. The flows list, the overview and
+  the connections' **Used by** show the new name; runs keep the name they ran
+  under.
+- Once a flow has put events on Google, its Microsoft 365 connection, its
+  Google connection and its target calendar stay as they are, and the page
+  shows them as text. To mirror another calendar, delete the flow and create a
+  new one: a flow moved to another calendar would leave its events behind in
+  the old one, where it could no longer remove them. This holds whether the
+  flow is enabled, paused or disabled; a flow that has written nothing yet can
+  still be changed.
 
 - **Run now** starts a run at once. It is not available while a run is under
   way, or while the flow is disabled or paused. When four flows are running
   already, CretFlow says so; try again a minute later.
 - A paused flow shows the reason and, where CretFlow can resolve it from
   here, the action: **Re-authorize** for a connection that must be signed in
-  again; **Choose a calendar** and then **Try again** for a missing target
-  calendar; **Remove them** and **Keep them** for removals held by the
+  again; **Try again** for a missing target calendar, once you have restored
+  it in Google (to mirror into another calendar, delete the flow and create a
+  new one); **Remove them** and **Keep them** for removals held by the
   mass-deletion guard, with the same confirmation as on the Overview; and
-  **Resume** after Google's usage limit.
+  **Resume** after Google's usage limit or after settings that could not run.
+- A flow paused because one of its connections must be signed in again
+  resumes by itself within seconds of the re-authorization and continues
+  where it stopped; nothing is mirrored twice. A flow whose saved settings
+  cannot run (for example a step that no longer exists) pauses after one
+  failed run with an attention item; correct the settings and choose
+  **Resume**.
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which
   then asks for `Calendars.Read`.
 - When the flow was changed elsewhere since you opened it, the save is
   refused; **Reload** shows the current settings.
+- An attention item of a flow can always be answered, whatever the flow's
+  state: "Remove them" and "Keep them" for held removals, **Retry** for
+  abandoned items and **Resume** for the Google usage limit also work on a
+  disabled flow, which stays disabled and applies the decision when you
+  enable it again. Deleting a flow with **Remove its events from Google**
+  closes its items, since there is nothing left to decide.
 
 ## What needs your attention
 
@@ -97,6 +125,7 @@ is read again every 30 seconds.
 | Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
+| Events left on Google | The daily check found more events tagged as this flow's mirrors without a link than the guard allows, and removed none. There is no button: delete the ones you do not need in Google Calendar, and the next check that finds no more than the limit removes the rest and closes the item. |
 | Connection needs re-authorization | **Re-authorize** opens the connection's sign-in. |
 | Client secret expires | **Update secret** opens the connection's secret. |
 
@@ -124,7 +153,9 @@ and nothing is deleted until you choose and select **Delete**.
   pace Google allows; the flow shows **Removing events: 25 left** meanwhile.
 - **Keep the events on Google as ordinary events**: the flow is deleted at
   once (an enabled flow is switched off first), and its events stay as they
-  are. No flow changes or removes them afterwards.
+  are. No flow changes or removes them afterwards. A new flow for the same
+  calendar later makes new copies beside them, and the kept events no longer
+  follow changes.
 
 A flow cannot be deleted while it runs; try again when the run has ended.
 When the removal stops, for example because the Google connection must be

@@ -58,6 +58,15 @@ internal sealed class AttentionItem
         return true;
     }
 
+    // The condition the owner's action resolved has come back without ever clearing, so it is the same condition: the
+    // item is open again, last seen now, and keeps when it was first seen (REQ-048). The caller makes sure no other item
+    // of its kind and subject is open.
+    public void Reopen(DateTime now)
+    {
+        ResolvedAt = null;
+        LastSeenAt = now > LastSeenAt ? now : LastSeenAt;
+    }
+
     public bool Resolve(DateTime now)
     {
         if (!IsOpen)
@@ -103,9 +112,21 @@ internal static class AttentionKinds
     // A flow paused by Google's quotaExceeded; resolved by resumeFlow (REQ-045).
     public const string FlowGoogleUsageLimit = "flow.googleUsageLimit";
 
+    // A flow paused because its target calendar is gone in Google (REQ-014). Its action resumeFlow resolves it and tries
+    // again; a run that finds the calendar still missing pauses again and reopens this same item.
+    public const string FlowTargetCalendarMissing = "flow.targetCalendarMissing";
+
+    // A flow paused because its stored definition cannot run, such as a node type that is gone (S-046). The owner
+    // corrects the definition and resumes the flow, which resolves it; a run that still cannot run reopens it.
+    public const string FlowDefinitionNotRunnable = "flow.definitionNotRunnable";
+
     // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
     // (REQ-018).
     public const string FlowDeletionIncomplete = "flow.deletionIncomplete";
+
+    // The target check left the flow's orphans on the target because they were above the guard's threshold with the
+    // run's other removals (S-048). No action: resolved by the next check that no longer finds too many.
+    public const string FlowOrphansKept = "flow.orphansKept";
 }
 
 // What an item says beyond its kind: the reason and the provider's code and OAuth error value as sent (with the stage

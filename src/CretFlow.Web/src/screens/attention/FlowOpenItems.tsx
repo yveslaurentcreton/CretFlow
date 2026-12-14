@@ -1,6 +1,6 @@
 import type { PauseReason } from '../../api/flows';
-import { Icon } from '../../app/Icon';
-import { t } from '../../messages/messages';
+import { Icon, type IconName } from '../../app/Icon';
+import { t, type MessageKey } from '../../messages/messages';
 import { laterOf, laterText, type FlowActionKind, type Later } from './actions';
 import { FlowPauseActions } from './FlowPauseActions';
 import { flowKinds } from './kinds';
@@ -21,6 +21,22 @@ type Props = {
 const reasonOfKind: Record<string, PauseReason> = {
   [flowKinds.removalsHeld]: 'removalsHeld',
   [flowKinds.googleUsageLimit]: 'googleQuota',
+  [flowKinds.targetCalendarMissing]: 'targetCalendarMissing',
+  [flowKinds.definitionNotRunnable]: 'definitionNotRunnable',
+};
+
+const titles: Record<string, MessageKey> = {
+  [flowKinds.removalsHeld]: 'flows.openItem.removalsHeld',
+  [flowKinds.googleUsageLimit]: 'flows.openItem.googleUsageLimit',
+  [flowKinds.targetCalendarMissing]: 'flows.openItem.targetCalendarMissing',
+  [flowKinds.definitionNotRunnable]: 'flows.openItem.definitionNotRunnable',
+};
+
+const icons: Record<string, IconName> = {
+  [flowKinds.removalsHeld]: 'shield',
+  [flowKinds.googleUsageLimit]: 'clock',
+  [flowKinds.targetCalendarMissing]: 'calendar',
+  [flowKinds.definitionNotRunnable]: 'alert',
 };
 
 // The open items of a flow that its pause notice does not show, because the flow is disabled or paused for another
@@ -39,13 +55,12 @@ export function FlowOpenItems({ flowId, flowName, flow, busy, disabled, onAct, o
     .filter((entry) => entry.later !== null);
 
   return open.map(({ item, later }) => {
-    const held = item.kind === flowKinds.removalsHeld;
     const count = item.details.count ?? 0;
     return (
       <div className="banner warn notice-block flow-pause flow-open-item" role="status" key={item.id}>
-        <Icon name={held ? 'shield' : 'clock'} />
+        <Icon name={icons[item.kind] ?? 'alert'} />
         <div className="grow">
-          <b>{held ? t('flows.openItem.removalsHeld', { count }) : t('flows.openItem.googleUsageLimit')}</b>
+          <b>{t(titles[item.kind] ?? 'flows.openItem.googleUsageLimit', { count })}</b>
           <p>{laterText(later)}</p>
         </div>
         <FlowPauseActions

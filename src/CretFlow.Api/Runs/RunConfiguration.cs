@@ -35,6 +35,17 @@ internal sealed class LinkConfiguration : IEntityTypeConfiguration<Link>
     }
 }
 
+internal sealed class RemovedMirrorConfiguration : IEntityTypeConfiguration<RemovedMirror>
+{
+    public void Configure(EntityTypeBuilder<RemovedMirror> builder)
+    {
+        builder.ToTable("RemovedMirrors");
+        builder.HasKey(removed => new { removed.FlowId, removed.SourceKey });
+        builder.Property(removed => removed.SourceKey).HasMaxLength(LinkConfiguration.SourceKeyMaximumLength);
+        builder.HasOne<Flow>().WithMany().HasForeignKey(removed => removed.FlowId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class RetryItemConfiguration : IEntityTypeConfiguration<RetryItem>
 {
     public void Configure(EntityTypeBuilder<RetryItem> builder)
@@ -102,6 +113,7 @@ internal sealed class RunItemConfiguration : IEntityTypeConfiguration<RunItem>
         builder.Property(item => item.NodeId).HasMaxLength(RunNode.NodeIdMaximumLength);
         builder.Property(item => item.SourceKeyHash).HasMaxLength(SourceKeyHashLength);
         builder.Property(item => item.ErrorCode).HasMaxLength(RunItem.ErrorCodeMaximumLength);
+        builder.Property(item => item.Note).HasMaxLength(Run.NoteMaximumLength);
         builder.HasIndex(item => new { item.RunId, item.Position });
 
         // The history of one appointment lists its link's items across runs (REQ-080, S-028).

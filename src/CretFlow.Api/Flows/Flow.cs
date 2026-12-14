@@ -62,16 +62,10 @@ internal sealed class Flow
     // Created disabled at version 1: the owner enables it after reviewing it (REQ-015).
     public static Flow Create(Guid id, string name, FlowDefinition definition, DateTime now)
     {
-        var trimmed = name.Trim();
-        if (trimmed.Length is 0 or > NameMaximumLength)
-        {
-            throw new ArgumentException($"A flow's name has 1 to {NameMaximumLength} characters.", nameof(name));
-        }
-
         return new Flow
         {
             Id = id,
-            Name = trimmed,
+            Name = CheckedName(name),
             State = FlowState.Disabled,
             DefinitionJson = definition.ToJson(),
             DefinitionVersion = 1,
@@ -93,7 +87,8 @@ internal sealed class Flow
         ClearPause();
     }
 
-    // A run that stopped: re-authorization needed, Google usage limit, target calendar missing, removals held.
+    // A run that stopped: re-authorization needed, Google usage limit, target calendar missing, removals held, a
+    // definition that cannot run.
     public void Pause(PauseReason reason, DateTime now)
     {
         Require(FlowTransition.Pause, FlowState.Active);
@@ -171,6 +166,14 @@ internal sealed class Flow
         return earlier;
     }
 
+    // The owner renames the flow (S-054), by the rule of its creation. The name is not part of the definition, so the
+    // definition keeps its version and no earlier version is kept; a run keeps the name it ran under.
+    public void Rename(string name)
+    {
+        Require(FlowTransition.SaveDefinition, FlowState.Disabled, FlowState.Active, FlowState.Paused);
+        Name = CheckedName(name);
+    }
+
     // The end of a run, in any state: a run that paused the flow, or one the owner disabled meanwhile, still ends.
     public void RecordRun(DateTime finishedAt, bool succeeded, DateTime nextDueAt)
     {
@@ -202,6 +205,17 @@ internal sealed class Flow
             LastRebaselineAt = at;
             NextRebaselineAt = nextRebaselineAt;
         }
+    }
+
+    private static string CheckedName(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length is 0 or > NameMaximumLength)
+        {
+            throw new ArgumentException($"A flow's name has 1 to {NameMaximumLength} characters.", nameof(name));
+        }
+
+        return trimmed;
     }
 
     private void Require(FlowTransition transition, params FlowState[] allowed)
@@ -242,6 +256,9 @@ internal enum PauseReason
     SourceReauthorization,
     TargetReauthorization,
     TargetCalendarMissing,
+
+    // A run found that the stored definition cannot run, for example a node type that is gone (S-046).
+    DefinitionNotRunnable,
 }
 
 internal enum DeletionChoice

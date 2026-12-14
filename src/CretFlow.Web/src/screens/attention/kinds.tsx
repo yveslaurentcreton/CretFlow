@@ -28,7 +28,13 @@ export const flowKinds = {
   itemFailed: 'flow.itemFailed',
   googleUsageLimit: 'flow.googleUsageLimit',
   deletionIncomplete: 'flow.deletionIncomplete',
+  targetCalendarMissing: 'flow.targetCalendarMissing',
+  definitionNotRunnable: 'flow.definitionNotRunnable',
+  orphansKept: 'flow.orphansKept',
 } as const;
+
+// The kinds whose cause the owner corrects on the flow's page, so the list links to it beside the item's action.
+export const correctedOnTheFlow: ReadonlySet<string> = new Set<string>([flowKinds.targetCalendarMissing, flowKinds.definitionNotRunnable]);
 
 const reasons: Record<string, MessageKey> = {
   grantRejected: 'attention.reason.grantRejected',
@@ -125,6 +131,33 @@ export function describeItem(item: AttentionItem, later: Later = null): Describe
         code: item.details.providerCode,
         known: true,
       };
+    case flowKinds.targetCalendarMissing: {
+      const calendar = item.targetCalendar ?? null;
+      const named = calendar !== null && calendar.name !== null && calendar.connectionLabel !== null;
+      return {
+        tone: 'warn',
+        icon: 'calendar',
+        title: title(item, 'attention.flow.targetCalendarMissing.title'),
+        body: [
+          named
+            ? t('attention.flow.targetCalendarMissing.body', { calendar: calendar.name ?? '', connection: calendar.connectionLabel ?? '' })
+            : t('attention.flow.targetCalendarMissing.bodyUnnamed'),
+        ],
+        next: t('attention.flow.targetCalendarMissing.next'),
+        code: null,
+        known: true,
+      };
+    }
+    case flowKinds.definitionNotRunnable:
+      return {
+        tone: 'warn',
+        icon: 'alert',
+        title: title(item, 'attention.flow.definitionNotRunnable.title'),
+        body: [t('attention.flow.definitionNotRunnable.body')],
+        next: t('attention.flow.definitionNotRunnable.next'),
+        code: null,
+        known: true,
+      };
     case flowKinds.deletionIncomplete:
       return {
         tone: 'warn',
@@ -133,6 +166,17 @@ export function describeItem(item: AttentionItem, later: Later = null): Describe
         body: [count === 1 ? t('attention.flow.deletionIncomplete.bodyOne') : t('attention.flow.deletionIncomplete.body', { count: count ?? 0 })],
         next: t('attention.flow.deletionIncomplete.next'),
         code: item.details.reason,
+        known: true,
+      };
+    case flowKinds.orphansKept:
+      // No action (S-048): the next daily check that no longer finds too many resolves it.
+      return {
+        tone: 'warn',
+        icon: 'shield',
+        title: title(item, 'attention.flow.orphansKept.title', { count: count ?? 0 }),
+        body: [t('attention.flow.orphansKept.body', { count: count ?? 0, threshold: item.details.threshold ?? 0 })],
+        next: t('attention.flow.orphansKept.next'),
+        code: null,
         known: true,
       };
     case 'connection.reauthorizationRequired':

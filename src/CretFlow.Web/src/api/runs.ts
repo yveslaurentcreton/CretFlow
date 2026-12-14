@@ -42,6 +42,8 @@ export type RunItem = {
   title: string | null;
   eventStart: string | null;
   errorCode: string | null;
+  // Why the item happened when it was not the source's own change (S-048): editedInGoogle, deletedInGoogle or orphan.
+  note: string | null;
   fields: RunItemField[];
 };
 

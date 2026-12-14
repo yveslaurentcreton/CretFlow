@@ -94,6 +94,31 @@ const deletion = item({
   actions: [flowAction('retryDeletion', oldFlow), flowAction('keepRemaining', oldFlow)],
 });
 
+const calendarMissing = item({
+  id: '00000000-0000-0000-0000-0000000000a8',
+  kind: 'flow.targetCalendarMissing',
+  subject: { kind: 'flow', id: fabrikamFlow, label: 'Fabrikam to Clients' },
+  details: { ...noDetails, reason: 'targetCalendarMissing' },
+  action: flowAction('resumeFlow', fabrikamFlow),
+  actions: [flowAction('resumeFlow', fabrikamFlow)],
+  targetCalendar: { name: 'Clients', connectionId: googleId, connectionLabel: 'Fabrikam Google' },
+});
+
+const notRunnable = item({
+  id: '00000000-0000-0000-0000-0000000000a9',
+  kind: 'flow.definitionNotRunnable',
+  subject: { kind: 'flow', id: northwindFlow, label: 'Northwind Traders to Clients' },
+  details: { ...noDetails, reason: 'definitionNotRunnable' },
+  action: flowAction('resumeFlow', northwindFlow),
+  actions: [flowAction('resumeFlow', northwindFlow)],
+});
+
+const orphans = item({
+  id: '00000000-0000-0000-0000-0000000000aa',
+  kind: 'flow.orphansKept',
+  details: { ...noDetails, reason: 'orphansKept', count: 23, threshold: 20 },
+});
+
 const reauthorization = item({
   id: '00000000-0000-0000-0000-0000000000a5',
   kind: 'connection.reauthorizationRequired',
@@ -275,6 +300,24 @@ describe('Attention list', () => {
       href: `/flows/${northwindFlow}`,
     },
     {
+      name: 'render_TargetCalendarMissing_NamesTheCalendarAndConnectionAndOffersResumeAndTheFlow',
+      item: calendarMissing,
+      title: 'Fabrikam to Clients: target calendar missing',
+      body: 'The Google calendar Clients on the connection Fabrikam Google no longer exists. CretFlow paused the flow and wrote nothing elsewhere.',
+      next: 'Restore the calendar in Google, then resume. To mirror into another calendar instead, delete this flow and create a new one. If the calendar is still missing, the flow pauses again and this item comes back.',
+      actions: ['Resume', 'Open flow'],
+      href: `/flows/${fabrikamFlow}`,
+    },
+    {
+      name: 'render_DefinitionNotRunnable_SaysWhatToCorrectAndOffersResumeAndTheFlow',
+      item: notRunnable,
+      title: 'Northwind Traders to Clients: settings cannot run',
+      body: 'The flow’s saved settings cannot run, for example because a step they use no longer exists. CretFlow paused the flow after one failed run.',
+      next: 'Open the flow and correct its settings, then resume. If they still cannot run, the flow pauses again and this item comes back.',
+      actions: ['Resume', 'Open flow'],
+      href: `/flows/${northwindFlow}`,
+    },
+    {
       name: 'render_DeletionIncomplete_ShowsTitleBodyFirstAndLastSeenAndActions',
       item: deletion,
       title: 'Old flow: deletion incomplete',
@@ -282,6 +325,15 @@ describe('Attention list', () => {
       next: 'Retry to remove them again, for example once the Google connection is signed in again, or keep the rest: the flow is deleted and those events stay on Google.',
       actions: ['Retry', 'Keep the rest'],
       href: `/flows/${oldFlow}`,
+    },
+    {
+      name: 'render_OrphansKept_ShowsTitleBodyFirstAndLastSeenAndOnlyTheLinkToItsFlow',
+      item: orphans,
+      title: 'Contoso to Clients: 23 events left on Google',
+      body: 'The daily check found 23 events on Google tagged as mirrors of this flow that CretFlow no longer follows. Removing them, with the other removals of the same run, would go above the guard’s limit of 20, so CretFlow left all of them on Google.',
+      next: 'Delete the ones you do not need in Google Calendar. Once no more than the limit are left, the next daily check removes the rest and this item closes.',
+      actions: ['Open flow'],
+      href: `/flows/${contosoFlow}`,
     },
     {
       name: 'render_ReauthorizationRequired_ShowsTitleBodyFirstAndLastSeenAndActions',
@@ -548,6 +600,8 @@ describe('Attention actions', () => {
   it.each([
     { name: 'retryItems_Clicked_PostsAtOnce', shown: failed, label: 'Retry now', path: `POST /api/flows/${fabrikamFlow}/retry-items/retry`, status: 204, done: 'CretFlow tries the events again at the flow’s next run.' },
     { name: 'resumeFlow_Clicked_PostsAtOnce', shown: quota, label: 'Resume', path: `POST /api/flows/${northwindFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
+    { name: 'resumeFlow_TargetCalendarMissing_PostsAtOnce', shown: calendarMissing, label: 'Resume', path: `POST /api/flows/${fabrikamFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
+    { name: 'resumeFlow_DefinitionNotRunnable_PostsAtOnce', shown: notRunnable, label: 'Resume', path: `POST /api/flows/${northwindFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
     { name: 'retryDeletion_Clicked_PostsAtOnce', shown: deletion, label: 'Retry', path: `POST /api/flows/${oldFlow}/deletion/retry`, status: 202, done: 'CretFlow is removing the remaining events again.' },
   ])('$name', async ({ shown, label, path, status, done }) => {
     // Arrange
@@ -736,6 +790,28 @@ describe('Attention actions', () => {
     expect(does).toBe('Remove them: the flow stays disabled. When it runs again after you enable it, it deletes these 5 events from your Google calendar. Your appointments in Microsoft 365 are not touched.');
     expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('Answered. The flow stays disabled; when it runs again, it removes the 5 events from Google.');
+  });
+
+  it('resumeFlow_TargetCalendarMissingOfADisabledFlow_SaysTheFlowStaysDisabled', async () => {
+    // Arrange
+    let items = [calendarMissing];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ id: fabrikamFlow, state: 'disabled' })] } },
+      [`POST /api/flows/${fabrikamFlow}/resume`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    const found = row(page, /target calendar missing/);
+    expect(found.querySelector('.attention-notice')?.textContent).toContain('The flow is disabled.');
+
+    // Act
+    await click(button(found, 'Resume'));
+
+    // Assert
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('Answered. The flow stays disabled; it writes to Google again once you enable it.');
   });
 
   it('resumeFlow_FlowPausedForAnotherReason_SaysTheFlowStaysPaused', async () => {
@@ -929,35 +1005,36 @@ describe('Top bar and sidebar', () => {
 });
 
 describe('Flow page pause notice', () => {
+  // The flow page reads only its own flow (S-054), which answers its list line's fields as well.
+  const flowDetail = (line: Record<string, unknown>) => ({
+    status: 200,
+    body: {
+      ...line,
+      connectionsFixed: true,
+      version: 3,
+      definition: {
+        nodes: [
+          { id: 'source', type: 'microsoft365.calendar.changes', connectionId: contosoId, settings: { daysBack: 7, daysAhead: 120, intervalMinutes: 2 }, position: { x: 0, y: 0 } },
+          { id: 'shape', type: 'calendar.shape', connectionId: null, settings: { detailLevel: 'titleTimeLocation', marks: { unanswered: '[?]', tentative: '[~]', declined: '[x]' } }, position: { x: 1, y: 0 } },
+          { id: 'target', type: 'google.calendar.mirror', connectionId: googleId, settings: { calendarId: 'clients', calendarName: 'Clients' }, position: { x: 2, y: 0 } },
+        ],
+        edges: [],
+        settings: { guard: { minimum: 3, percent: 25 } },
+      },
+      definitionSavedAt: '2026-12-09T08:00:00Z',
+      createdAt: '2026-12-01T08:00:00Z',
+      lastRunAt: null,
+      lastSuccessAt: null,
+      nextDueAt: null,
+      lastRebaselineAt: null,
+      nextRebaselineAt: null,
+      // The list line's own fields, as GET /api/flows/{id} answers them from the same read model.
+      ...line,
+    },
+  });
   const flowServer = (pauseReason: string | null, extra: Record<string, Route> = {}, state = 'paused') =>
     server({
-      [`GET /api/flows/${contosoFlow}`]: {
-        status: 200,
-        body: {
-          id: contosoFlow,
-          name: 'Contoso to Clients',
-          state,
-          pauseReason,
-          pausedAt: '2026-12-10T09:00:00Z',
-          version: 3,
-          definition: {
-            nodes: [
-              { id: 'source', type: 'microsoft365.calendar.changes', connectionId: contosoId, settings: { daysBack: 7, daysAhead: 120, intervalMinutes: 2 }, position: { x: 0, y: 0 } },
-              { id: 'shape', type: 'calendar.shape', connectionId: null, settings: { detailLevel: 'titleTimeLocation', marks: { unanswered: '[?]', tentative: '[~]', declined: '[x]' } }, position: { x: 1, y: 0 } },
-              { id: 'target', type: 'google.calendar.mirror', connectionId: googleId, settings: { calendarId: 'clients', calendarName: 'Clients' }, position: { x: 2, y: 0 } },
-            ],
-            edges: [],
-            settings: { guard: { minimum: 3, percent: 25 } },
-          },
-          definitionSavedAt: '2026-12-09T08:00:00Z',
-          createdAt: '2026-12-01T08:00:00Z',
-          lastRunAt: null,
-          lastSuccessAt: null,
-          nextDueAt: null,
-          lastRebaselineAt: null,
-          nextRebaselineAt: null,
-        },
-      },
+      [`GET /api/flows/${contosoFlow}`]: flowDetail(flowLine({ state, pauseReason, pausedAt: state === 'paused' ? '2026-12-10T09:00:00Z' : null })),
       'GET /api/flows': { status: 200, body: { flows: [flowLine({ state, pauseReason })] } },
       'GET /api/connections': { status: 200, body: { connections: [] } },
       'GET /api/node-types': { status: 200, body: { nodeTypes: [], flowSettings: { settingsSchema: {}, defaultSettings: {} } } },
@@ -985,9 +1062,7 @@ describe('Flow page pause notice', () => {
       [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
         paused = false;
         routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
-        // The flow page reads its own flow as well (S-054).
-        const own = routes[`GET /api/flows/${contosoFlow}`] as Answer;
-        routes[`GET /api/flows/${contosoFlow}`] = { status: 200, body: { ...(own.body as object), state: 'active', pauseReason: null, pausedAt: null } };
+        routes[`GET /api/flows/${contosoFlow}`] = flowDetail(flowLine());
         return { status: 204 };
       },
     });
@@ -1027,6 +1102,7 @@ describe('Flow page pause notice', () => {
   it.each([
     { name: 'resume_GoogleQuota_PostsResumeAtOnce', reason: 'googleQuota', label: 'Resume' },
     { name: 'resume_TargetCalendarMissing_PostsResumeAtOnce', reason: 'targetCalendarMissing', label: 'Try again' },
+    { name: 'resume_DefinitionNotRunnable_PostsResumeAtOnce', reason: 'definitionNotRunnable', label: 'Resume' },
   ])('$name', async ({ reason, label }) => {
     // Arrange
     flowServer(reason, { [`POST /api/flows/${contosoFlow}/resume`]: { status: 204 } });
@@ -1082,6 +1158,74 @@ describe('Flow page pause notice', () => {
     // Assert
     expect(page.querySelector('.flow-open-item')).toBeNull();
     expect(page.querySelectorAll('.flow-pause')).toHaveLength(1);
+  });
+
+  it('render_TargetCalendarMissing_SaysToRestoreTheCalendarOrDeleteTheFlowAndOffersOnlyTryAgain', async () => {
+    // Arrange: a flow's target calendar is not changed on its connection (S-054).
+    flowServer('targetCalendarMissing');
+
+    // Act
+    const page = await renderAt(`/flows/${contosoFlow}`);
+
+    // Assert
+    const notice = page.querySelector('.flow-pause') as HTMLElement;
+    expect([...notice.querySelectorAll('a, button')].map((candidate) => candidate.textContent)).toEqual(['Try again']);
+    expect(notice.textContent).toContain('Restore it in Google, then choose Try again. To mirror into another calendar instead, delete this flow and create a new one.');
+  });
+
+  it('resumeFlow_DisabledFlowWithAnOpenItem_SaysTheFlowStaysDisabledOnTheFlowPage', async () => {
+    // Arrange
+    let items: AttentionItem[] = [{ ...notRunnable, subject: { kind: 'flow', id: contosoFlow, label: 'Contoso to Clients' }, actions: [flowAction('resumeFlow', contosoFlow)] }];
+    flowServer(
+      null,
+      {
+        'GET /api/attention?state=open': () => open(...items),
+        [`POST /api/flows/${contosoFlow}/resume`]: () => {
+          items = [];
+          return { status: 204 };
+        },
+      },
+      'disabled',
+    );
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    const notice = page.querySelector('.flow-open-item') as HTMLElement;
+    expect(notice.textContent).toContain('Settings cannot run: still open');
+
+    // Act
+    await click(button(notice, 'Resume'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/resume`)).toBe(1);
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('Answered. The flow stays disabled; it writes to Google again once you enable it.');
+    expect(page.querySelector('.flow-notice')?.textContent).not.toContain('resumed');
+  });
+
+  it('keepHeld_FromTheFlowPage_ThePagePillAndSidebarAgreeWithTheFlowsOwnAnswer', async () => {
+    // Arrange: wave 6 with S-054, the flow page reads GET /api/flows/{id}, the pill and the sidebar the list and the
+    // open items; before and after the answer all of them say the same.
+    let items = [held];
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        items = [];
+        routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
+        routes[`GET /api/flows/${contosoFlow}`] = flowDetail(flowLine());
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    const parts = () => [...page.querySelectorAll('.health .health-part')].map((part) => part.textContent);
+    const before = { badge: page.querySelector('.flow-head .badge')?.textContent, pill: parts(), nav: navCount(page) };
+
+    // Act
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Keep them'));
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(before).toEqual({ badge: 'Paused', pill: ['1 open item'], nav: '1' });
+    expect(page.querySelector('.flow-head .badge')?.textContent).toBe('Healthy');
+    expect(parts()).toEqual(['1 healthy']);
+    expect(navCount(page)).toBeNull();
   });
 
   it('render_PausedForReauthorization_OffersOnlyTheReauthorization', async () => {

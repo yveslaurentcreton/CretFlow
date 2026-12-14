@@ -141,6 +141,30 @@ public sealed class ActivityRetentionTests : IDisposable
     }
 
     // The rule decided in S-028: an earlier version goes 180 days after the version that replaced it was saved.
+    // The generation a removal keeps (S-048) is forgotten 180 days after the removal, so the table does not grow with
+    // every appointment ever removed; a mirror that comes back after that walks from its first id once more.
+    [Fact]
+    public async Task Retention_GenerationOfAMirrorRemovedMoreThan180DaysAgo_IsForgottenAndAYoungerOneStays()
+    {
+        // Arrange
+        var flowId = await ShapedFlow.ActiveAsync(_world);
+        var now = _world.Clock.GetUtcNow().UtcDateTime;
+        await _world.ReadAsync(async database =>
+        {
+            database.RemovedMirrors.Add(new RemovedMirror(flowId, "event-old", 3, now - ApplyActivityRetention.RemovedMirrorRetention - TimeSpan.FromMinutes(1)));
+            database.RemovedMirrors.Add(new RemovedMirror(flowId, "event-young", 2, now - ApplyActivityRetention.RemovedMirrorRetention + TimeSpan.FromMinutes(1)));
+            return await database.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+
+        // Act
+        await ShapedFlow.ApplyRetentionAsync(_world);
+
+        // Assert
+        var kept = await _world.ReadAsync(database => database.RemovedMirrors.AsNoTracking().ToListAsync());
+        Assert.Equal([("event-young", 2)], kept.Select(removed => (removed.SourceKey, removed.Generation)));
+        Assert.Equal(TimeSpan.FromDays(180), ApplyActivityRetention.RemovedMirrorRetention);
+    }
+
     [Fact]
     public async Task Retention_EarlierFlowVersions_DeletesThoseReplacedMoreThan180DaysAgo()
     {

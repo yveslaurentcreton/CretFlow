@@ -16,6 +16,7 @@ internal static class FlowsServiceCollectionExtensions
         services.AddScoped<IFlowRepository, FlowRepository>();
         services.AddScoped<GetFlow>();
         services.AddScoped<SaveFlowDefinition>();
+        services.AddScoped<FlowMirrors>();
         services.AddScoped<ListFlowVersions>();
         services.AddSingleton<IValidator<SaveFlowDefinitionRequest>, SaveFlowDefinitionRequestValidator>();
         services.AddFlowManagement();

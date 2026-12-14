@@ -33,4 +33,40 @@ internal static class Base32Hex
 
         return new string(characters);
     }
+
+    // The bytes of a text Encode wrote for exactly the given number of bytes; null for any other text.
+    public static byte[]? Decode(string text, int byteCount)
+    {
+        if (text.Length != ((byteCount * 8) + 4) / 5)
+        {
+            return null;
+        }
+
+        var bytes = new byte[byteCount];
+        var buffer = 0;
+        var bits = 0;
+        var next = 0;
+        foreach (var character in text)
+        {
+            var value = Alphabet.IndexOf(character, StringComparison.Ordinal);
+            if (value < 0)
+            {
+                return null;
+            }
+
+            buffer = ((buffer << 5) | value) & 0xFFFF;
+            bits += 5;
+            if (bits >= 8)
+            {
+                bits -= 8;
+                if (next < byteCount)
+                {
+                    bytes[next++] = (byte)(buffer >> bits);
+                }
+            }
+        }
+
+        // The padding bits of the last character are zero in what Encode wrote.
+        return (buffer & ((1 << bits) - 1)) == 0 ? bytes : null;
+    }
 }

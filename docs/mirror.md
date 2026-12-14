@@ -139,6 +139,27 @@ account, as the current development version reads them:
 - A mirror you changed in Google is overwritten with the appointment's data the
   next time the appointment changes. A mirror you deleted in Google is written
   again as a new event (with a new id) the next time the appointment changes.
+- After every re-baseline, so about once a day, CretFlow also checks the
+  calendar: it lists the flow's own events in the window, every page before it
+  changes anything, and compares them with what it wrote. A mirror you changed
+  in Google is overwritten ("overwritten after it was edited in Google" in
+  Activity), and one you deleted is written again as a new event ("recreated
+  after it was deleted in Google"), even when the appointment did not change.
+  An event tagged as this flow's mirror that CretFlow no longer follows is
+  removed ("Orphan removed from Google"), unless there are more of them, with
+  the run's other removals, than the flow's guard allows: then all of them
+  stay, the run says so in Activity, and Needs your attention shows how many
+  were left. Delete the ones you do not need in Google Calendar; once no more
+  than the limit are left, the next check removes the rest and the item
+  closes. An event whose id Google gave it (a copy you made in Google
+  Calendar) is never taken for one of CretFlow's own, whatever it carries.
+  Your own events, other flows' mirrors and the stop marker are never
+  touched, and a list Google could not give in full changes nothing. The check
+  takes an event as unchanged while its version tag (`etag`) is the one Google
+  answered to CretFlow's last write.
+- An appointment whose mirror was removed and that comes back (declined and
+  then accepted, or made private under "skip" and back) gets its new mirror at
+  once under the next id, never one of the ids of its earlier mirrors.
 - When a run stopped halfway, the next run finishes the work without a
   duplicate: a mirror Google already holds is found by its id and updated.
 - CretFlow sends at most 5 writes a second to one calendar. When Google asks it
@@ -148,6 +169,47 @@ account, as the current development version reads them:
   or the Google connection needs re-authorization, the flow pauses.
   A flow paused for the usage limit makes no request to Google until you
   resume it; it then runs at once.
+
+## When a connection or the calendar is gone
+
+Before every run CretFlow gets access for both connections. When either one
+must be signed in again, the flow pauses ("Paused: connection needs
+re-authorization") without a request to Microsoft 365 or Google, and the
+connection's attention item is the only one, however many flows use it.
+While it waits, CretFlow sends no token request for that connection and
+runs none of its flows; the flows keep their position in the calendar, their
+mirrors and the appointments still to try again. Within seconds of the
+re-authorization the flows run again and continue where they stopped,
+without a second mirror of any event. When the provider only fails to answer
+for a while, the run fails, nothing pauses, and the next run tries again.
+
+When the target calendar is deleted in Google, the flow pauses with one
+attention item that names the calendar and the Google connection, and writes
+nowhere else. Restore the calendar in Google and resume: resuming closes the item and
+tries again; a run that still misses the calendar pauses the flow again and
+opens the same item again, with the time it was first seen. Choosing another
+calendar on the Google connection does not change the calendar of an existing
+flow; to mirror into another calendar, delete the flow and create a new one.
+
+A Microsoft 365 or Google answer that keeps refusing access although the
+connection holds a valid sign-in (a repeated `401` or a `403`) fails each
+run without pausing: the activity shows each failed run, and a flow that has
+run successfully before shows as late after three intervals. Each such run
+costs one or two requests to the provider and, for a repeated `401`, one
+token request, and it is kept in the activity like any other run. Check in
+Microsoft 365 or Google that the signed-in account can still read the
+calendar (for the source) or write to it (for the target), then
+re-authorize the connection on **Connections**. Disable the flow if the
+access stays refused for a while; it then makes no requests at all.
+
+When both connections of a flow must be signed in again, the flow names the
+Microsoft 365 connection first. Once that one is signed in again, the flow
+names the Google connection until it is signed in again too.
+
+A flow that you disable while it is paused for a missing calendar, a
+definition that cannot run or the usage limit keeps its attention item, and
+you can still answer it: resuming closes the item and leaves the flow
+disabled, and the next run after you enable it tries again.
 
 ## When an appointment fails
 

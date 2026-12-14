@@ -168,10 +168,14 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   `flows`, `problems`). Every refusal has its own text in `en.json`
   (`flows.*`); a field problem is shown at its field in the form's own words
   (`errorsOfProblem` maps `settings.<name>` and
-  `definition.nodes[i].settings.<name>` to the field). The list and the flow
-  page read `GET /api/flows` again every 5 seconds while a run is under way
-  and every 30 seconds otherwise, only while the page is visible
-  (`usePolling`, one read at a time). The form's ranges come from the node
+  `definition.nodes[i].settings.<name>` to the field). The list reads
+  `GET /api/flows` and the flow page only `GET /api/flows/{id}` again every 5
+  seconds while a run is under way and every 30 seconds otherwise, only while
+  the page is visible (`usePolling`, one read at a time); a poll changes what
+  the page shows, never the settings the form saves. The flow page renames the
+  flow with its save (the name is sent only when the owner changed it), and
+  shows the connections as text, with the way to mirror another calendar,
+  when the flow answers `connectionsFixed`. The form's ranges come from the node
   types' declared settings (`GET /api/node-types`, `limitsOf`); no range is
   copied into the frontend; the guard's come from `flowSettings` of the same
   answer, which `listNodeTypes` adds as one more entry. The overview and the
@@ -193,7 +197,8 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   50 rendered at once;
   the search by title; and one appointment's history in a side panel. The
   sentences come from `describeItem(item, timeZone)` in `describe.ts`, from the
-  action and the changed fields, in the browser's time zone. `after: null` on
+  action, the item's `note` (the target check's `editedInGoogle` and `orphan`)
+  and the changed fields, in the browser's time zone. `after: null` on
   a title or location is "not kept", `beforeKept: false` "earlier value not
   kept", never empty. The address holds only ids and the outcome word
   (`?flow=`, `?outcome=failed`, `?run=`, `?link=`): titles and locations, and
@@ -209,6 +214,11 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   (`attentionSummary` counts each item once and, apart from them, each flow that
   needs attention without an item; the top bar shows the two numbers apart). `describeItem` (`kinds.tsx`) gives each kind its title,
   body and next step; an unknown kind gets a general form, never hidden.
+  `flow.targetCalendarMissing` names the calendar and its Google connection
+  from `targetCalendar`; it and `flow.definitionNotRunnable` offer "Resume"
+  and, since the owner corrects their cause there, "Open flow"
+  (`correctedOnTheFlow`). The flow page's pause notice offers "Resume" for
+  `definitionNotRunnable` as for `googleQuota`.
   Buttons come from the item's `actions[]` by action kind (`actions.ts`, shared
   with the flow page's pause notice); "Remove them", "Keep them" and "Keep the
   rest" ask first (`HeldRemovalsDialog` reads the held events fresh, starts on
@@ -353,7 +363,10 @@ endpoints under `/api/connections`.
   the connections named in each flow's definition); one in use is not removed.
   Creating a flow, saving a definition, deleting a flow and removing a
   connection check how the connections are used and write under
-  `ConnectionUseGate`, one at a time.
+  `ConnectionUseGate`, one at a time. `IConnectionStates` answers the states
+  of connections by id for the parts that wait for one (the scheduler's
+  resume of flows paused for a re-authorization), so this part still does not
+  know flows.
 - Responses carry `secretSet` and the expiry date, never a secret, a token or
   a protected value; `ConnectionSecretsTests` searches every response and log
   entry for them. They also carry `warning` (`secretExpiresSoon` from 30 days
@@ -392,7 +405,10 @@ endpoints under `/api/connections`.
   `Calendars.ReadBasic` at `full`, and a change of the required scopes makes
   a `ConnectionReconfiguration` applied only when the sign-in succeeds;
   `basic` while a flow at detail level `full` reads the connection is `409`
-  `fullDetailInUse` with those `flows`. Their secret is an
+  `fullDetailInUse` with those `flows`; a flow saved at `full` after such a
+  start is caught by the completion, which redeems nothing and fails with
+  `fullDetailInUse` naming the flows (a completion with a
+  `ConnectionReconfiguration` checks and saves under `ConnectionUseGate`). Their secret is an
   intention (`ReconfiguredSecret`: new, none or keep); keep means the secret
   and expiry date stored when the authorization completes, never a copy. `CompleteAuthorization`
   is the completion for the redirect endpoint (`/oauth/callback` and
@@ -613,7 +629,20 @@ catalogue and the endpoints.
   `412` fails with `google.412`), `404`, `410`, a cancelled event or one that
   is not its own inserts the next generation (`Recreated`); a removal deletes,
   `410` counts as done, and `404` only once the calendar was read and is
-  there. An apply tries at most 20 generations (`google.generationsExhausted`).
+  there. An apply tries at most 20 generations (`google.generationsExhausted`),
+  from `ApplyRequest.FirstGeneration` for an item without an active link. The
+  target check's `ListTargetAsync` reads `ListTaggedAsync` by `cf.flow` to its
+  last page (at most 400 pages; a `404` stops with `TargetCalendarMissing`) and
+  maps each event to a `TargetEvent` without content: `Mirror` only for
+  `cf.flow` of this flow with a well-formed `cf.src` (its hash in hex) and an
+  id of a mirror's form (52 base32hex characters), `Marker` for `cf.marker`,
+  `Unknown` otherwise (a bare cancelled event, or a copy the owner made in
+  Google whose tags were copied and whose id is Google's).
+  `CheckAsync` recreates through the insert of the next generation (a link the
+  list lacks is read first: there and unchanged is `Unchanged`, there and
+  changed is written over), writes over with the listed etag (the link's id,
+  `cf.flow` and `cf.src` prove it), and deletes an orphan only when it is an
+  uncancelled `Mirror` with a mirror's id form.
   `MirrorEventMapping` builds the body: the id from `MirrorEventId.For`, the
   tags, the reminders from the action's own `reminders` setting (the shape
   gives none; a change reaches a mirror at its next change), and the
@@ -627,7 +656,11 @@ catalogue and the endpoints.
   `404` on the read after a `409` or on a delete asks
   `IGoogleCalendarListClient` for the calendar, so that a deleted calendar
   pauses the flow and never drops its links one by one, with the access that `IGoogleCalendarAccessSource` (the host's
-  `GoogleCalendarAccessSource`) reads from the connection. Anything else
+  `GoogleCalendarAccessSource`) reads from the connection. That read is sent
+  as every other request: a rate limit waits against the run's budget and
+  reads again, a `401` gets the item's one fresh token, a refusal fails the
+  item with `google.{status}[.{reason}]` and anything else with
+  `google.unavailable`. Anything else
   fails the item with a code (`google.{status}[.{reason}]`,
   `google.unavailable`, `token.unavailable`). It sets neither the series id
   (`ApplyStep` does) nor the change key. Tests in
@@ -643,7 +676,21 @@ catalogue and the endpoints.
   code, message, node id), `409` with `reason` `versionChanged`,
   `reauthorizationRequired` (with `connectionId` and `scopes`), `sourceInUse`
   (a trigger moved onto a source that another flow reads, with `flowId` and
-  `flowName`), `flowChanged` or `illegalTransition`.
+  `flowName`), `connectionsFixed` (with `changed`), `runInProgress`,
+  `flowChanged` or `illegalTransition`.
+- `PUT /api/flows/{id}/definition` takes an optional `name`, which renames the
+  flow by the rule of creation (`Flow.Rename`; `400` at `name`). The name is
+  not part of the definition: a rename alone keeps the version and adds no
+  earlier version, but is checked against `expectedVersion` like any save; a
+  run keeps the name it ran under. The answer is `{ version, name }`.
+- A flow with mirrors keeps its source connection, target connection and
+  target calendar (`calendarId` of the action): `FlowMirrors` counts a link
+  (active or retired), a retry item, a run without an outcome and the stop
+  marker, whatever the flow's state. A save that changes one of them claims
+  the flow in `RunProgress` first (`409 runInProgress` while a run holds it),
+  then checks, so no run writes a mirror between the check and the save;
+  with mirrors it answers `409 connectionsFixed` with `changed`
+  (`sourceConnection`, `targetConnection`, `targetCalendar`).
 - `Flow`'s states change only through its methods; a transition the state
   diagram does not allow throws `FlowTransitionException`, which the flows
   group answers with `409`. `Flow.Version` is a concurrency token that the
@@ -669,6 +716,9 @@ catalogue and the endpoints.
   overview's cards: counts of active links in the trigger's window around now,
   `late` for an active flow whose last success is older than three intervals,
   `lastChangeAt` from the last applied run item, and `RunProgress`.
+  `GET /api/flows/{id}` (`GetFlow`) answers the same fields for one flow from
+  the same read model (`ListFlows.FindAsync`), with its definition, version
+  and `connectionsFixed`.
   `POST /api/flows/{id}/enable` checks the stored definition with the
   validator first; `.../disable` answers `204` too.
 - `GET` and `PUT /api/settings/flow-defaults` read and replace every default
@@ -722,7 +772,14 @@ catalogue and the endpoints.
   without `NextDueAt` before all others). A check skips a flow whose run ended
   after the check read the due times (`RunSlots.Mark()`), and a flow whose run
   threw past the executor is held back from the schedule for one default
-  interval with jitter ("Run now" is not held back).
+  interval with jitter ("Run now" is not held back). Each check first runs
+  `ResumeFlowsForConnections`: a flow paused for `sourceReauthorization` or
+  `targetReauthorization` whose connection on that side (the trigger's or the
+  action's) is `Connected` again (read through `IConnectionStates`) is
+  resumed and made due now, so the same check starts it; when the other side
+  still needs the owner, that run pauses for it without a provider request,
+  so the pause names the connection that waits. One whose connection still
+  needs the owner costs no token request.
 - A flow in `Deleting` with the choice `remove` and a due time is started by
   the scheduler as a `DeletionRun` (`RunSlots.TryStartDeletion`), which takes
   one of the four slots like a run, since it writes to Google and the host
@@ -752,9 +809,9 @@ catalogue and the endpoints.
   lease the group's gate answers `503`.
 
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
-  through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
+  through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ConnectionsStep`, `ReadStep`,
   `RetryStep`, `ShapeStep`, `ReconcileStep`, `GuardStep`, `ApplyStep`,
-  `FinishStep`. A new step is a class
+  `TargetCheckStep`, `FinishStep`. A new step is a class
   implementing `IRunStep` and one line in that list. Once a step ends the run
   (a stop, a failed read), only `FinishStep` still runs. It is not called
   from HTTP; the caller creates a scope and passes the application's stopping
@@ -823,19 +880,84 @@ catalogue and the endpoints.
   releases every hold, resolves the item and clears a waiver it used.
   `POST /api/flows/{id}/held-removals/remove` (waives the guard for the held
   removals until a run moved the cursor) and `.../keep` (retires the held
-  links) resume the flow, resolve the item and make the flow due now: `204`, `404`, or `409` `nothingHeld` when
-  the flow is not paused for held removals. The attention list adds
+  links) resolve the item: `204`, `404`, or `409` `nothingHeld` when the
+  flow is neither paused for held removals nor has an open item for them, or
+  is being deleted. A flow paused for them is resumed and due now, an active
+  one due now; a disabled flow, or one paused for another reason, stays as it
+  is and applies the decision at its next run. The attention list adds
   `heldRemovals` to an open item: the held links grouped by series id (single
   events last, under `seriesId: null`), each with its start and the title its
   run items last recorded within the title retention; the item stores no
   title.
+- The target check (REQ-036, REQ-037, S-048): after a snapshot's apply,
+  `TargetCheckStep` asks the action for every event of the flow on the target
+  in the batch's window plus a day on either side
+  (`IActionNode.ListTargetAsync`, every page before any change; a list that is
+  not complete, or an action that answers `NotSupported`, changes nothing). It
+  plans from the whole list against the links (`ListForCheckAsync`): the stop
+  marker is skipped; cancelled is decided before any etag; an active link whose
+  mirror is cancelled, or missing from the list, is recreated; one whose etag
+  differs is written over with the shaped event of the run's own snapshot; a
+  cancelled event without a link is left alone; an uncancelled event tagged as
+  this flow's mirror that no link (active or retired) follows is an orphan.
+  Orphans of a source key that a recreation handles wait, and the orphans plus
+  the run's removals must be within `GuardStep.Threshold`, or none is removed:
+  the run's note is then `orphansKept` (never folded into a quiet hour) and
+  the flow has one `flow.orphansKept` item (details `reason`, `count` the
+  orphans, `threshold`; no action), saved before the first correction; every
+  complete list that finds no more than the threshold resolves it.
+  Each correction goes through `IActionNode.CheckAsync` and is saved with its
+  run item, whose `Note` (`RunItemNotes`: `editedInGoogle`, `deletedInGoogle`,
+  `orphan`) the activity screen turns into words; a failure is a failed run
+  item without a retry item; an `Unchanged` answer changes no link. The check
+  calls the `AfterTargetWrite` and `AfterLinkSaved` hooks as the apply does. A
+  spent throttle budget ends the check, not the run; another stop pauses the
+  flow as in the apply. A held, failed or stopped run, and an ordinary (delta)
+  run, make no check.
+- A removal keeps the generation of the removed mirror (`RemovedMirror`, one
+  row per flow and source key with `RemovedAt`, written in the removal's save,
+  deleted when a new link of the key is made, with its flow, or by the daily
+  retention 180 days after the removal), and `ApplyStep` passes
+  `ApplyRequest.FirstGeneration` past it, or a retired link's own generation,
+  so that a source event that comes back starts at a new id instead of walking
+  over the cancelled ones.
+- `ConnectionsStep` asks `IAccessTokenSource` for the trigger's connection
+  and then the action's (a node without one asks nothing) before anything is
+  read: `ReauthorizationRequired` or `NotConnected` stops the run for that
+  side (`sourceReauthorization`, `targetReauthorization`) without a provider
+  request, and the connection's `connection.reauthorizationRequired` is the
+  only item; `TemporarilyUnavailable` fails the run with the note
+  `token.unavailable`, the cursor unchanged and the flow active and due at
+  its interval. During the run the nodes' stops do the same.
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
-  except `ThrottleBudgetSpent`; the cursor stays. A pause for `GoogleQuota`
-  raises `flow.googleUsageLimit` (provider code `quotaExceeded`) in the same
-  save. `POST /api/flows/{id}/resume` resumes a flow paused for `googleQuota`
-  or `targetCalendarMissing`, resolves the usage-limit item and makes the
-  flow due now (`204`); any other flow answers `409` `notPaused` with its
-  `state` and `pauseReason`, an unknown one `404`. Both endpoints are on the
+  except `ThrottleBudgetSpent`; the cursor stays. A run that fails with
+  `definitionNotRunnable` pauses the flow too (`definitionNotRunnable`), since
+  it would fail at every interval for ever. A pause for `GoogleQuota`
+  raises `flow.googleUsageLimit` (provider code `quotaExceeded`), one for
+  `TargetCalendarMissing` raises `flow.targetCalendarMissing` and one for a
+  definition that cannot run `flow.definitionNotRunnable`, each with the
+  action `resumeFlow`, in the same save. The resume resolves the item; a
+  pause that comes back with no run that moved the cursor since reopens that
+  item (`AttentionItems.RaiseAgainAsync`, `AttentionItem.Reopen`), so one
+  condition keeps one item with its first and last seen times. A run that
+  loads its definition resolves an open `flow.definitionNotRunnable`, and a
+  run that moves the cursor an open `flow.targetCalendarMissing`. The attention list adds `targetCalendar` to
+  an open `flow.targetCalendarMissing`: the action's `calendarName` and its
+  connection's id and label, from the definition as it is now.
+  `POST /api/flows/{id}/resume` resumes a flow paused for `googleQuota`,
+  `targetCalendarMissing` or `definitionNotRunnable`, resolves its pause's item and makes the
+  flow due now (`204`). A flow in another state but `deleting` that still has
+  one of those three items open (an open item of a flow can always be
+  answered) gets `204` as well: the item is resolved, a disabled flow stays
+  disabled, a flow paused for another reason stays paused, and an active
+  one is due now. Any other flow answers `409` `notPaused` with its
+  `state` and `pauseReason`, an unknown one `404`. A source or target that
+  keeps answering `401` with a token the vault holds as valid, or `403`,
+  fails run after run and does not pause: nothing the owner can do resolves
+  it from CretFlow, and the flow shows as late. The rule behind both
+  (S-054): an open attention item of a flow can always be answered, or it is
+  closed; `DELETE` with `remove` resolves the flow's open items when the
+  removal starts. Both endpoints are on the
   flows group (`RetrySetEndpoints`). The flow is read again,
   fresh, at the end, so a disable during the run is kept and not paused.
 - Nothing of an event's content is stored outside run items: links hold ids,
@@ -879,8 +1001,9 @@ catalogue and the endpoints.
   `ApplyActivityRetention`: it clears titles and title and location values of
   items older than the title retention, deletes runs older than 180 days with
   their nodes, items and fields (the foreign keys cascade), and deletes an
-  earlier flow version 180 days after the version that replaced it was saved.
-  It ends with a truncating checkpoint of the write-ahead log, as a best
+  earlier flow version 180 days after the version that replaced it was saved,
+  and the kept generation of a mirror removed more than 180 days ago
+  (`RemovedMirrorRetention`). It ends with a truncating checkpoint of the write-ahead log, as a best
   effort: a reader that holds an older snapshot only defers it to the next
   day. A changed field's `BeforeKept` (`beforeKept` in the API) is false when
   the value before the change was not kept (cleared, past the retention, never

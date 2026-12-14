@@ -7,7 +7,6 @@ import {
   disableFlow,
   enableFlow,
   getFlow,
-  listFlows,
   listNodeTypes,
   retryDeletion,
   runNow,
@@ -15,7 +14,6 @@ import {
   triggerType,
   type Flow,
   type FlowState,
-  type FlowSummary,
   type PauseReason,
 } from '../../api/flows';
 import { Icon, type IconName } from '../../app/Icon';
@@ -48,7 +46,9 @@ import {
   type Limits,
 } from './values';
 
-type Loaded = { flow: Flow; summary: FlowSummary | null; connections: Connection[]; limits: Limits; at: number };
+// flow is the flow as the form was loaded or saved; summary the flow as the page read it last, which its state, counts
+// and progress come from (S-054: the page reads its own flow, not the list).
+type Loaded = { flow: Flow; summary: Flow | null; connections: Connection[]; limits: Limits; at: number };
 
 type PageState = { kind: 'loading' } | { kind: 'ready' } | { kind: 'inactive'; problem: Problem; retry?: () => void } | { kind: 'failed' } | { kind: 'not-found' };
 
@@ -60,6 +60,8 @@ type Notice =
   | { kind: 'noFreeSlot' }
   | { kind: 'flowNotActive'; state: string | null }
   | { kind: 'versionChanged' }
+  | { kind: 'connectionsFixed' }
+  | { kind: 'saveRunInProgress' }
   | { kind: 'flowChanged'; during: 'save' | 'switch' }
   | { kind: 'illegalTransition'; state: string | null }
   | { kind: 'reauthorize'; connectionId: string; scopes: string[]; variant: ReauthorizeVariant }
@@ -90,9 +92,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const heading = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
   const runButton = useRef<HTMLButtonElement>(null);
-  // Every read of the list takes the next number; an answer is shown only when no later read was started, so an answer
+  // Every read of the flow takes the next number; an answer is shown only when no later read was started, so an answer
   // that was overtaken (a poll sent before a switch) cannot bring back an old state.
-  const listReads = useRef(0);
+  const flowReads = useRef(0);
   // "Try again" repeats an action through its own control, so it sends what the page holds now.
   const form = useRef<HTMLFormElement>(null);
   const switchButton = useRef<HTMLButtonElement>(null);
@@ -163,20 +165,16 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     }
   }, []);
 
-  // Reads the flow, its line of the list and the connections. The form takes the stored settings unless the owner
-  // has changed them and keepChanges is set.
+  // Reads the flow and the connections. The form takes the stored settings unless the owner has changed them and
+  // keepChanges is set.
   const show = useCallback(
-    (
-      [flow, flows, connections, nodeTypes]: [ApiAnswer<Flow>, ApiAnswer<FlowSummary[]>, ApiAnswer<Connection[]>, ApiAnswer<{ settingsSchema: unknown }[]>],
-      keepChanges: boolean,
-      read: number,
-    ) => {
+    ([flow, connections, nodeTypes]: [ApiAnswer<Flow>, ApiAnswer<Connection[]>, ApiAnswer<{ settingsSchema: unknown }[]>], keepChanges: boolean, read: number) => {
       if (!mounted.current) {
         return;
       }
 
-      if (flow.kind !== 'ok' || flows.kind !== 'ok' || connections.kind !== 'ok') {
-        const answer = flow.kind !== 'ok' ? flow : flows.kind !== 'ok' ? flows : connections;
+      if (flow.kind !== 'ok' || connections.kind !== 'ok') {
+        const answer = flow.kind !== 'ok' ? flow : connections;
         if (answer.kind === 'signed-out') {
           onSessionEnded();
         } else if (answer.kind === 'not-found') {
@@ -191,10 +189,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       }
 
       const stored = storedValues(flow.value);
-      const found = flows.value.find((item) => item.id === flowId) ?? null;
       setData((current) => ({
         flow: flow.value,
-        summary: read === listReads.current || current === null ? found : current.summary,
+        summary: read === flowReads.current || current === null ? flow.value : current.summary,
         connections: connections.value,
         // Without the node types the form checks whole numbers and leaves the ranges to the server.
         limits: nodeTypes.kind === 'ok' ? limitsOf(nodeTypes.value) : (current?.limits ?? {}),
@@ -204,13 +201,13 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       setValues((current) => (keepChanges && current !== null ? current : stored));
       setPage({ kind: 'ready' });
     },
-    [flowId, onSessionEnded],
+    [onSessionEnded],
   );
 
   const load = useCallback(
     (keepChanges: boolean) => {
-      const read = ++listReads.current;
-      return Promise.all([getFlow(flowId), listFlows(), listConnections(), listNodeTypes()]).then((answers) => show(answers, keepChanges, read));
+      const read = ++flowReads.current;
+      return Promise.all([getFlow(flowId), listConnections(), listNodeTypes()]).then((answers) => show(answers, keepChanges, read));
     },
     [flowId, show],
   );
@@ -234,27 +231,24 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     });
   }, [load, focusAfterRender]);
 
-  // The state, the counts and a run's progress come from the list, read again while the page is visible.
+  // The state, the counts and a run's progress come from the flow's own answer, read again while the page is visible.
+  // The form keeps the settings it was loaded with: a poll changes what the page shows, not what a save sends.
   const poll = useCallback(async () => {
-    const read = ++listReads.current;
-    const answer = await listFlows();
-    if (!mounted.current || read !== listReads.current) {
+    const read = ++flowReads.current;
+    const answer = await getFlow(flowId);
+    if (!mounted.current || read !== flowReads.current) {
       return;
     }
 
     if (answer.kind === 'ok') {
-      const summary = answer.value.find((item) => item.id === flowId);
-      if (summary === undefined) {
-        if (wasDeleting.current) {
-          navigate('/flows');
-          return;
-        }
-
-        setPage({ kind: 'not-found' });
+      setData((current) => (current === null ? current : { ...current, summary: answer.value, at: Date.now() }));
+    } else if (answer.kind === 'not-found') {
+      if (wasDeleting.current) {
+        navigate('/flows');
         return;
       }
 
-      setData((current) => (current === null ? current : { ...current, summary, at: Date.now() }));
+      setPage({ kind: 'not-found' });
     } else if (answer.kind === 'signed-out') {
       onSessionEnded();
     } else {
@@ -287,6 +281,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   }
 
   const { flow, connections, limits } = data;
+  const name = summary?.name ?? flow.name;
   const state: FlowState = summary?.state ?? flow.state;
   const pauseReason: PauseReason | null = summary === null ? flow.pauseReason : summary.pauseReason;
   const enabled = state === 'active' || state === 'paused';
@@ -307,6 +302,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const targetId = connectionOfNode(flow.definition, actionType);
   const target = connections.find((connection) => connection.id === targetId);
   const storedCalendar = flow.definition.nodes.find((node) => node.type === actionType)?.settings.calendarName;
+  const calendarName = typeof storedCalendar === 'string' ? storedCalendar : (target?.targetCalendarName ?? t('flows.route.unknown'));
+  // A flow with mirrors keeps the connections it has (S-054): they are shown, and a save sends them, whatever the form
+  // held before the page learned that the flow has mirrors.
+  const connectionsFixed = summary?.connectionsFixed ?? flow.connectionsFixed;
 
   const showNotice = (next: Notice, focus = true) => {
     setNotice(next);
@@ -325,6 +324,12 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     switch (problem.reason) {
       case 'versionChanged':
         showNotice({ kind: 'versionChanged' });
+        return;
+      case 'connectionsFixed':
+        showNotice({ kind: 'connectionsFixed' });
+        return;
+      case 'runInProgress':
+        showNotice({ kind: 'saveRunInProgress' });
         return;
       case 'flowChanged':
         showNotice({ kind: 'flowChanged', during });
@@ -353,7 +358,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const save = async () => {
     setNotice(null);
     setSavedNote(null);
-    const local = checkValues(values, false, limits);
+    const local = checkValues(values, true, limits);
     if (Object.keys(local).length > 0) {
       setErrors(local);
       const first = fieldOrder.find((field) => local[field] !== undefined);
@@ -361,20 +366,45 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       return;
     }
 
-    const definition = definitionWith(flow.definition, values, connections);
-    const answer = await saveDefinition(flow.id, definition, flow.version);
+    const definition = definitionWith(flow.definition, connectionsFixed ? { ...values, sourceConnectionId: sourceId, targetConnectionId: targetId } : values, connections);
+    // The name goes with the save only when the owner changed it, so a save of the settings never undoes a rename made
+    // elsewhere meanwhile.
+    const renamed = values.name.trim() !== flow.name;
+    const answer = await saveDefinition(flow.id, definition, flow.version, renamed ? values.name : undefined);
     if (!mounted.current) {
       return;
     }
 
     switch (answer.kind) {
-      case 'ok':
+      case 'ok': {
+        const savedName = answer.value.name;
         setErrors({});
-        setData((current) => (current === null ? current : { ...current, flow: { ...current.flow, version: answer.value.version, definition, definitionSavedAt: new Date().toISOString() } }));
-        setSaved(values);
+        setData((current) =>
+          current === null
+            ? current
+            : {
+                ...current,
+                flow: {
+                  ...current.flow,
+                  name: savedName,
+                  version: answer.value.version,
+                  definition,
+                  // A rename alone, or a change of positions only, keeps the version and the time it was saved.
+                  definitionSavedAt: answer.value.version === current.flow.version ? current.flow.definitionSavedAt : new Date().toISOString(),
+                },
+                summary: current.summary === null ? null : { ...current.summary, name: savedName },
+              },
+        );
+        setSaved({ ...values, name: savedName });
+        setValues({ ...values, name: savedName });
         setSavedNote(t('flows.saved', { version: answer.value.version }));
+        if (renamed) {
+          announceFlowsChanged();
+        }
+
         void poll();
         return;
+      }
       case 'invalid': {
         const { errors: found, other } = errorsOfProblem(answer.problem, limits, definition);
         setErrors(found);
@@ -562,7 +592,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       <header className="flow-head">
         <div className="flow-title">
           <h1 ref={heading} tabIndex={-1}>
-            {flow.name}
+            {name}
           </h1>
           <StateBadge
             state={state}
@@ -606,7 +636,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             {busy === 'run' || (isRunning && !deleting) ? <span className="spin" aria-hidden="true" /> : <Icon name="play" size="sm" />}
             {t('flows.runNow')}
           </button>
-          {deleting ? null : <FlowMenu name={flow.name} onDelete={(opener) => setDialog({ kind: 'delete', opener })} />}
+          {deleting ? null : <FlowMenu name={name} onDelete={(opener) => setDialog({ kind: 'delete', opener })} />}
         </div>
       </header>
 
@@ -617,7 +647,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         <PauseNotice reason={pauseReason} sourceId={sourceId} targetId={targetId} connections={connections} pausedAt={summary?.pausedAt ?? flow.pausedAt}>
           <FlowPauseActions
             flowId={flow.id}
-            flowName={flow.name}
+            flowName={name}
             reason={pauseReason}
             busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
             disabled={busy !== null}
@@ -629,7 +659,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       ) : null}
       <FlowOpenItems
         flowId={flow.id}
-        flowName={flow.name}
+        flowName={name}
         flow={{ state, pauseReason }}
         busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
         disabled={busy !== null}
@@ -647,9 +677,9 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         />
       ) : null}
       {dialog?.kind === 'delete' ? (
-        <DeleteFlowDialog flowId={flow.id} name={flow.name} count={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
+        <DeleteFlowDialog flowId={flow.id} name={name} count={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
       ) : dialog?.kind === 'keepRest' ? (
-        <KeepRestDialog flowId={flow.id} name={flow.name} remaining={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
+        <KeepRestDialog flowId={flow.id} name={name} remaining={summary?.linkCount ?? 0} opener={dialog.opener} onClose={() => setDialog(null)} onOutcome={deletionEnded} />
       ) : null}
 
       <section className="card flow-facts" aria-labelledby={`${idPrefix}-facts`}>
@@ -667,7 +697,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             <span className="prov">
               <Icon name="google" />
             </span>
-            {typeof storedCalendar === 'string' ? storedCalendar : (target?.targetCalendarName ?? t('flows.route.unknown'))}
+            {calendarName}
             <span className="muted">{` · ${connectionLabel(connections, targetId)}`}</span>
           </Fact>
           <Fact label={t('flows.fact.window')}>
@@ -683,7 +713,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
           <Fact label={t('flows.fact.mirrored')}>{String(summary?.mirroredCount ?? 0)}</Fact>
           <Fact label={t('flows.fact.unanswered')}>{String(summary?.unansweredCount ?? 0)}</Fact>
           <Fact label={t('flows.fact.version')}>{t('flows.fact.versionValue', { version: flow.version, time: formatMoment(flow.definitionSavedAt) })}</Fact>
-          {state === 'active' && flow.nextDueAt !== null && !isRunning ? <Fact label={t('flows.fact.nextCheck')}>{formatMoment(flow.nextDueAt)}</Fact> : null}
+          {state === 'active' && (summary?.nextDueAt ?? flow.nextDueAt) !== null && !isRunning ? <Fact label={t('flows.fact.nextCheck')}>{formatMoment(summary?.nextDueAt ?? flow.nextDueAt ?? '')}</Fact> : null}
         </dl>
         <Link className="flow-facts-link" href={`/activity?flow=${flow.id}`}>
           <Icon name="activity" size="xs" />
@@ -697,7 +727,16 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         </h2>
         {/* A flow being deleted keeps its settings as they are: they are shown, not offered. */}
         <fieldset className="flow-form-lock" disabled={deleting}>
-          <FlowForm idPrefix={idPrefix} values={values} onChange={(patch) => setValues({ ...values, ...patch })} errors={errors} connections={connections} flowId={flow.id} withName={false} />
+          <FlowForm
+            idPrefix={idPrefix}
+            values={values}
+            onChange={(patch) => setValues({ ...values, ...patch })}
+            errors={errors}
+            connections={connections}
+            flowId={flow.id}
+            withName
+            fixed={connectionsFixed ? { calendarName, sourceConnectionId: sourceId, targetConnectionId: targetId } : null}
+          />
         </fieldset>
         <footer className="flow-form-foot">
           <span className="hint" role="status">
@@ -818,6 +857,15 @@ const PageNotice = ({ ref, notice, connections, onReload, busy }: NoticeProps & 
       title = t('flows.conflict');
       reloadButton = true;
       break;
+    case 'connectionsFixed':
+      title = t('flows.connectionsFixed');
+      reloadButton = true;
+      break;
+    case 'saveRunInProgress':
+      tone = 'info';
+      icon = 'info';
+      title = t('flows.save.runInProgress');
+      break;
     case 'flowChanged':
       title = t(notice.during === 'save' ? 'flows.flowChanged.save' : 'flows.flowChanged.switch');
       reloadButton = true;
@@ -893,13 +941,9 @@ function PauseNotice({ reason, sourceId, targetId, connections, pausedAt, childr
     }
     case 'targetCalendarMissing':
       body = 'flows.pause.targetCalendarMissing.body';
+      // A flow's target calendar is not changed on the connection (S-054): the owner restores it in Google and tries
+      // again, or deletes the flow; the notice's own action is Try again.
       icon = 'calendar';
-      action = (
-        <Link className="btn sm" href={`/connections/${targetId}`}>
-          <Icon name="calendar" size="xs" />
-          {t('flows.pause.chooseCalendar')}
-        </Link>
-      );
       break;
     case 'removalsHeld':
       body = 'flows.pause.removalsHeld.body';
@@ -907,6 +951,9 @@ function PauseNotice({ reason, sourceId, targetId, connections, pausedAt, childr
       break;
     case 'googleQuota':
       body = 'flows.pause.googleQuota.body';
+      break;
+    case 'definitionNotRunnable':
+      body = 'flows.pause.definitionNotRunnable.body';
       break;
   }
 

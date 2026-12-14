@@ -54,10 +54,11 @@ internal static class FlowEndpoints
             return invalid;
         }
 
-        var outcome = await saveFlowDefinition.ExecuteAsync(id, request.ToDefinition(), request.ExpectedVersion!.Value, cancellationToken);
+        var outcome = await saveFlowDefinition.ExecuteAsync(id, request.ToDefinition(), request.Name, request.ExpectedVersion!.Value, cancellationToken);
         return outcome switch
         {
-            SaveFlowDefinitionOutcome.Saved saved => TypedResults.Ok(new SaveFlowDefinitionResponse(saved.Version)),
+            SaveFlowDefinitionOutcome.Saved saved => TypedResults.Ok(new SaveFlowDefinitionResponse(saved.Version, saved.Name)),
+            SaveFlowDefinitionOutcome.ConnectionsFixed or SaveFlowDefinitionOutcome.RunInProgress => FlowConnectionsAnswers.Refused(outcome),
             SaveFlowDefinitionOutcome.NotFound => TypedResults.NotFound(),
             SaveFlowDefinitionOutcome.Invalid refused => DefinitionProblems(refused.Problems),
             SaveFlowDefinitionOutcome.VersionChanged changed => TypedResults.Problem(
@@ -124,8 +125,10 @@ internal static class FlowEndpoints
                 ["problems"] = problems.Select(problem => new { field = $"definition.{problem.Field}", code = problem.Code, message = problem.Message, nodeId = problem.NodeId }).ToList(),
             });
 
-    private static GetFlowResponse ToGetResponse(this Flow flow)
+    private static GetFlowResponse ToGetResponse(this FlowDetails details)
     {
+        var flow = details.Flow;
+        var item = details.Item;
         return new GetFlowResponse
         {
             Id = flow.Id,
@@ -142,6 +145,20 @@ internal static class FlowEndpoints
             NextDueAt = flow.NextDueAt,
             LastRebaselineAt = flow.LastRebaselineAt,
             NextRebaselineAt = flow.NextRebaselineAt,
+            SourceConnectionId = item.SourceConnectionId,
+            SourceConnectionLabel = item.SourceConnectionLabel,
+            TargetConnectionId = item.TargetConnectionId,
+            TargetConnectionLabel = item.TargetConnectionLabel,
+            TargetCalendarName = item.TargetCalendarName,
+            LastChangeAt = item.LastChangeAt,
+            MirroredCount = item.MirroredCount,
+            UnansweredCount = item.UnansweredCount,
+            LinkCount = item.LinkCount,
+            DeletionStuck = flow.IsDeletionStuck,
+            Late = item.Late,
+            Running = item.Progress is not null,
+            Progress = item.Progress is { } progress ? new ListFlowsResponse.RunProgress(progress.Read, progress.Applied, progress.Total) : null,
+            ConnectionsFixed = details.ConnectionsFixed,
         };
     }
 
