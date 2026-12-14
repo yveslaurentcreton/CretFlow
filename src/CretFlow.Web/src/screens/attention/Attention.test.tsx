@@ -113,6 +113,12 @@ const notRunnable = item({
   actions: [flowAction('resumeFlow', northwindFlow)],
 });
 
+const orphans = item({
+  id: '00000000-0000-0000-0000-0000000000aa',
+  kind: 'flow.orphansKept',
+  details: { ...noDetails, reason: 'orphansKept', count: 23, threshold: 20 },
+});
+
 const reauthorization = item({
   id: '00000000-0000-0000-0000-0000000000a5',
   kind: 'connection.reauthorizationRequired',
@@ -319,6 +325,15 @@ describe('Attention list', () => {
       next: 'Retry to remove them again, for example once the Google connection is signed in again, or keep the rest: the flow is deleted and those events stay on Google.',
       actions: ['Retry', 'Keep the rest'],
       href: `/flows/${oldFlow}`,
+    },
+    {
+      name: 'render_OrphansKept_ShowsTitleBodyFirstAndLastSeenAndOnlyTheLinkToItsFlow',
+      item: orphans,
+      title: 'Contoso to Clients: 23 events left on Google',
+      body: 'The daily check found 23 events on Google tagged as mirrors of this flow that CretFlow no longer follows. Removing them, with the other removals of the same run, would go above the guard’s limit of 20, so CretFlow left all of them on Google.',
+      next: 'Delete the ones you do not need in Google Calendar. Once no more than the limit are left, the next daily check removes the rest and this item closes.',
+      actions: ['Open flow'],
+      href: `/flows/${contosoFlow}`,
     },
     {
       name: 'render_ReauthorizationRequired_ShowsTitleBodyFirstAndLastSeenAndActions',

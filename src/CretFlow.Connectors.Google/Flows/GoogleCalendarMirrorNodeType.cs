@@ -54,6 +54,33 @@ public sealed class GoogleCalendarMirrorNodeType(
         var settings = GoogleCalendarMirrorSettings.Read(request.Settings);
         return new GoogleMirrorApply(_events, _calendars, _calendarAccess, _pacer, context, request, settings).ApplyAsync(cancellationToken);
     }
+
+    // The target check (S-048): the flow's events listed by cf.flow, every page before any change.
+    public Task<TargetListing> ListTargetAsync(TargetListRequest request, INodeRunContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = GoogleCalendarMirrorSettings.Read(request.Settings);
+        var apply = new ApplyRequest(request.ConnectionId, request.Settings, request.FlowId, SourceKey: "", Event: null, Link: null);
+        return new GoogleMirrorApply(_events, _calendars, _calendarAccess, _pacer, context, apply, settings).ListAsync(request.StartUtc, request.EndUtc, cancellationToken);
+    }
+
+    // One correction of the target check, through the rows of the apply table.
+    public Task<ApplyOutcome> CheckAsync(CheckRequest request, INodeRunContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = GoogleCalendarMirrorSettings.Read(request.Settings);
+        var apply = new ApplyRequest(request.ConnectionId, request.Settings, request.FlowId, request.SourceKey ?? "", request.Event, request.Link);
+        var mirror = new GoogleMirrorApply(_events, _calendars, _calendarAccess, _pacer, context, apply, settings);
+        return (request.Correction, request.Listed, request.Event, request.Link) switch
+        {
+            (TargetCorrection.Recreate, var listed, { } shaped, { } link) when request.SourceKey is not null => mirror.RecreateAsync(listed, shaped, link, cancellationToken),
+            (TargetCorrection.Overwrite, { } listed, { } shaped, { } link) when request.SourceKey is not null => mirror.OverwriteAsync(listed, shaped, link, cancellationToken),
+            (TargetCorrection.RemoveOrphan, { } listed, _, _) => mirror.RemoveOrphanAsync(listed, cancellationToken),
+            _ => throw new ArgumentException($"A {request.Correction} check lacks what it needs.", nameof(request)),
+        };
+    }
 }
 
 // The settings of a node that passed validation.

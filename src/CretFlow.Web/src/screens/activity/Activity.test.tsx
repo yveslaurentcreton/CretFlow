@@ -55,6 +55,7 @@ function item(overrides: Partial<RunItem> = {}): RunItem {
     title: subject,
     eventStart: '2026-12-15T10:00:00Z',
     errorCode: null,
+    note: null,
     fields: [{ field: 'time', before: null, after: '2026-12-15T10:00:00Z/2026-12-15T11:00:00Z', beforeKept: true }],
     ...overrides,
   };
@@ -365,6 +366,19 @@ describe('Activity', () => {
     // Assert
     expect(page.querySelector('.act-run .badge')?.textContent).toBe('Interrupted');
     expect(page.querySelector('.act-run .act-explain')?.textContent).toContain('The run stopped before its end');
+  });
+
+  it('render_SucceededRunWhoseCheckLeftTheOrphans_SaysSoInItsRow', async () => {
+    // Arrange
+    server({
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry({ outcome: 'succeeded', reason: 'rebaseline', note: 'orphansKept', counts: counts() })], next: null } },
+    });
+
+    // Act
+    const page = await renderAt('/activity');
+
+    // Assert
+    expect(page.querySelector('.act-run .act-explain')?.textContent).toContain('CretFlow left all of them on Google: see Needs your attention.');
   });
 
   it('render_RunThatFailedAsAWhole_SaysWhyAndHasNoItemsToShow', async () => {

@@ -236,7 +236,7 @@ public sealed class MirrorGuardTests
         Assert.Equal(HttpStatusCode.NoContent, status);
         Assert.Equal((FlowState.Active, false, (DateTime?)postedAt), (resumed.State, resumed.GuardWaivedForNextRun, resumed.NextDueAt));
         Assert.Empty(openAfterKeep);
-        Assert.Empty(requests);
+        Assert.Empty(MirrorWorld.WithoutLists(requests));
         Assert.Equal(100, world.Visible.Count);
         var links = await world.World.LinksAsync(world.FlowId);
         Assert.Equal(deleted.Order(StringComparer.Ordinal), links.Where(link => link.State == LinkState.Retired).Select(link => link.SourceKey).Order(StringComparer.Ordinal));
@@ -263,7 +263,7 @@ public sealed class MirrorGuardTests
 
         // Assert
         Assert.Equal(RunReason.Rebaseline, run!.Reason);
-        Assert.Empty(requests);
+        Assert.Empty(MirrorWorld.WithoutLists(requests));
         Assert.Equal(LinkState.Retired, (await world.LinkAsync(id)).State);
         Assert.NotNull(world.MirrorOf(id) is { IsCancelled: false } mirror ? mirror : null);
         var item = Assert.Single(await world.ItemsAsync(run));
@@ -311,7 +311,7 @@ public sealed class MirrorGuardTests
         var reads = await GraphReadsByIdDuringAsync(world, async () =>
         {
             var google = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
-            Assert.Empty(google);
+            Assert.Empty(MirrorWorld.WithoutLists(google));
         });
 
         // Assert

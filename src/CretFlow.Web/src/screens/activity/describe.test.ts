@@ -17,6 +17,7 @@ function item(overrides: Partial<RunItem> = {}): RunItem {
     title: 'Weekly sync',
     eventStart: '2026-12-15T08:00:00Z',
     errorCode: null,
+    note: null,
     fields: [],
     ...overrides,
   };
@@ -108,6 +109,34 @@ describe('describeItem', () => {
 
     // Assert
     expect(sentence).toBe('Weekly sync: response accepted, unanswered mark removed');
+  });
+
+  it.each([
+    [{ action: 'updated', note: 'editedInGoogle' }, 'Weekly sync overwritten after it was edited in Google'],
+    [{ action: 'removed', note: 'orphan', title: null, linkId: null }, 'Orphan removed from Google'],
+    [{ action: 'recreated', note: 'deletedInGoogle' }, 'Weekly sync recreated after it was deleted in Google'],
+  ] as const)('describeItem_TargetCheckItem%#_HasItsOwnSentence', (overrides, expected) => {
+    // Act
+    const sentence = describeItem(item({ ...overrides, fields: [] }), utcPlusTwo);
+
+    // Assert
+    expect(sentence).toBe(expected);
+  });
+
+  it('describeItem_MirrorWrittenOverAfterAnEditInGoogle_SaysItWasOverwritten', () => {
+    // Act
+    const sentence = describeItem(item({ note: 'editedInGoogle', fields: [] }), utcPlusTwo);
+
+    // Assert
+    expect(sentence).toBe('Weekly sync overwritten after it was edited in Google');
+  });
+
+  it('describeItem_OrphanRemoved_SaysAnOrphanWasRemovedFromGoogle', () => {
+    // Act
+    const sentence = describeItem(item({ action: 'removed', note: 'orphan', title: null, linkId: null }), utcPlusTwo);
+
+    // Assert
+    expect(sentence).toBe('Orphan removed from Google');
   });
 
   it.each([
@@ -306,6 +335,26 @@ describe('runs', () => {
 
     // Assert
     expect(text).toBe('More mirrored events would be removed than the guard allows. Nothing was removed, and the flow is paused until you decide: open the flow to see what to do.');
+  });
+
+  it('runExplanation_RunWhoseCheckLeftTheOrphans_SaysTheyWereLeftAndWhereToLook', () => {
+    // Act
+    const text = runExplanation(run({ outcome: 'succeeded', note: 'orphansKept' }));
+
+    // Assert
+    expect(text).toBe(
+      'The daily check found more events tagged as this flow’s mirrors without a link than the guard allows. CretFlow left all of them on Google: see Needs your attention.',
+    );
+  });
+
+  it('runExplanation_RunWithFailedItemsWhoseCheckLeftTheOrphans_SaysBoth', () => {
+    // Act
+    const text = runExplanation(run({ outcome: 'failedItems', note: 'orphansKept' }));
+
+    // Assert
+    expect(text).toBe(
+      'The other items were applied; the failed ones are tried again in later runs. The daily check found more events tagged as this flow’s mirrors without a link than the guard allows. CretFlow left all of them on Google: see Needs your attention.',
+    );
   });
 
   it('runExplanation_ReadFailedWithACode_SaysWhyInPlainWords', () => {

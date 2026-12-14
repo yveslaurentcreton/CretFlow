@@ -103,6 +103,7 @@ is read again every 30 seconds.
 | Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
+| Events left on Google | The daily check found more events tagged as this flow's mirrors without a link than the guard allows, and removed none. There is no button: delete the ones you do not need in Google Calendar, and the next check that finds no more than the limit removes the rest and closes the item. |
 | Connection needs re-authorization | **Re-authorize** opens the connection's sign-in. |
 | Client secret expires | **Update secret** opens the connection's secret. |
 

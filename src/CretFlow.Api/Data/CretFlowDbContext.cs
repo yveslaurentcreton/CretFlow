@@ -32,6 +32,8 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
 
     public DbSet<Link> Links => Set<Link>();
 
+    public DbSet<RemovedMirror> RemovedMirrors => Set<RemovedMirror>();
+
     public DbSet<RetryItem> RetryItems => Set<RetryItem>();
 
     public DbSet<Run> Runs => Set<Run>();
