@@ -27,6 +27,10 @@ public sealed class StopMarkerKillTests
         // The owner deleted the marker by hand: Google inserted the next generation; the flow does not know it is shown.
         { "deleted by hand", nameof(RunHook.AfterMarkerWrite), 2 },
 
+        // Google inserted the marker, and the flow mirrors again before the next check: only the id saved before the
+        // insert tells the check that there is a marker to remove.
+        { "first marker, then mirrors", nameof(RunHook.AfterMarkerWrite), 1 },
+
         // The flow mirrors again: Google deleted the marker; the flow still holds its id.
         { "removal", nameof(RunHook.AfterMarkerWrite), 2 },
     };
@@ -41,7 +45,7 @@ public sealed class StopMarkerKillTests
         await world.PauseAsync(PauseReason.RemovalsHeld);
         var kill = ProcessKill.At(world.World, Enum.Parse<RunHook>(hook), occurrence);
         world.World.Clock.Advance(TimeSpan.FromMinutes(31));
-        if (scenario != "first marker")
+        if (!scenario.StartsWith("first marker", StringComparison.Ordinal))
         {
             await world.CheckAsync();
             Assert.Single(world.VisibleMarkers());
@@ -64,9 +68,14 @@ public sealed class StopMarkerKillTests
         await world.CheckAsync();
         Assert.NotNull(kill.Copy);
         world.World.RestartOn(kill.Copy);
+        if (scenario == "first marker, then mirrors")
+        {
+            await ResumeAndRunAsync(world);
+        }
+
         await world.CheckAsync();
         var whileStopped = world.VisibleMarkers();
-        if (scenario != "removal")
+        if (scenario is not ("removal" or "first marker, then mirrors"))
         {
             await ResumeAndRunAsync(world);
         }
@@ -74,7 +83,7 @@ public sealed class StopMarkerKillTests
         await world.CheckAsync();
 
         // Assert
-        if (scenario == "removal")
+        if (scenario is "removal" or "first marker, then mirrors")
         {
             Assert.Empty(whileStopped);
         }
