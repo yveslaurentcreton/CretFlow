@@ -207,6 +207,7 @@ public sealed class FlowPageApiTests : IDisposable
     [InlineData("disabled", false)]
     [InlineData("active", false)]
     [InlineData("paused", false)]
+    [InlineData("pausedDefinitionNotRunnable", false)]
     [InlineData("deleting", false)]
     [InlineData("deletionStuck", true)]
     public async Task Get_FlowInEveryState_AnswersEveryFieldOfItsEntryInTheList(string state, bool stuck)
@@ -229,6 +230,10 @@ public sealed class FlowPageApiTests : IDisposable
                     flow.Enable();
                     flow.Pause(Api.Flows.PauseReason.GoogleQuota, now);
                     break;
+                case "pausedDefinitionNotRunnable":
+                    flow.Enable();
+                    flow.Pause(Api.Flows.PauseReason.DefinitionNotRunnable, now);
+                    break;
                 case "deleting":
                     flow.StartDeleting(Api.Flows.DeletionChoice.Remove);
                     flow.DeletionDue(now.AddHours(1));
@@ -246,6 +251,10 @@ public sealed class FlowPageApiTests : IDisposable
 
         // Assert
         Assert.Equal((stuck, 1, true), (flow.GetProperty("deletionStuck").GetBoolean(), flow.GetProperty("linkCount").GetInt32(), flow.GetProperty("connectionsFixed").GetBoolean()));
+        if (state == "pausedDefinitionNotRunnable")
+        {
+            Assert.Equal("definitionNotRunnable", flow.GetProperty("pauseReason").GetString());
+        }
         foreach (var property in listed.EnumerateObject())
         {
             Assert.True(flow.TryGetProperty(property.Name, out var value), $"GET /api/flows/{{id}} lacks {property.Name}.");
