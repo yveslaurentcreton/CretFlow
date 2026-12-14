@@ -55,16 +55,58 @@ export function failedText(kind: FlowActionKind): string {
   return t(failedTexts[kind]);
 }
 
+// An open item of a flow can always be answered (S-054): while the flow does not run for the item's own reason (it is
+// disabled, or paused for another reason), the answer is taken now and applied when the flow runs again, and the flow
+// stays as it is. Later is that state, or null when the flow is paused for this item or active, or unknown.
+export type Later = 'disabled' | 'paused' | null;
+
+const pauseOfKind: Record<string, string> = {
+  'flow.removalsHeld': 'removalsHeld',
+  'flow.googleUsageLimit': 'googleQuota',
+  'flow.targetCalendarMissing': 'targetCalendarMissing',
+  'flow.definitionNotRunnable': 'definitionNotRunnable',
+};
+
+export function laterOf(kind: string, flow: { state: string; pauseReason: string | null } | null | undefined): Later {
+  const pause = pauseOfKind[kind];
+  if (pause === undefined || flow === null || flow === undefined) {
+    return null;
+  }
+
+  if (flow.state === 'disabled') {
+    return 'disabled';
+  }
+
+  return flow.state === 'paused' && flow.pauseReason !== pause ? 'paused' : null;
+}
+
+// "The flow is disabled. Your answer is applied when it runs again."
+export function laterText(later: Later): string | null {
+  return later === null ? null : t(later === 'disabled' ? 'attention.later.disabled' : 'attention.later.paused');
+}
+
 // What an action did, once the API accepted it.
-export function doneText(kind: FlowActionKind, count: number | null): string {
+export function doneText(kind: FlowActionKind, count: number | null, later: Later = null): string {
   switch (kind) {
     case 'removeHeld':
+      if (later !== null) {
+        return t(later === 'disabled' ? 'attention.done.removeHeld.disabled' : 'attention.done.removeHeld.paused', { count: count ?? 0 });
+      }
+
       return count === null ? t('attention.done.resumeFlow') : t('attention.done.removeHeld', { count });
     case 'keepHeld':
+      if (later !== null) {
+        return t(later === 'disabled' ? 'attention.done.keepHeld.disabled' : 'attention.done.keepHeld.paused', { count: count ?? 0 });
+      }
+
       return count === null ? t('attention.done.resumeFlow') : t('attention.done.keepHeld', { count });
     case 'retryItems':
       return t('attention.done.retryItems');
     case 'resumeFlow':
+      if (later !== null) {
+        return t(later === 'disabled' ? 'attention.done.resumeFlow.disabled' : 'attention.done.resumeFlow.paused');
+      }
+
       return t('attention.done.resumeFlow');
     case 'retryDeletion':
       return t('attention.done.retryDeletion');
@@ -91,7 +133,7 @@ export function stateName(state: string | null): string {
 export function refusalText(problem: Problem, flowState: string | null): string {
   switch (problem.reason) {
     case 'nothingHeld':
-      return flowState === 'disabled' ? t('attention.refused.nothingHeld.disabled') : t('attention.refused.nothingHeld');
+      return t('attention.refused.nothingHeld');
     case 'notPaused':
       return t('attention.refused.notPaused', { state: stateName(problem.state ?? flowState) });
     case 'flowDeleting':

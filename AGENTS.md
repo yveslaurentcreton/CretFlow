@@ -226,6 +226,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   remove; right before it sends it reads the item again and, when the held links
   changed, shows the new ones and sends nothing). An item resolved on the screen stays in place as resolved; a 409
   reloads the list and either marks it resolved or says why nothing changed.
+  An open item can always be answered (S-054): for a flow that is disabled or
+  paused for another reason (`laterOf`) the item and the dialog say that the
+  answer is applied when the flow runs again, and the flow page shows such items
+  with the same actions (`FlowOpenItems`).
   `/connections/{id}?secret=1` opens a Microsoft 365 connection's secret dialog
   (nothing is sent until the owner saves; any other value or provider opens nothing).
 - Below 760 px the sidebar is a bar of icons above the page.

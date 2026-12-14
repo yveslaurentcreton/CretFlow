@@ -261,9 +261,11 @@ for a while, the run fails, nothing pauses, and the next run tries again.
 
 When the target calendar is deleted in Google, the flow pauses with one
 attention item that names the calendar and the Google connection, and writes
-nowhere else. Resuming closes the item and tries again; a run that still
-misses the calendar pauses the flow again and opens the same item again,
-with the time it was first seen.
+nowhere else. Restore the calendar in Google and resume: resuming closes the item and
+tries again; a run that still misses the calendar pauses the flow again and
+opens the same item again, with the time it was first seen. Choosing another
+calendar on the Google connection does not change the calendar of an existing
+flow; to mirror into another calendar, delete the flow and create a new one.
 
 A Microsoft 365 or Google answer that keeps refusing access although the
 connection holds a valid sign-in (a repeated `401` or a `403`) fails each

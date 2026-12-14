@@ -74,6 +74,7 @@
 .attention-actions:empty { display: none; }
 .attention-notice { display: flex; gap: 6px; align-items: flex-start; margin-top: var(--cf-space-2); font-size: var(--cf-text-sm); color: var(--cf-danger); }
 .attention-notice.warn { color: var(--cf-warn); }
+.attention-notice.info { color: var(--cf-text-2); }
 .attention-notice .ic { flex: none; margin-top: 3px; }
 .attention-details { margin-top: var(--cf-space-2); }
 .attention-toggle { margin-left: -8px; color: var(--cf-text-2); }
