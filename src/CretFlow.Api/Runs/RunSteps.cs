@@ -23,6 +23,7 @@ internal static class RunSteps
         typeof(ReconcileStep),
         typeof(GuardStep),
         typeof(ApplyStep),
+        typeof(TargetCheckStep),
         typeof(FinishStep),
     ];
 

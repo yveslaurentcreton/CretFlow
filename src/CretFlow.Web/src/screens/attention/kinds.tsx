@@ -30,6 +30,7 @@ export const flowKinds = {
   late: 'flow.late',
   targetCalendarMissing: 'flow.targetCalendarMissing',
   definitionNotRunnable: 'flow.definitionNotRunnable',
+  orphansKept: 'flow.orphansKept',
 } as const;
 
 // The kinds whose cause the owner corrects on the flow's page, so the list links to it beside the item's action.
@@ -178,6 +179,17 @@ export function describeItem(item: AttentionItem): Described {
         title: title(item, 'attention.flow.late.title'),
         body: [t('attention.flow.late.body')],
         next: t('attention.flow.late.next'),
+        code: null,
+        known: true,
+      };
+    case flowKinds.orphansKept:
+      // No action (S-048): the next daily check that no longer finds too many resolves it.
+      return {
+        tone: 'warn',
+        icon: 'shield',
+        title: title(item, 'attention.flow.orphansKept.title', { count: count ?? 0 }),
+        body: [t('attention.flow.orphansKept.body', { count: count ?? 0, threshold: item.details.threshold ?? 0 })],
+        next: t('attention.flow.orphansKept.next'),
         code: null,
         known: true,
       };

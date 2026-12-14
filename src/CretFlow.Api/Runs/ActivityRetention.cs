@@ -12,7 +12,9 @@ namespace CretFlow.Api.Runs;
 //   checkpoint at the end removes the earlier copies from the write-ahead log;
 // - runs that started more than 180 days ago are deleted with their nodes, items and changed fields;
 // - an earlier flow version is deleted 180 days after the version that replaced it was saved. Every run that executed
-//   it started before then, so no stored run refers to it any more (decided in S-028).
+//   it started before then, so no stored run refers to it any more (decided in S-028);
+// - the generation a removal kept of its mirror (S-048) is forgotten 180 days after the removal: a source event that
+//   comes back later starts its mirror from generation 0 again, which is safe, so the table holds only recent removals.
 // Each step is one statement of its own, so a run that writes meanwhile waits on SQLite's lock rather than losing.
 internal sealed partial class ApplyActivityRetention(
     CretFlowDbContext database,
@@ -22,6 +24,8 @@ internal sealed partial class ApplyActivityRetention(
     ILogger<ApplyActivityRetention> logger)
 {
     public static readonly TimeSpan RunRetention = TimeSpan.FromDays(FlowDefaults.RunRetentionDays);
+
+    public static readonly TimeSpan RemovedMirrorRetention = TimeSpan.FromDays(180);
 
     private const string CheckpointSql = "PRAGMA wal_checkpoint(TRUNCATE);";
     private const int CheckpointTimeoutSeconds = 1;
@@ -78,9 +82,17 @@ internal sealed partial class ApplyActivityRetention(
                 || _database.Flows.Any(flow => flow.Id == version.FlowId && flow.DefinitionVersion == version.Version + 1 && flow.DefinitionSavedAt < runsBefore))
             .ExecuteDeleteAsync(cancellationToken);
 
-        if (titles + fields + removedRuns + versions > 0)
+        if (!_lease.IsHeld)
         {
-            LogApplied(_logger, titles, fields, removedRuns, versions);
+            return;
+        }
+
+        var removedBefore = now - RemovedMirrorRetention;
+        var generations = await _database.RemovedMirrors.Where(removed => removed.RemovedAt < removedBefore).ExecuteDeleteAsync(cancellationToken);
+
+        if (titles + fields + removedRuns + versions + generations > 0)
+        {
+            LogApplied(_logger, titles, fields, removedRuns, versions, generations);
         }
 
         await EmptyWriteAheadLogAsync(cancellationToken);
@@ -118,8 +130,8 @@ internal sealed partial class ApplyActivityRetention(
     [LoggerMessage(Level = LogLevel.Information, Message = "Activity retention: a reader kept the write-ahead log from being emptied; the next run tries again")]
     private static partial void LogCheckpointBusy(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Activity retention: {Titles} titles and {Fields} title or location values cleared, {Runs} runs and {Versions} earlier flow versions deleted")]
-    private static partial void LogApplied(ILogger logger, int titles, int fields, int runs, int versions);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Activity retention: {Titles} titles and {Fields} title or location values cleared, {Runs} runs, {Versions} earlier flow versions and {Generations} kept generations of removed mirrors deleted")]
+    private static partial void LogApplied(ILogger logger, int titles, int fields, int runs, int versions, int generations);
 }
 
 // Applies the retention once a day, while this instance holds the instance lease.

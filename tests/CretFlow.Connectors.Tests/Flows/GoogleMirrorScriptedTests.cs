@@ -516,6 +516,52 @@ public sealed class GoogleMirrorScriptedTests
         Assert.Equal([("get", (string?)null), ("update", "\"etag-read\"")], events.Calls.Select(call => (call.Operation, call.Etag)));
     }
 
+    // The target check writes over, writes again or deletes only what it proves to be this flow's mirror (REQ-036,
+    // S-048): every correction built around an event that is not sends nothing and fails with google.notOwnMirror.
+    [Theory]
+    [InlineData("overwrite: the listed id is another than the link's")]
+    [InlineData("overwrite: the listed source tag is another source event's")]
+    [InlineData("overwrite: the listed event is cancelled")]
+    [InlineData("overwrite: the listed event is not tagged as a mirror")]
+    [InlineData("overwrite: the link's id is another flow's")]
+    [InlineData("recreate: the link's id is another source event's")]
+    [InlineData("remove: an id Google gave")]
+    [InlineData("remove: a cancelled event")]
+    [InlineData("remove: the stop marker")]
+    [InlineData("remove: an event of unknown tags")]
+    public async Task Check_CorrectionOfAnEventNotProvenThisFlowsOwn_SendsNothingAndFailsTheItem(string which)
+    {
+        // Arrange
+        var ownId = MirrorEventId.For(FlowId, SourceKey, 0);
+        var ownHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(SourceKey)));
+        var listed = new TargetEvent(ownId, "\"etag-2\"", IsCancelled: false, TargetEventKind.Mirror, ownHash, NextWeek);
+        var link = Link(generation: 0);
+        var (correction, target, entry) = which switch
+        {
+            "overwrite: the listed id is another than the link's" => (TargetCorrection.Overwrite, listed with { Id = MirrorEventId.For(FlowId, SourceKey, 1) }, link),
+            "overwrite: the listed source tag is another source event's" => (TargetCorrection.Overwrite, listed with { SourceKeyHash = new string('0', 64) }, link),
+            "overwrite: the listed event is cancelled" => (TargetCorrection.Overwrite, listed with { IsCancelled = true }, link),
+            "overwrite: the listed event is not tagged as a mirror" => (TargetCorrection.Overwrite, listed with { Kind = TargetEventKind.Unknown, SourceKeyHash = null }, link),
+            "overwrite: the link's id is another flow's" => (TargetCorrection.Overwrite, listed, link with { TargetId = MirrorEventId.For(new Guid("00000000-0000-0000-0000-000000000099"), SourceKey, 0) }),
+            "recreate: the link's id is another source event's" => (TargetCorrection.Recreate, listed with { IsCancelled = true }, link with { TargetId = MirrorEventId.For(FlowId, SourceKey + "-other", 0) }),
+            "remove: an id Google gave" => (TargetCorrection.RemoveOrphan, listed with { Id = "handmade00001" }, (LinkEntry?)null),
+            "remove: a cancelled event" => (TargetCorrection.RemoveOrphan, listed with { IsCancelled = true }, null),
+            "remove: the stop marker" => (TargetCorrection.RemoveOrphan, listed with { Kind = TargetEventKind.Marker }, null),
+            _ => (TargetCorrection.RemoveOrphan, listed with { Kind = TargetEventKind.Unknown, SourceKeyHash = null }, null),
+        };
+        var removal = correction == TargetCorrection.RemoveOrphan;
+        var request = Request(Mirror(), entry);
+        var check = new CheckRequest(request.ConnectionId, request.Settings, FlowId, correction, target, removal ? null : SourceKey, removal ? null : Mirror(), entry);
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.Deleted() };
+
+        // Act
+        var outcome = await Action(events, new ScriptedCalendars()).CheckAsync(check, new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal("google.notOwnMirror", Assert.IsType<ApplyOutcome.Failed>(outcome).ErrorCode);
+        Assert.Empty(events.Calls);
+    }
+
     private static ApplyRequest Request(MirrorEvent? mirror, LinkEntry? link)
     {
         using var settings = JsonDocument.Parse("""{"calendarId":"synthetic-calendar-1","calendarName":"Clients","reminders":"none","markerEnabled":true,"markerDelayMinutes":30}""");

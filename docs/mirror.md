@@ -128,9 +128,11 @@ account, as the current development version reads them:
 - The description is plain text. Google shows HTML in a description, so `&`,
   `<` and `>` are sent escaped: a body or an organizer name that looks like a
   link or a tag shows as text, never as a link.
-- A mirror you changed in Google is overwritten with the appointment's data the
-  next time the appointment changes. A mirror you deleted in Google is written
-  again as a new event (with a new id) the next time the appointment changes.
+- What happens to a mirror you change or delete in Google is in [Changes you
+  make in Google](#changes-you-make-in-google).
+- An appointment whose mirror was removed and that comes back (declined and
+  then accepted, or made private under "skip" and back) gets its new mirror at
+  once under the next id, never one of the ids of its earlier mirrors.
 - When a run stopped halfway, the next run finishes the work without a
   duplicate: a mirror Google already holds is found by its id and updated.
 - CretFlow sends at most 5 writes a second to one calendar. When Google asks it
@@ -140,6 +142,38 @@ account, as the current development version reads them:
   or the Google connection needs re-authorization, the flow pauses.
   A flow paused for the usage limit makes no request to Google until you
   resume it; it then runs at once.
+
+## Changes you make in Google
+
+Google Calendar lets you change and delete the mirrors like any event, but the
+Microsoft 365 calendar stays the source: CretFlow puts back what the
+appointment says.
+
+A mirror you changed in Google is overwritten with the appointment's data the
+next time the appointment changes. A mirror you deleted in Google is written
+again as a new event (with a new id) the next time the appointment changes.
+
+After every re-baseline, about once a day, CretFlow also checks the
+calendar: it lists the flow's own events in the window, every page before it
+changes anything, and compares them with what it wrote. A mirror you changed
+in Google is overwritten ("overwritten after it was edited in Google" in
+Activity), and one you deleted is written again as a new event ("recreated
+after it was deleted in Google"), even when the appointment did not change.
+An event tagged as this flow's mirror that CretFlow no longer follows is
+removed ("Orphan removed from Google"), unless there are more of them, with
+the run's other removals, than the flow's guard allows: then all of them
+stay, the run says so in Activity, and Needs your attention shows how many
+were left. Delete the ones you do not need in Google Calendar; once no more
+than the limit are left, the next check removes the rest and the item
+closes. An event whose id Google gave it (a copy you made in Google
+Calendar) is never taken for one of CretFlow's own, whatever it carries.
+Your own events, other flows' mirrors and the stop marker are never
+touched, and a list Google could not give in full changes nothing. The check
+takes an event as unchanged while its version tag (`etag`) is the one Google
+answered to CretFlow's last write.
+
+To keep the mirrors on Google as events that CretFlow no longer manages,
+delete the flow with **Keep** ([Deleting a flow](#deleting-a-flow)).
 
 ## The guard against mass removals
 

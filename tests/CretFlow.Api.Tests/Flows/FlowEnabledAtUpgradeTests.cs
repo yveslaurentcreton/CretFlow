@@ -9,7 +9,7 @@ namespace CretFlow.Api.Tests.Flows;
 // as enabled at its last run, or at its creation when it never ran; a disabled flow has no time until it is enabled.
 public sealed class FlowEnabledAtUpgradeTests : IDisposable
 {
-    private const string PreviousMigration = "20261213145123_RunItemBeforeKept";
+    private const string PreviousMigration = "20261214021351_TargetCheck";
 
     private readonly TestDirectory _directory = new();
 

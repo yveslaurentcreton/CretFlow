@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using CretFlow.Api.Attention;
+using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
@@ -314,6 +315,39 @@ public sealed class StopMarkerTests
         var flow = Assert.Single(list.GetProperty("flows").EnumerateArray());
         Assert.Equal(1, flow.GetProperty("mirroredCount").GetInt32());
         Assert.Equal(1, flow.GetProperty("linkCount").GetInt32());
+    }
+
+    // REQ-078, eighth scenario, the target check's half: the daily re-baseline's check of the calendar (S-048) leaves
+    // the marker as it is, and counts it as neither a mirror nor an orphan.
+    [Fact]
+    public async Task Rebaseline_FlowWithAMarker_TargetCheckLeavesTheMarkerAlone()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        world.Graph.Add("Contoso review", MirrorWorld.NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        await world.PauseAsync(PauseReason.GoogleQuota);
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        var marker = Assert.Single(world.VisibleMarkers());
+        await world.ChangeFlowAsync(flow =>
+        {
+            flow.Resume();
+            flow.MakeDue(world.World.Clock.GetUtcNow().UtcDateTime);
+        });
+        var rebaselineAt = (await world.World.FlowAsync(world.FlowId)).NextRebaselineAt!.Value;
+        world.World.Clock.Advance(rebaselineAt - world.World.Clock.GetUtcNow().UtcDateTime + TimeSpan.FromMinutes(1));
+        await world.World.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(Token);
+
+        // Act
+        Run? run = null;
+        var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
+
+        // Assert
+        Assert.Equal(RunReason.Rebaseline, run!.Reason);
+        Assert.Contains(requests, request => request.Method == HttpMethod.Get && request.Address.Query.Contains("privateExtendedProperty", StringComparison.Ordinal));
+        Assert.DoesNotContain(requests, request => request.Address.AbsolutePath.EndsWith(marker.Id, StringComparison.Ordinal));
+        Assert.Equal(marker.Json, world.Google.Event(MirrorWorld.CalendarId, marker.Id)!.Json);
+        Assert.Empty(await world.ItemsAsync(run));
     }
 
     // A marker write that fails is written at the next check, and raises no attention item.

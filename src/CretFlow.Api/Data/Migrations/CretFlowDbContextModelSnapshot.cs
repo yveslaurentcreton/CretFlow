@@ -635,6 +635,26 @@ namespace CretFlow.Api.Data.Migrations
                     b.ToTable("Links", (string)null);
                 });
 
+            modelBuilder.Entity("CretFlow.Api.Runs.RemovedMirror", b =>
+                {
+                    b.Property<Guid>("FlowId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceKey")
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RemovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("FlowId", "SourceKey");
+
+                    b.ToTable("RemovedMirrors", (string)null);
+                });
+
             modelBuilder.Entity("CretFlow.Api.Runs.RetryItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -783,6 +803,10 @@ namespace CretFlow.Api.Data.Migrations
 
                     b.Property<string>("NodeId")
                         .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
@@ -1006,6 +1030,15 @@ namespace CretFlow.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("CretFlow.Api.Runs.Link", b =>
+                {
+                    b.HasOne("CretFlow.Api.Flows.Flow", null)
+                        .WithMany()
+                        .HasForeignKey("FlowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CretFlow.Api.Runs.RemovedMirror", b =>
                 {
                     b.HasOne("CretFlow.Api.Flows.Flow", null)
                         .WithMany()

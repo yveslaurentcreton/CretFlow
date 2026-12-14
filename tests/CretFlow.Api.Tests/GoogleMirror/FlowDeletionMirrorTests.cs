@@ -48,8 +48,8 @@ public sealed class FlowDeletionMirrorTests
         Assert.Equal(2, (await world.World.LinksAsync(otherFlow.FlowId)).Count);
     }
 
-    // REQ-018 second scenario. The target check of S-048 does not exist yet; the runs of another flow on the same source
-    // and calendar, its first one a re-baseline over the whole window, stand for every later run.
+    // REQ-018 second scenario. The runs of another flow on the same source and calendar, its first one a re-baseline over
+    // the whole window with its target check (S-048), stand for every later run.
     [Fact]
     public async Task Delete_KeepWithFortyMirrors_LeavesThemAndNoLaterRunOfAnyFlowChangesThem()
     {
