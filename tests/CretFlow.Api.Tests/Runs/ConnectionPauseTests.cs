@@ -278,6 +278,134 @@ public sealed class ConnectionPauseTests : IDisposable
         Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
     }
 
+    // Both connections need the owner: the run names the source, which it asks first. Once the source is connected again
+    // the flow is no longer paused for it: the next check resumes it, and the run pauses it for the target without a
+    // provider request, so the flow names the connection that still waits. Once that one is back, the flow continues.
+    [Fact]
+    public async Task Scheduler_BothConnectionsNeedReauthorization_NamesTheOneThatStillWaitsOnceTheOtherIsBack()
+    {
+        // Arrange
+        var targetId = await ConnectionSeed.ConnectedAsync(_world.Application, "Fabrikam", TargetRefreshToken, TargetSecret, ReauthorizationReason.GrantRejected, ProviderKeys.Google);
+        var (flowId, sourceId, _) = await FlowAsync(targetId: targetId);
+        _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+        await RequireReauthorizationAsync(sourceId);
+        await _world.RunAsync(flowId);
+        var first = await _world.FlowAsync(flowId);
+
+        // Act
+        await ReauthorizeAsync(sourceId, "contoso", SourceRefreshToken);
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+        var second = await _world.FlowAsync(flowId);
+        var readsWhileTheTargetWaits = _world.Source.Reads.Count;
+        var writesWhileTheTargetWaits = _world.Target.Requests.Count;
+        await ReauthorizeAsync(targetId);
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.SourceReauthorization), (first.State, first.PauseReason));
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.TargetReauthorization), (second.State, second.PauseReason));
+        Assert.Equal((0, 0), (readsWhileTheTargetWaits, writesWhileTheTargetWaits));
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Active, "cursor-1"), (flow.State, flow.CursorJson));
+        Assert.Single(await _world.LinksAsync(flowId));
+    }
+
+    // The wave's rule for a flow's attention items (S-054): an open item can always be answered. A flow the owner
+    // disabled while it was paused for a missing calendar or a definition that cannot run keeps its item; the resume
+    // resolves it and leaves the flow disabled. Enabled again, a run that still meets the cause pauses the flow and
+    // reopens that same item.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Resume_DisabledFlowWithItsPauseItemOpen_ResolvesItKeepsTheFlowDisabledAndTheNextRunReopensIt(bool calendarMissing)
+    {
+        // Arrange
+        var reason = calendarMissing ? PauseReason.TargetCalendarMissing : PauseReason.DefinitionNotRunnable;
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await PausedForAsync(reason);
+        var raised = Assert.Single(await OpenItemsAsync());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        _world.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");
+        var disabled = await _world.FlowAsync(flowId);
+        var openAfterTheResume = await OpenItemsAsync();
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        Assert.Equal((FlowState.Disabled, (PauseReason?)null), (disabled.State, disabled.PauseReason));
+        Assert.Empty(openAfterTheResume);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)reason), (flow.State, flow.PauseReason));
+        var reopened = Assert.Single(await OpenItemsAsync());
+        Assert.Equal((raised.Id, raised.FirstSeenAt), (reopened.Id, reopened.FirstSeenAt));
+        Assert.True(reopened.LastSeenAt > raised.LastSeenAt);
+    }
+
+    // An active flow that still has the item (disabled while paused, then enabled) is made due now by the resume; a
+    // disabled flow without such an item, and one paused for a connection, still answer notPaused.
+    [Fact]
+    public async Task Resume_ActiveFlowWithItsPauseItemOpen_ResolvesItAndMakesTheFlowDue()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await PausedForAsync(PauseReason.TargetCalendarMissing);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        var (withoutItem, _, _) = await FlowAsync("Northwind mirror");
+        await _world.ChangeFlowAsync(withoutItem, flow => flow.Disable());
+        _world.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Act
+        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");
+        using var refused = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{withoutItem}/resume");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Active, (DateTime?)_world.Clock.GetUtcNow().UtcDateTime), (flow.State, flow.NextDueAt));
+        Assert.Empty(await OpenItemsAsync());
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await FlowManagementSeed.JsonAsync(refused);
+        Assert.Equal(("notPaused", "disabled"), (problem.GetProperty("reason").GetString(), problem.GetProperty("state").GetString()));
+    }
+
+    private async Task<Guid> PausedForAsync(PauseReason reason)
+    {
+        Guid flowId;
+        if (reason is PauseReason.DefinitionNotRunnable)
+        {
+            var definition = RunWorld.Definition();
+            definition["nodes"]![1]!["type"] = "synthetic.gone";
+            flowId = await FlowSeed.FlowAsync(_world.Application, definition);
+            await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        }
+        else
+        {
+            (flowId, _, _) = await FlowAsync();
+            _world.Source.Batch(null, "cursor-1", SyntheticSource.Upsert("event-1", "Contoso planning", RunWorld.At(14, 10)));
+            _world.Target.Script = (_, _) => Task.FromResult<ApplyOutcome?>(new ApplyOutcome.Stop(StopReason.TargetCalendarMissing));
+        }
+
+        await _world.RunAsync(flowId);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)reason), (flow.State, flow.PauseReason));
+        return flowId;
+    }
+
+    private async Task RequireReauthorizationAsync(Guid connectionId)
+    {
+        await using var scope = _world.Application.Services.CreateAsyncScope();
+        var connection = (await scope.ServiceProvider.GetRequiredService<IConnectionRepository>().FindAsync(connectionId, TestContext.Current.CancellationToken))!;
+        Assert.IsType<ConnectionChange.Applied>(connection.RequireReauthorization(ReauthorizationReason.GrantRejected, "synthetic-provider-code"));
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
     private async Task<(Guid FlowId, Guid SourceId, Guid TargetId)> FlowAsync(string name = "Contoso mirror", Guid? targetId = null)
     {
         var label = name.Split(' ')[0];
@@ -323,7 +451,7 @@ public sealed class ConnectionPauseTests : IDisposable
 
     // The owner signs in again with the same account: the connection is connected and its item resolved in one save, as
     // the completion of an authorization stores them.
-    private async Task ReauthorizeAsync(Guid connectionId)
+    private async Task ReauthorizeAsync(Guid connectionId, string label = "fabrikam", string refreshToken = TargetRefreshToken)
     {
         await using var scope = _world.Application.Services.CreateAsyncScope();
         var protector = scope.ServiceProvider.GetRequiredService<ICredentialProtector>();
@@ -331,8 +459,8 @@ public sealed class ConnectionPauseTests : IDisposable
         Assert.IsType<AuthorizationCompletion.Completed>(connection.CompleteAuthorization(
             new AuthorizationGrant
             {
-                Account = new AuthorizedAccount("synthetic-account-of-fabrikam", ConnectionSeed.AccountName),
-                RefreshToken = protector.Protect(CredentialKind.RefreshToken, TargetRefreshToken),
+                Account = new AuthorizedAccount($"synthetic-account-of-{label}", ConnectionSeed.AccountName),
+                RefreshToken = protector.Protect(CredentialKind.RefreshToken, refreshToken),
                 GrantedScopes = new HashSet<string> { SyntheticAuthorizationProfile.RequiredScope },
             },
             _world.Clock.GetUtcNow().UtcDateTime));
