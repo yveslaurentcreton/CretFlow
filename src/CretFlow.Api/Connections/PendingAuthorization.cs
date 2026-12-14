@@ -246,6 +246,10 @@ internal enum AuthorizationFailureReason
     // Another writer changed or removed the connection while the code was redeemed; nothing of the grant was stored.
     ConnectionChanged,
 
+    // The re-authorization would narrow the connection's scopes while a flow reads it at detail level "full", saved after
+    // the re-authorization started (S-046); nothing was redeemed. The detail names the flows.
+    FullDetailInUse,
+
     // The redemption ended without an outcome: CretFlow failed while it redeemed the code or stored the grant, or
     // stopped. A used authorization without an outcome reads so once its lifetime is over.
     Interrupted,

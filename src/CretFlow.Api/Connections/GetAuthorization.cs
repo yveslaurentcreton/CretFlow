@@ -64,6 +64,7 @@ internal sealed class GetAuthorization(
         AuthorizationFailureReason.Interrupted => ("CretFlow could not finish this sign-in, so nothing of it was stored.", "Try again."),
         AuthorizationFailureReason.ConnectionChanged => ("The connection changed while you signed in, so this sign-in was not stored.", "Try again."),
         AuthorizationFailureReason.AppDetailsRefused => ($"The app details do not fit this registration: {detail}", "Correct the app details and sign in again."),
+        AuthorizationFailureReason.FullDetailInUse => ($"A flow that reads this connection with full details was saved while you signed in, and it needs the permission this sign-in gives up: {detail}. Nothing was changed.", "Set that flow to a lower detail level first, then sign in again."),
         _ => throw new System.Diagnostics.UnreachableException(),
     };
 }

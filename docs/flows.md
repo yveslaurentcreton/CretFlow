@@ -91,7 +91,13 @@ otherwise.
   again; **Choose a calendar** and then **Try again** for a missing target
   calendar; **Remove them** and **Keep them** for removals held by the
   mass-deletion guard, with the same confirmation as on the Overview; and
-  **Resume** after Google's usage limit.
+  **Resume** after Google's usage limit or after settings that could not run.
+- A flow paused because one of its connections must be signed in again
+  resumes by itself within seconds of the re-authorization and continues
+  where it stopped; nothing is mirrored twice. A flow whose saved settings
+  cannot run (for example a step that no longer exists) pauses after one
+  failed run with an attention item; correct the settings and choose
+  **Resume**.
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which

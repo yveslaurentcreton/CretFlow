@@ -407,7 +407,8 @@ public sealed class SchedulerTests : IDisposable
             .AddInterceptors(interceptor)
             .Options;
         await using var database = new CretFlowDbContext(options);
-        var check = new ScheduleDueFlows(database, services.GetRequiredService<InstanceLeaseHolder>(), _world.Slots, _world.Clock);
+        await using var scope = services.CreateAsyncScope();
+        var check = new ScheduleDueFlows(database, services.GetRequiredService<InstanceLeaseHolder>(), _world.Slots, _world.Clock, scope.ServiceProvider.GetRequiredService<ResumeFlowsForConnections>());
 
         // Act
         _world.Clock.Advance(FlowScheduler.Period);
