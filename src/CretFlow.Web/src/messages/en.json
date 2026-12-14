@@ -675,6 +675,7 @@
   "flows.delete.alreadyDeleting": "This flow is being deleted already.",
   "flows.delete.notDeleting": "This flow is no longer being deleted. Reload to see it.",
   "flows.delete.flowChanged": "The flow changed at the same moment, so nothing was deleted. Try again.",
+  "flows.delete.markerNotRemoved": "The flow's stop marker could not be removed from the Google calendar just now, so nothing was deleted. Try again in a minute.",
   "flows.delete.failed": "Could not delete the flow.",
   "flows.delete.failed.retry": "Could not start the removal again.",
   "flows.delete.removing": "Removing events: {remaining} left",

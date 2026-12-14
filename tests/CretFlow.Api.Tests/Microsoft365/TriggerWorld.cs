@@ -52,7 +52,7 @@ internal sealed class TriggerWorld : IDisposable
         world.ConnectionId = await ConnectionSeed.ConnectedAsync(world.World.Application, "Contoso", RefreshToken, ClientSecret);
         world.Tokens.KnowRefreshToken(RefreshToken, ClientId, ClientSecret, [SyntheticAuthorizationProfile.RequiredScope]);
         world.FlowId = await FlowSeed.FlowAsync(world.World.Application, Definition(world.ConnectionId, daysBack, daysAhead));
-        await world.World.ChangeFlowAsync(world.FlowId, flow => flow.Enable());
+        await world.World.ChangeFlowAsync(world.FlowId, flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
         return world;
     }
 

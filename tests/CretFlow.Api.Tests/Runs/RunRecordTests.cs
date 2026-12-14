@@ -99,7 +99,7 @@ public sealed class RunRecordTests : IDisposable
         var definition = RunWorld.Definition();
         definition["nodes"]![1]!["type"] = "synthetic.gone";
         var flowId = await FlowSeed.FlowAsync(_world.Application, definition);
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
         var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));

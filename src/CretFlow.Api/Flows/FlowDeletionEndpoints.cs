@@ -12,6 +12,7 @@ internal static class FlowDeletionEndpoints
     public const string NotDeleting = "notDeleting";
     public const string Remove = "remove";
     public const string Keep = "keep";
+    public const string MarkerNotRemoved = "markerNotRemoved";
 
     public static RouteGroupBuilder MapFlowDeletion(this RouteGroupBuilder flows)
     {
@@ -87,6 +88,10 @@ internal static class FlowDeletionEndpoints
             title: "The flow changed while this request ran. Reload it and try again.",
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?> { ["reason"] = "flowChanged" }),
+        FlowDeletionOutcome.MarkerNotRemoved => TypedResults.Problem(
+            title: "The flow's stop marker could not be removed from the Google calendar just now, so nothing was deleted. Try again in a minute.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["reason"] = MarkerNotRemoved }),
         _ => InstanceLeaseGate.Refusal(),
     };
 }

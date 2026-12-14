@@ -28,7 +28,7 @@ public sealed class FlowConcurrencyTests : IDisposable
         await using var second = application.Services.CreateAsyncScope();
         var firstFlow = await first.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, TestContext.Current.CancellationToken);
         var secondFlow = await second.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, TestContext.Current.CancellationToken);
-        firstFlow!.Enable();
+        firstFlow!.Enable(DateTime.UtcNow);
         secondFlow!.StartDeleting(DeletionChoice.Keep);
 
         // Act

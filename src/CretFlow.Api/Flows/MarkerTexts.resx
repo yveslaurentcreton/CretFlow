@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="Title" xml:space="preserve">
+    <value>[!] CretFlow: {0} stopped</value>
+  </data>
+  <data name="Description" xml:space="preserve">
+    <value>CretFlow stopped mirroring to this calendar on {0}.
+{1}
+Changes made since then are not shown on this calendar until mirroring resumes. This event goes away by itself once it does.
+
+Open the flow in CretFlow: {2}</value>
+  </data>
+  <data name="Since" xml:space="preserve">
+    <value>{0:dddd d MMMM yyyy} at {0:HH:mm} ({1})</value>
+  </data>
+  <data name="Reason.RemovalsHeld" xml:space="preserve">
+    <value>The source calendar lost more events at once than the flow's limit allows, so CretFlow holds those removals until you decide whether to remove them here too.</value>
+  </data>
+  <data name="Reason.GoogleQuota" xml:space="preserve">
+    <value>Google's daily usage limit for this calendar was reached.</value>
+  </data>
+  <data name="Reason.SourceReauthorization" xml:space="preserve">
+    <value>The connection to the source calendar needs to be signed in again.</value>
+  </data>
+  <data name="Reason.Late" xml:space="preserve">
+    <value>No run of the flow has succeeded since then.</value>
+  </data>
+</root>

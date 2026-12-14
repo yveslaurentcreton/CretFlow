@@ -463,7 +463,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
             return;
         }
 
-        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Enable());
+        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Enable(_clock.GetUtcNow().UtcDateTime));
         if (state is FlowState.Paused)
         {
             await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Pause(PauseReason.GoogleQuota, _clock.GetUtcNow().UtcDateTime));

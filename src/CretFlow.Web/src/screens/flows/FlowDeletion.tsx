@@ -144,6 +144,7 @@ const conflictTexts: Record<string, MessageKey> = {
   illegalTransition: 'flows.delete.alreadyDeleting',
   notDeleting: 'flows.delete.notDeleting',
   flowChanged: 'flows.delete.flowChanged',
+  markerNotRemoved: 'flows.delete.markerNotRemoved',
 };
 
 function conflictText(problem: Problem): string {

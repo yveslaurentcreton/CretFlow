@@ -133,7 +133,7 @@ public sealed class FlowListEndpointsTests : IDisposable
         {
             if (enable)
             {
-                flow.Enable();
+                flow.Enable(lastSuccess);
             }
 
             flow.RecordRun(lastSuccess, succeeded: true, lastSuccess.AddMinutes(2));

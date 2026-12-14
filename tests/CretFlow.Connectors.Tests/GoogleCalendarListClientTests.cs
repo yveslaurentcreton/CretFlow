@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Google;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CretFlow.Connectors.Tests;
 
@@ -46,7 +47,7 @@ public sealed class GoogleCalendarListClientTests
         var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(HttpStatusCode.OK, """{"items":[],"nextPageToken":"again"}""")))
         {
             BaseAddress = GoogleCalendarApi.BaseAddress,
-        });
+        }, NullLogger<GoogleCalendarListClient>.Instance);
 
         // Act
         var answer = await client.ListOwnedCalendarsAsync(AccessToken, TestContext.Current.CancellationToken);
@@ -104,7 +105,7 @@ public sealed class GoogleCalendarListClientTests
     public async Task CreateCalendar_RateLimitOrAnotherUnavailableAnswer_IsMarkedRateLimitedOnlyForGooglesRateLimit(HttpStatusCode statusCode, string body, bool rateLimited)
     {
         // Arrange
-        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, body))) { BaseAddress = GoogleCalendarApi.BaseAddress });
+        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, body))) { BaseAddress = GoogleCalendarApi.BaseAddress }, NullLogger<GoogleCalendarListClient>.Instance);
 
         // Act
         var answer = await client.CreateCalendarAsync(AccessToken, "Contoso", TestContext.Current.CancellationToken);
@@ -135,7 +136,7 @@ public sealed class GoogleCalendarListClientTests
     public async Task EveryCall_UnexpectedAnswer_NeverThrowsAndCarriesNothingGoogleSent(HttpStatusCode statusCode, string body, Type expected)
     {
         // Arrange
-        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, body))) { BaseAddress = GoogleCalendarApi.BaseAddress });
+        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => Json(statusCode, body))) { BaseAddress = GoogleCalendarApi.BaseAddress }, NullLogger<GoogleCalendarListClient>.Instance);
 
         // Act
         GoogleCalendarAnswer[] answers =
@@ -160,7 +161,7 @@ public sealed class GoogleCalendarListClientTests
     {
         // Arrange
         var failures = new Queue<Exception>([new HttpRequestException(Marker), new TaskCanceledException(Marker), new InvalidOperationException(Marker)]);
-        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress });
+        var client = new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => throw failures.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, NullLogger<GoogleCalendarListClient>.Instance);
 
         // Act
         GoogleCalendarAnswer[] answers =
@@ -177,7 +178,7 @@ public sealed class GoogleCalendarListClientTests
     private GoogleCalendarListClient Client(params HttpResponseMessage[] responses)
     {
         var queue = new Queue<HttpResponseMessage>(responses);
-        return new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress });
+        return new GoogleCalendarListClient(new HttpClient(new Stub(_requests, _ => queue.Dequeue())) { BaseAddress = GoogleCalendarApi.BaseAddress }, NullLogger<GoogleCalendarListClient>.Instance);
     }
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string body) =>

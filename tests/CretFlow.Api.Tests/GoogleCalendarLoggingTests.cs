@@ -15,6 +15,7 @@ public sealed class GoogleCalendarLoggingTests : IDisposable
     private const string CalendarId = "alex@example.com";
     private const string Title = "Contoso quarterly review with Alex Example";
     private const string EventsCategory = "CretFlow.Connectors.Google.Events.GoogleCalendarEventsClient";
+    private const string CalendarsCategory = "CretFlow.Connectors.Google.GoogleCalendarListClient";
 
     private static readonly Guid FlowId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly DateTime Monday = new(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc);
@@ -82,6 +83,43 @@ public sealed class GoogleCalendarLoggingTests : IDisposable
             Assert.DoesNotContain("calendar/v3", entry.Message, StringComparison.Ordinal);
         });
         Assert.Equal(3, entries.Count(entry => entry.Category == EventsCategory));
+    }
+
+    // S-039: the calendar list client's failures have a line of their own, as the events client's do, without the
+    // calendar id, the query or a token.
+    [Fact]
+    public async Task FailedCalendarListCall_GooglesAnswer_OneWarningLineWithTheOperationStatusAndReasonOnly()
+    {
+        // Arrange
+        using var application = Application();
+        var calendars = application.Services.GetRequiredService<IGoogleCalendarListClient>();
+        const string Refusal = """{"error":{"code":403,"message":"The owner alex@example.com may not read this.","errors":[{"reason":"insufficientPermissions"}]}}""";
+
+        // Act
+        _google.AnswerNext(System.Net.HttpStatusCode.Forbidden, Refusal);
+        var get = await calendars.GetCalendarAsync(AccessToken, CalendarId, CalendarAccess.Owned, Token);
+        _google.AnswerNext(System.Net.HttpStatusCode.Forbidden, Refusal);
+        var list = await calendars.ListOwnedCalendarsAsync(AccessToken, Token);
+        await calendars.GetCalendarAsync(AccessToken, CalendarId, CalendarAccess.Owned, Token);
+        await calendars.GetCalendarAsync(AccessToken, "gone@example.com", CalendarAccess.Created, Token);
+
+        // Assert
+        Assert.IsType<GoogleCalendarAnswer.Refused>(get);
+        Assert.IsType<GoogleCalendarAnswer.Refused>(list);
+        var lines = application.Logs.Entries.Where(entry => entry.Category == CalendarsCategory).ToList();
+        Assert.Equal(
+            [
+                "Google Calendar calendars get was not carried out: status 403, reason insufficientPermissions, answer Refused",
+                "Google Calendar calendars list was not carried out: status 403, reason insufficientPermissions, answer Refused",
+            ],
+            lines.Select(line => line.Message));
+        Assert.All(lines, line => Assert.Equal(LogLevel.Warning, line.Level));
+        Assert.All(application.Logs.Entries, entry =>
+        {
+            Assert.DoesNotContain("example.com", entry.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("minAccessRole", entry.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(AccessToken, entry.Message, StringComparison.Ordinal);
+        });
     }
 
     private CretFlowApplication Application() => new CretFlowApplication(_directory).WithGoogleCalendar(_google);

@@ -1403,6 +1403,7 @@ describe('Deleting a flow', () => {
     ['runInProgress', 'A run of this flow is in progress. Try again when it has ended.'],
     ['illegalTransition', 'This flow is being deleted already.'],
     ['flowChanged', 'The flow changed at the same moment, so nothing was deleted. Try again.'],
+    ['markerNotRemoved', "The flow's stop marker could not be removed from the Google calendar just now, so nothing was deleted. Try again in a minute."],
   ])('dialog_Answered%s_SaysSoInTheDialogAndStays', async (reason, text) => {
     // Arrange
     flowServer(flow(), summary(), { [deletePath]: { status: 409, body: { reason } } });

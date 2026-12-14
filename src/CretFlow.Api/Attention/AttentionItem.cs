@@ -103,6 +103,10 @@ internal static class AttentionKinds
     // A flow paused by Google's quotaExceeded; resolved by resumeFlow (REQ-045).
     public const string FlowGoogleUsageLimit = "flow.googleUsageLimit";
 
+    // An active flow without a successful run for three intervals and an hour more (REQ-048, S-039). It has no action:
+    // it closes itself once the flow is no longer late, after a successful run, or when the flow is disabled or paused.
+    public const string FlowLate = "flow.late";
+
     // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
     // (REQ-018).
     public const string FlowDeletionIncomplete = "flow.deletionIncomplete";

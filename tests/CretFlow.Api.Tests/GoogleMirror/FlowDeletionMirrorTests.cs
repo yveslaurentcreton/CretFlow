@@ -210,7 +210,7 @@ public sealed class FlowDeletionMirrorTests
         var definition = FlowSeed.Definition(world.SourceId, world.TargetId);
         FlowSeed.NodeSettings(definition, "target")["calendarId"] = MirrorWorld.CalendarId;
         var flowId = await FlowSeed.FlowAsync(world.World.Application, definition, name);
-        await world.World.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await world.World.ChangeFlowAsync(flowId, flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
         return flowId;
     }
 

@@ -58,7 +58,7 @@ public sealed class FlowTests
         var flow = InState(FlowState.Disabled);
 
         // Act
-        flow.Enable();
+        flow.Enable(Now);
 
         // Assert
         Assert.Equal(FlowState.Active, flow.State);
@@ -291,10 +291,10 @@ public sealed class FlowTests
         switch (state)
         {
             case FlowState.Active:
-                flow.Enable();
+                flow.Enable(Now);
                 break;
             case FlowState.Paused:
-                flow.Enable();
+                flow.Enable(Now);
                 flow.Pause(PauseReason.GoogleQuota, Now);
                 break;
             case FlowState.Deleting:
@@ -311,7 +311,7 @@ public sealed class FlowTests
         switch (transition)
         {
             case nameof(Flow.Enable):
-                flow.Enable();
+                flow.Enable(Now);
                 break;
             case nameof(Flow.Disable):
                 flow.Disable();

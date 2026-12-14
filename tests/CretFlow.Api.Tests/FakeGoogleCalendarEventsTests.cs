@@ -549,7 +549,7 @@ public sealed class FakeGoogleCalendarEventsTests : IDisposable
         // Arrange
         var body = Body("synthetic-event-1", hour: 9);
         var inserted = Written(await _client.InsertAsync(AccessToken, CalendarId, body, Token));
-        var calendars = new GoogleCalendarListClient(_http);
+        var calendars = new GoogleCalendarListClient(_http, NullLogger<GoogleCalendarListClient>.Instance);
         _google.Delete(CalendarId);
 
         // Act

@@ -41,7 +41,7 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         var targetId = await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam");
         var definition = FlowSeed.Definition(sourceId, targetId);
         var flowId = await FlowSeed.FlowAsync(application, definition);
-        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Enable());
+        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Enable(_clock.GetUtcNow().UtcDateTime));
         FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full";
 
         // Act: the save, a re-authorization that grants only Calendars.ReadBasic, then one that grants Calendars.Read.

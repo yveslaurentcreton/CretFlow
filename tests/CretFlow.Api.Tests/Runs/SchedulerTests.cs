@@ -306,7 +306,7 @@ public sealed class SchedulerTests : IDisposable
         await _world.TicksAsync(120);
         await _world.RunsEndedAsync();
         var readsWhileDisabled = _world.Source.Reads.Count;
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         await _world.TickAsync();
         await _world.RunsEndedAsync();
 

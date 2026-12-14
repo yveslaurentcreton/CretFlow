@@ -1,8 +1,8 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using CretFlow.Connectors.Authorization;
+using Microsoft.Extensions.Logging;
 
 namespace CretFlow.Connectors.Google;
 
@@ -33,7 +33,8 @@ public interface IGoogleCalendarListClient
     Task<GoogleCalendarAnswer> GetCalendarAsync(string accessToken, string calendarId, CalendarAccess calendarAccess, CancellationToken cancellationToken);
 }
 
-public sealed record GoogleCalendar(string Id, string Name, bool Primary);
+// TimeZone is the calendar's IANA time zone as Google gives it (such as Europe/Brussels); null when it gave none.
+public sealed record GoogleCalendar(string Id, string Name, bool Primary, string? TimeZone = null);
 
 public abstract record GoogleCalendarAnswer
 {
@@ -57,7 +58,10 @@ public abstract record GoogleCalendarAnswer
     public sealed record Unavailable(string Cause, bool RateLimited = false) : GoogleCalendarAnswer;
 }
 
-public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCalendarListClient
+// The host writes no request lines for this client: a primary calendar's id is the owner's address, and it is in the
+// path. The client writes its own Warning line for every answer that is not a success, with the operation, Google's
+// status and reason and the answer: never the calendar id, the query, a token or a calendar's name.
+public sealed partial class GoogleCalendarListClient(HttpClient httpClient, ILogger<GoogleCalendarListClient> logger) : IGoogleCalendarListClient
 {
     // Far more calendars than anyone owns; a list that goes on longer is not believed.
     private const int MaximumPages = 50;
@@ -66,6 +70,7 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
     private static readonly HashSet<string> RateLimitReasons = new(StringComparer.Ordinal) { "rateLimitExceeded", "userRateLimitExceeded" };
 
     private readonly HttpClient _httpClient = httpClient;
+    private readonly ILogger<GoogleCalendarListClient> _logger = logger;
 
     public async Task<GoogleCalendarAnswer> ListOwnedCalendarsAsync(string accessToken, CancellationToken cancellationToken)
     {
@@ -79,7 +84,7 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
                 path += $"&pageToken={Uri.EscapeDataString(pageToken)}";
             }
 
-            var answer = await SendAsync(HttpMethod.Get, path, accessToken, content: null, cancellationToken);
+            var answer = await SendAsync(Operation.List, HttpMethod.Get, path, accessToken, content: null, cancellationToken);
             if (answer.Failure is { } failure)
             {
                 return failure;
@@ -104,7 +109,7 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
     public async Task<GoogleCalendarAnswer> CreateCalendarAsync(string accessToken, string name, CancellationToken cancellationToken)
     {
         using var content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["summary"] = name }), Encoding.UTF8, "application/json");
-        var answer = await SendAsync(HttpMethod.Post, "calendar/v3/calendars", accessToken, content, cancellationToken);
+        var answer = await SendAsync(Operation.Create, HttpMethod.Post, "calendar/v3/calendars", accessToken, content, cancellationToken);
         return answer.Failure ?? CalendarAnswer(answer.Body);
     }
 
@@ -116,11 +121,12 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
             CalendarAccess.Owned => $"calendar/v3/users/me/calendarList/{Uri.EscapeDataString(calendarId)}",
             _ => throw new System.Diagnostics.UnreachableException(),
         };
-        var answer = await SendAsync(HttpMethod.Get, path, accessToken, content: null, cancellationToken, notFoundIsAnAnswer: true);
+        var answer = await SendAsync(Operation.Get, HttpMethod.Get, path, accessToken, content: null, cancellationToken, notFoundIsAnAnswer: true);
         return answer.Failure ?? CalendarAnswer(answer.Body);
     }
 
     private async Task<Answer> SendAsync(
+        Operation operation,
         HttpMethod method,
         string path,
         string accessToken,
@@ -134,24 +140,50 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode)
             {
-                return ParseObject(body) is { } parsed ? new Answer(parsed, Failure: null) : Failed(new GoogleCalendarAnswer.Unavailable("an unreadable answer"));
+                return ParseObject(body) is { } parsed ? new Answer(parsed, Failure: null) : Failed(operation, status, reason: null, new GoogleCalendarAnswer.Unavailable("an unreadable answer"));
             }
 
-            return Failed(Failure(response.StatusCode, body, notFoundIsAnAnswer));
+            var reason = ErrorReason(body);
+            return Failed(operation, status, reason, Failure(status, reason, notFoundIsAnAnswer));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Only the type: an exception's message is not guaranteed to leave the request out.
-            return Failed(new GoogleCalendarAnswer.Unavailable($"no answer ({exception.GetType().Name})"));
+            return Failed(operation, status: null, reason: null, new GoogleCalendarAnswer.Unavailable($"no answer ({exception.GetType().Name})"));
         }
     }
 
-    private static GoogleCalendarAnswer Failure(HttpStatusCode statusCode, string body, bool notFoundIsAnAnswer)
+    // A calendar that is gone is an answer of its own, not a failure: a get's 404 writes no line.
+    private Answer Failed(Operation operation, int? status, string? reason, GoogleCalendarAnswer failure)
     {
-        var status = (int)statusCode;
-        var reason = ErrorReason(body);
+        if (failure is not GoogleCalendarAnswer.NotFound)
+        {
+            var name = operation switch
+            {
+                Operation.List => "list",
+                Operation.Create => "insert",
+                _ => "get",
+            };
+            var answer = failure switch
+            {
+                GoogleCalendarAnswer.Unavailable unavailable => $"Unavailable ({unavailable.Cause})",
+                GoogleCalendarAnswer.Refused => "Refused",
+                _ => failure.GetType().Name,
+            };
+            LogNotCarriedOut(_logger, name, status, reason ?? "-", answer);
+        }
+
+        return new Answer(default, failure);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Google Calendar calendars {Operation} was not carried out: status {Status}, reason {Reason}, answer {Answer}")]
+    private static partial void LogNotCarriedOut(ILogger logger, string operation, int? status, string reason, string answer);
+
+    private static GoogleCalendarAnswer Failure(int status, string? reason, bool notFoundIsAnAnswer)
+    {
         return status switch
         {
             404 when notFoundIsAnAnswer => new GoogleCalendarAnswer.NotFound(),
@@ -180,7 +212,8 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
 
         var name = String(item, "summary") is { Length: <= MaximumNameLength } summary ? summary : id;
         var primary = item.TryGetProperty("primary", out var flag) && flag.ValueKind == JsonValueKind.True;
-        return new GoogleCalendar(id, name, primary);
+        var timeZone = String(item, "timeZone") is { Length: <= MaximumNameLength } zone ? zone : null;
+        return new GoogleCalendar(id, name, primary, timeZone);
     }
 
     // Google's error body: {"error": {"code": 403, "errors": [{"reason": "..."}], ...}}.
@@ -214,7 +247,12 @@ public sealed class GoogleCalendarListClient(HttpClient httpClient) : IGoogleCal
     private static string? String(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
 
-    private static Answer Failed(GoogleCalendarAnswer failure) => new(default, failure);
+    private enum Operation
+    {
+        List,
+        Create,
+        Get,
+    }
 
     private readonly record struct Answer(JsonElement Body, GoogleCalendarAnswer? Failure);
 }

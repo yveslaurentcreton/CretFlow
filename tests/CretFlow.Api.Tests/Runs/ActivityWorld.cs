@@ -40,7 +40,7 @@ internal static class ShapedFlow
     public static async Task<Guid> ActiveAsync(RunWorld world, string name = "Contoso mirror", string detailLevel = CalendarShapeSettings.TitleTimeLocation)
     {
         var flowId = await FlowSeed.FlowAsync(world.Application, Definition(detailLevel), name);
-        await world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await world.ChangeFlowAsync(flowId, flow => flow.Enable(world.Clock.GetUtcNow().UtcDateTime));
         return flowId;
     }
 

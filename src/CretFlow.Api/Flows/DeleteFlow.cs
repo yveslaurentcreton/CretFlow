@@ -16,6 +16,10 @@ namespace CretFlow.Api.Flows;
 // run slots refuse a flow that is claimed), and a run that holds the claim makes the delete answer runInProgress. A
 // delete changes which connections are used, so it runs under ConnectionUseGate, as creating a flow, saving a definition
 // and removing a connection do. A save that loses to another writer of the flow is made once more on fresh data.
+//
+// "Keep" removes the flow's stop marker from Google first (S-039), since nothing would know of it afterwards: a delete
+// that Google does not carry out answers markerNotRemoved and changes nothing. A target connection that cannot be used
+// cannot have its marker removed either; the flow is deleted, and the owner removes that marker by hand.
 internal sealed partial class DeleteFlow(
     IFlowRepository flows,
     FlowDeletion deletion,
@@ -24,6 +28,7 @@ internal sealed partial class DeleteFlow(
     AttentionItems attention,
     ConnectionUseGate gate,
     FlowRunClaim claim,
+    StopMarker marker,
     TimeProvider timeProvider,
     ILogger<DeleteFlow> logger)
 {
@@ -34,6 +39,7 @@ internal sealed partial class DeleteFlow(
     private readonly AttentionItems _attention = attention;
     private readonly ConnectionUseGate _gate = gate;
     private readonly FlowRunClaim _claim = claim;
+    private readonly StopMarker _marker = marker;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<DeleteFlow> _logger = logger;
 
@@ -84,6 +90,12 @@ internal sealed partial class DeleteFlow(
         if (flow.State is FlowState.Active or FlowState.Paused)
         {
             flow.Disable();
+        }
+
+        if (await _marker.RemoveForDeletionAsync(flow, cancellationToken) is MarkerRemoval.Failed)
+        {
+            _unitOfWork.DiscardChanges();
+            return new FlowDeletionOutcome.MarkerNotRemoved();
         }
 
         flow.StartDeleting(DeletionChoice.Keep);
@@ -216,6 +228,9 @@ internal abstract record FlowDeletionOutcome
     public sealed record NotDeleting(FlowState State) : FlowDeletionOutcome;
 
     public sealed record InstanceNotActive : FlowDeletionOutcome;
+
+    // The flow's stop marker could not be removed from Google just now: nothing changed (S-039).
+    public sealed record MarkerNotRemoved : FlowDeletionOutcome;
 
     // Another writer saved the flow twice while it was changed.
     public sealed record Conflict : FlowDeletionOutcome;

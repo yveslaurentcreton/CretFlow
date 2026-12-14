@@ -398,6 +398,9 @@ namespace CretFlow.Api.Data.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("EnabledAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("GuardWaivedForNextRun")
                         .HasColumnType("INTEGER");
 

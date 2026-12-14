@@ -23,6 +23,12 @@ internal enum RunHook
 
     // Before each item of a snapshot batch (a re-baseline) is applied.
     DuringRebaselineApply,
+
+    // The stop marker's id is saved on the flow; nothing is sent to Google for it yet (S-039).
+    MarkerIntended,
+
+    // Google wrote or removed the stop marker; the flow does not know it yet (S-039).
+    AfterMarkerWrite,
 }
 
 internal sealed class NoRunHooks : IRunHooks

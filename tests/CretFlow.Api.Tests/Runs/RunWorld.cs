@@ -124,7 +124,7 @@ internal sealed class RunWorld : IDisposable
     public async Task<Guid> ActiveFlowAsync(string name = "Contoso mirror")
     {
         var flowId = await FlowSeed.FlowAsync(Application, Definition(), name);
-        await ChangeFlowAsync(flowId, flow => flow.Enable());
+        await ChangeFlowAsync(flowId, flow => flow.Enable(Clock.GetUtcNow().UtcDateTime));
         return flowId;
     }
 
