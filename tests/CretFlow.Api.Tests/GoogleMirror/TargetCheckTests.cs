@@ -121,6 +121,46 @@ public sealed class TargetCheckTests
         Assert.Equal((RunItemAction.Recreated, RunItemNotes.DeletedInGoogle, (Guid?)link.Id), (item.Action, item.Note, item.LinkId));
     }
 
+    [Fact]
+    public async Task Rebaseline_EventTaggedWithThisFlowButWithoutASourceTag_IsLeftAlone()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var tagged = world.Google.AddOwnEvent(MirrorWorld.CalendarId, "Fabrikam call", GoogleEventTime.At(NextWeek.AddDays(1)), GoogleEventTime.At(NextWeek.AddDays(1).AddHours(1)), new Dictionary<string, string> { [MirrorTags.FlowKey] = MirrorTags.FlowValue(world.FlowId) });
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal(tagged.Json, world.Google.Event(MirrorWorld.CalendarId, tagged.Id)!.Json);
+        Assert.Empty(await world.ItemsAsync(run));
+    }
+
+    // A mirror whose link the window's past edge retired stays on Google as history: listed in the check's margin, it
+    // is followed by a link and is no orphan.
+    [Fact]
+    public async Task Rebaseline_MirrorOfARetiredLinkJustBeforeTheWindow_StaysOnGoogle()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso retrospective", MirrorWorld.Today.AddDays(-6).AddHours(20), TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        world.World.Clock.Advance(TimeSpan.FromDays(2));
+        await world.World.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        Run? run = null;
+        var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
+
+        // Assert
+        Assert.Equal((RunReason.Rebaseline, LinkState.Retired), (run!.Reason, (await world.LinkAsync(id)).State));
+        Assert.Equal(["GET"], MirrorWorld.Methods(requests));
+        Assert.False(world.MirrorOf(id)!.IsCancelled);
+    }
+
     // A check that wrote the next generation and stopped before its link was saved leaves that mirror unlinked: the next
     // check adopts it through the recreation and does not remove it as an orphan.
     [Fact]
