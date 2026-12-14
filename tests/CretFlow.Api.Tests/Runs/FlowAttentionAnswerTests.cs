@@ -63,6 +63,37 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         Assert.False((await _world.FlowAsync(flowId)).GuardWaivedForNextRun);
     }
 
+    // "Remove them" given while disabled still covers only the removals that were held (S-025's review): after the flow
+    // is enabled, a run whose snapshot also lacks more mirrors than the threshold beside them is held again, and
+    // removes nothing.
+    [Fact]
+    public async Task HeldRemovals_RemoveWhileDisabledThenEnabled_NewRemovalsAboveTheThresholdAreHeldAgain()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await _world.ActiveFlowAsync();
+        var events = Enumerable.Range(0, 60).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        await _world.RunAsync(flowId);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/enable"));
+        _world.Source.Snapshot("cursor-1", "cursor-3", SnapshotReason.Scheduled);
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal(RunOutcome.Held, result.Outcome);
+        Assert.Equal(60, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Active));
+        Assert.Equal(60, _world.Target.Events.Count);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, false), (flow.State, flow.PauseReason, flow.GuardWaivedForNextRun));
+        Assert.Equal(AttentionKinds.FlowRemovalsHeld, Assert.Single(await OpenItemsAsync(flowId)).Kind);
+    }
+
     // Disabled and enabled again without a decision: the item is still open on an active flow, and still answered.
     [Fact]
     public async Task HeldRemovals_FlowDisabledAndEnabledWithoutADecision_AreDecidedAndTheFlowIsDueNow()

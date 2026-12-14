@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using CretFlow.Api.Data;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Flows;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
@@ -201,12 +202,63 @@ public sealed class FlowPageApiTests : IDisposable
         }
     }
 
+    // The same answer in every state of a flow, a removal that is under way and one that stopped included.
+    [Theory]
+    [InlineData("disabled", false)]
+    [InlineData("active", false)]
+    [InlineData("paused", false)]
+    [InlineData("deleting", false)]
+    [InlineData("deletionStuck", true)]
+    public async Task Get_FlowInEveryState_AnswersEveryFieldOfItsEntryInTheList(string state, bool stuck)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (sourceId, targetId) = await FlowManagementSeed.ConnectionsAsync(application);
+        var flowId = await FlowManagementSeed.CreatedAsync(browser, "Contoso mirror", sourceId, targetId);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        await FlowManagementSeed.LinkAsync(application, flowId, "accepted-1", now.AddDays(2), MirrorMark.None);
+        await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow =>
+        {
+            switch (state)
+            {
+                case "active":
+                    flow.Enable();
+                    break;
+                case "paused":
+                    flow.Enable();
+                    flow.Pause(Api.Flows.PauseReason.GoogleQuota, now);
+                    break;
+                case "deleting":
+                    flow.StartDeleting(Api.Flows.DeletionChoice.Remove);
+                    flow.DeletionDue(now.AddHours(1));
+                    break;
+                case "deletionStuck":
+                    flow.StartDeleting(Api.Flows.DeletionChoice.Remove);
+                    flow.DeletionStuck();
+                    break;
+            }
+        });
+
+        // Act
+        var flow = await FlowDefinitionEndpointsTests.GetFlowAsync(browser, flowId);
+        var listed = (await FlowManagementSeed.FlowsAsync(browser)).Single(item => item.GetProperty("id").GetGuid() == flowId);
+
+        // Assert
+        Assert.Equal((stuck, 1, true), (flow.GetProperty("deletionStuck").GetBoolean(), flow.GetProperty("linkCount").GetInt32(), flow.GetProperty("connectionsFixed").GetBoolean()));
+        foreach (var property in listed.EnumerateObject())
+        {
+            Assert.True(flow.TryGetProperty(property.Name, out var value), $"GET /api/flows/{{id}} lacks {property.Name}.");
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(property.Value.GetRawText()), JsonNode.Parse(value.GetRawText())), $"{property.Name}: {property.Value} in the list, {value} for the flow.");
+        }
+    }
+
     public static TheoryData<string, string> MirrorsAndChanges
     {
         get
         {
             var data = new TheoryData<string, string>();
-            foreach (var mirror in new[] { "activeLink", "retiredLink", "retryItem", "runWithoutOutcome" })
+            foreach (var mirror in new[] { "activeLink", "retiredLink", "retryItem", "runWithoutOutcome", "stopMarker" })
             {
                 foreach (var change in new[] { "sourceConnection", "targetConnection", "targetCalendar" })
                 {
@@ -375,6 +427,17 @@ public sealed class FlowPageApiTests : IDisposable
                 return;
             case "retiredLink":
                 await FlowManagementSeed.LinkAsync(application, flowId, "event-1", now.AddDays(1), MirrorMark.None, retired: true);
+                return;
+            case "stopMarker":
+                // No method writes the marker yet (S-039); it is stored as that story will store it.
+                await using (var markerScope = application.Services.CreateAsyncScope())
+                {
+                    var markerDatabase = markerScope.ServiceProvider.GetRequiredService<CretFlowDbContext>();
+                    var flow = await markerDatabase.Flows.SingleAsync(candidate => candidate.Id == flowId, TestContext.Current.CancellationToken);
+                    markerDatabase.Entry(flow).Property(candidate => candidate.MarkerEventId).CurrentValue = "marker-event-1";
+                    await markerScope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+                }
+
                 return;
         }
 
