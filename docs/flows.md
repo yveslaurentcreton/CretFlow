@@ -52,9 +52,15 @@ of them are unanswered invitations. The states:
 | **Deletion stopped: 25 events left** | The removal stopped; the flow page offers **Retry** and **Keep the rest**. |
 
 The list reads the states again every 5 seconds while a run is under way, and
-every 30 seconds otherwise. The **Overview** shows the same cards, and the
-state in the top bar counts the flows that need attention (paused, late,
-without a successful check, or with a stopped deletion), the healthy ones and the disabled ones.
+every 30 seconds otherwise. The **Overview** shows the same cards below its
+attention list (see [What needs your attention](#what-needs-your-attention)).
+The state in the top bar shows what needs attention in two numbers: the open
+attention items ("7 open items", the same number as the sidebar's count on
+**Overview**), and the flows that need attention without an item about them
+("2 flows need attention": paused, late, without a successful check or with a
+stopped deletion). A flow with an item is counted once, through its item; a
+flow paused because its connection must be signed in again is counted through
+the connection's item. It also counts the healthy flows and the disabled ones.
 
 ## The flow page
 
@@ -67,24 +73,44 @@ the settings, which **Save** stores as a new version.
   already, CretFlow says so; try again a minute later.
 - A paused flow shows the reason and, where CretFlow can resolve it from
   here, the action: **Re-authorize** for a connection that must be signed in
-  again, or **Choose a calendar** for a missing target calendar. Removals held
-  by the mass-deletion guard and the Google usage limit have no action on this
-  page yet; the API already answers "Remove them" and "Keep them" for held
-  removals (see [What CretFlow reads](mirror.md#what-cretflow-reads)).
+  again; **Choose a calendar** and then **Try again** for a missing target
+  calendar; **Remove them** and **Keep them** for removals held by the
+  mass-deletion guard, with the same confirmation as on the Overview; and
+  **Resume** after Google's usage limit or after settings that could not run.
 - A flow paused because one of its connections must be signed in again
   resumes by itself within seconds of the re-authorization and continues
   where it stopped; nothing is mirrored twice. A flow whose saved settings
   cannot run (for example a step that no longer exists) pauses after one
-  failed run with an attention item; correct the settings and resume it.
-  Resuming is not on this page yet; the API answers it
-  (`POST /api/flows/{id}/resume`), also for a missing target calendar and the
-  Google usage limit.
+  failed run with an attention item; correct the settings and choose
+  **Resume**.
 - Saving the detail level **Full** for a connection that has only
   `Calendars.ReadBasic` is refused; the flow keeps running with its current
   settings. **Re-authorize** opens the connection's re-authorization, which
   then asks for `Calendars.Read`.
 - When the flow was changed elsewhere since you opened it, the save is
   refused; **Reload** shows the current settings.
+
+## What needs your attention
+
+The **Overview** starts with the conditions only you can resolve, one item
+each: what happened, what CretFlow did about it, what you can do now, and when
+it was first and last seen. The sidebar counts them on **Overview**. The list
+is read again every 30 seconds.
+
+| Item | What you can do |
+| --- | --- |
+| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. When the held events changed while the dialog was open, it shows the new ones and asks again. While the flow is not paused for them (for example disabled), neither is offered. |
+| Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
+| Google usage limit reached | **Resume** once Google accepts changes again. |
+| Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
+| Connection needs re-authorization | **Re-authorize** opens the connection's sign-in. |
+| Client secret expires | **Update secret** opens the connection's secret. |
+
+An item of a kind this version does not describe is shown with its subject,
+its times and its code, and a link to its flow or connection. An item you
+resolve here stays in its place, marked **Resolved**, with what the action
+did. When an action is refused because the flow changed meanwhile, the item
+says why and nothing changed.
 
 ## Delete a flow
 
