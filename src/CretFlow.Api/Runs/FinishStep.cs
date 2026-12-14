@@ -8,7 +8,7 @@ namespace CretFlow.Api.Runs;
 // the run with its counts per node, and the flow's last run and next due time, with jitter (DueTimes) and from the
 // interval of the flow's current definition. A held run keeps the cursor and pauses the flow for its held removals
 // (HeldRemovalsRecord). A stop pauses the flow for its reason,
-// except a spent throttle budget; a flow that is no longer active (the owner disabled it during the run) is not paused,
+// except a spent throttle budget, and so does a definition that cannot run; a flow that is no longer active (the owner disabled it during the run) is not paused,
 // since Flow.Pause allows only an active flow. The flow is read fresh, so a change the owner saved during the run is
 // kept; a save that loses to another writer once is tried again on fresh data, and one that loses twice ends the run
 // as interrupted.
@@ -62,11 +62,13 @@ internal sealed partial class FinishStep(
                     flow.MoveCursor(batch.NewCursor, batch.IsSnapshot ? now : null, batch.IsSnapshot ? DueTimes.NextRebaseline(now, Random.Shared) : null);
                 }
 
-                if (PauseFor(run.StopReason) is { } pause && flow.State is FlowState.Active)
+                if (PauseFor(run) is { } pause && flow.State is FlowState.Active)
                 {
                     flow.Pause(pause, now);
-                    await _attention.PausedAsync(flow.Id, pause, now, CancellationToken.None);
+                    await _attention.PausedAsync(flow.Id, pause, flow.LastSuccessAt, now, CancellationToken.None);
                 }
+
+                await _attention.RunEndedAsync(flow.Id, definitionRan: run.Chain is not null, movesCursor, now, CancellationToken.None);
 
                 await _heldRemovals.RecordAsync(run, flow, movesCursor, now);
 
@@ -131,6 +133,12 @@ internal sealed partial class FinishStep(
         _ when run.Total.Failed > 0 => RunOutcome.FailedItems,
         _ => RunOutcome.Succeeded,
     };
+
+    // A stop's reason, except a spent throttle budget; a definition that cannot run, which would otherwise fail at every
+    // interval for ever (S-046).
+    private static PauseReason? PauseFor(RunState run) => run.End is RunEnd.Failed && run.EndNote == RunNotes.DefinitionNotRunnable
+        ? PauseReason.DefinitionNotRunnable
+        : PauseFor(run.StopReason);
 
     private static PauseReason? PauseFor(StopReason? reason) => reason switch
     {

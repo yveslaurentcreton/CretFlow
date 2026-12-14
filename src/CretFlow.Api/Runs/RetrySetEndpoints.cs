@@ -5,10 +5,14 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace CretFlow.Api.Runs;
 
-// Resumes a flow that a run paused for Google's usage limit or for its missing target calendar (REQ-017, REQ-045): the
-// flow is active again and due now, and its usage-limit item is resolved in the same save. Any other flow answers
-// notPaused, since its pause has a way out of its own (a re-authorization, the removals' confirmation) or it is not
-// paused. A save that loses to another writer of the flow is tried once more on fresh data.
+// Resumes a flow that a run paused for Google's usage limit, for its missing target calendar or for a definition that
+// cannot run (REQ-017, REQ-045, S-046): the flow is active again and due now, and its pause's item is resolved in the
+// same save. A run that finds the cause still there reopens that same item. A flow that still has such an item open,
+// such as one the owner disabled while it was paused for it, is answered too (wave 6, S-054: an open item of a flow can
+// always be answered): the item is resolved, a disabled flow stays disabled, a flow paused for another reason stays
+// paused, and an active one is due now. Any other flow answers notPaused, since its pause has a way out of its own (a
+// re-authorization, the removals' confirmation), it is being deleted, or nothing waits. A save that loses to another
+// writer of the flow is tried once more on fresh data.
 internal sealed partial class ResumeFlow(
     IFlowRepository flows,
     FlowFailureAttention attention,
@@ -33,15 +37,25 @@ internal sealed partial class ResumeFlow(
             return new RetrySetOutcome.NotFound();
         }
 
-        if (flow is not { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing })
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (flow is { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing or PauseReason.DefinitionNotRunnable })
+        {
+            flow.Resume();
+            flow.MakeDue(now);
+        }
+        else if (flow.State is not FlowState.Deleting && await _attention.AwaitsResumeAsync(flow.Id, cancellationToken))
+        {
+            if (flow.State is FlowState.Active)
+            {
+                flow.MakeDue(now);
+            }
+        }
+        else
         {
             _unitOfWork.DiscardChanges();
             return new RetrySetOutcome.NotPaused(flow.State, flow.PauseReason);
         }
 
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        flow.Resume();
-        flow.MakeDue(now);
         await _attention.ResumedAsync(flow.Id, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         LogResumed(_logger, id);
@@ -186,7 +200,7 @@ internal static class RetrySetEndpoints
         RetrySetOutcome.Changed => TypedResults.NoContent(),
         RetrySetOutcome.NotFound => TypedResults.NotFound(),
         RetrySetOutcome.NotPaused notPaused => TypedResults.Problem(
-            title: "Only a flow paused for Google's usage limit or a missing target calendar can be resumed here.",
+            title: "Only a flow paused for Google's usage limit, a missing target calendar or a definition that cannot run can be resumed here.",
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?>
             {
