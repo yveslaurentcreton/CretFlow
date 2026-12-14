@@ -66,7 +66,22 @@ the connection's item. It also counts the healthy flows and the disabled ones.
 
 The header has the state, the **Enabled** switch and **Run now**. Below it are
 the facts (source, target, window, last re-baseline, version and counts) and
-the settings, which **Save** stores as a new version.
+the settings, which **Save** stores as a new version. The page reads only its
+own flow, again every 5 seconds while a run is under way and every 30 seconds
+otherwise.
+
+- **Name** renames the flow with the next **Save**, with the same rule as
+  when it was created (1 to 60 characters). The name is not part of the
+  settings: a rename alone keeps the version. The flows list, the overview and
+  the connections' **Used by** show the new name; runs keep the name they ran
+  under.
+- Once a flow has put events on Google, its Microsoft 365 connection, its
+  Google connection and its target calendar stay as they are, and the page
+  shows them as text. To mirror another calendar, delete the flow and create a
+  new one: a flow moved to another calendar would leave its events behind in
+  the old one, where it could no longer remove them. This holds whether the
+  flow is enabled, paused or disabled; a flow that has written nothing yet can
+  still be changed.
 
 - **Run now** starts a run at once. It is not available while a run is under
   way, or while the flow is disabled or paused. When four flows are running
@@ -89,6 +104,12 @@ the settings, which **Save** stores as a new version.
   then asks for `Calendars.Read`.
 - When the flow was changed elsewhere since you opened it, the save is
   refused; **Reload** shows the current settings.
+- An attention item of a flow can always be answered, whatever the flow's
+  state: "Remove them" and "Keep them" for held removals, **Retry** for
+  abandoned items and **Resume** for the Google usage limit also work on a
+  disabled flow, which stays disabled and applies the decision when you
+  enable it again. Deleting a flow with **Remove its events from Google**
+  closes its items, since there is nothing left to decide.
 
 ## What needs your attention
 
@@ -126,7 +147,9 @@ and nothing is deleted until you choose and select **Delete**.
   pace Google allows; the flow shows **Removing events: 25 left** meanwhile.
 - **Keep the events on Google as ordinary events**: the flow is deleted at
   once (an enabled flow is switched off first), and its events stay as they
-  are. No flow changes or removes them afterwards.
+  are. No flow changes or removes them afterwards. A new flow for the same
+  calendar later makes new copies beside them, and the kept events no longer
+  follow changes.
 
 Either way the flow's stop marker, if it shows on the calendar, is removed
 first ([the stop marker](mirror.md#pauses-late-flows-and-the-stop-marker)).

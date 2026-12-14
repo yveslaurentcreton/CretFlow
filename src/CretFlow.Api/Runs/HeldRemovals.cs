@@ -84,7 +84,10 @@ internal sealed class HeldRemovalsRecord(ILinkRepository links, AttentionItems a
 
 // "Remove them" and "Keep them" (REQ-028), for a flow paused because the guard held its removals. Remove waives the
 // guard for the held removals, which their links' marks name, until a run applied them; keep retires the held links, so their mirrors stay on the target and are no longer changed.
-// Either resumes the flow, resolves its item and makes it due now. A save that loses to another writer of the flow is
+// Either resolves the flow's item. A flow paused for its held removals is resumed and due now; an active one is due now;
+// a disabled flow, or one paused for another reason, stays as it is and applies the decision at its next run (S-054: an
+// open item of a flow can always be answered, so disabling the flow leaves no item that nothing can answer). A flow
+// being deleted has nothing to decide: the removal closed its items. A save that loses to another writer of the flow is
 // made once more on fresh data.
 internal sealed partial class ResolveHeldRemovals(
     IFlowRepository flows,
@@ -130,7 +133,9 @@ internal sealed partial class ResolveHeldRemovals(
             return HeldRemovalsOutcome.NotFound;
         }
 
-        if (flow is not { State: FlowState.Paused, PauseReason: PauseReason.RemovalsHeld })
+        var pausedForThem = flow is { State: FlowState.Paused, PauseReason: PauseReason.RemovalsHeld };
+        var subject = AttentionSubject.Flow(flowId);
+        if (flow.State is FlowState.Deleting || (!pausedForThem && !await _attention.IsOpenAsync(AttentionKinds.FlowRemovalsHeld, subject, cancellationToken)))
         {
             _unitOfWork.DiscardChanges();
             return HeldRemovalsOutcome.NothingHeld;
@@ -149,9 +154,17 @@ internal sealed partial class ResolveHeldRemovals(
             }
         }
 
-        flow.Resume();
-        flow.MakeDue(now);
-        await _attention.ResolveAsync(AttentionKinds.FlowRemovalsHeld, AttentionSubject.Flow(flowId), now, cancellationToken);
+        if (pausedForThem)
+        {
+            flow.Resume();
+        }
+
+        if (flow.State is FlowState.Active)
+        {
+            flow.MakeDue(now);
+        }
+
+        await _attention.ResolveAsync(AttentionKinds.FlowRemovalsHeld, subject, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         _unitOfWork.DiscardChanges();
         LogResolved(_logger, flowId, choice);
@@ -177,8 +190,8 @@ internal enum HeldRemovalsOutcome
 }
 
 // POST /api/flows/{id}/held-removals/remove and .../keep, on the flows group (the instance lease's gate answers 503
-// without the lease): 204, 404, or 409 with reason nothingHeld (the flow is not paused for held removals) or
-// flowChanged.
+// without the lease): 204, 404, or 409 with reason nothingHeld (the flow is neither paused for held removals nor has an
+// open item for them, or it is being deleted) or flowChanged.
 internal static class HeldRemovalsEndpoints
 {
     public const string NothingHeld = "nothingHeld";

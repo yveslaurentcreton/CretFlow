@@ -197,9 +197,10 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
     );
   };
 
-  const options: { value: MirrorsChoice; title: string; detail: MessageKey }[] = [
+  // "Keep" also says what it means later (S-054): a new flow on the same calendars makes copies of its own beside them.
+  const options: { value: MirrorsChoice; title: string; detail: MessageKey; later?: MessageKey }[] = [
     { value: 'remove', title: count === 1 ? t('flows.delete.remove.one') : t('flows.delete.remove', { count }), detail: 'flows.delete.remove.hint' },
-    { value: 'keep', title: t('flows.delete.keep'), detail: 'flows.delete.keep.hint' },
+    { value: 'keep', title: t('flows.delete.keep'), detail: 'flows.delete.keep.hint', later: 'flows.delete.keep.later' },
   ];
 
   return (
@@ -225,7 +226,7 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
                       data-autofocus={option.value === 'remove' ? true : undefined}
                     />
                     <b>{option.title}</b>
-                    <small>{t(option.detail)}</small>
+                    <small>{option.later === undefined ? t(option.detail) : `${t(option.detail)} ${t(option.later)}`}</small>
                   </label>
                 ))}
               </div>

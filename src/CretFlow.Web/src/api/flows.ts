@@ -1,8 +1,8 @@
 import { call, get, json, nothing, type ApiAnswer } from './connections';
 import { sendJson } from './http';
 
-// Typed wrappers for the flow endpoints (S-027, S-021, S-050): the template, the list, one flow, creating it, saving its
-// definition, enabling, disabling, "Run now" and deleting it. Every call answers an ApiAnswer, as the connection calls
+// Typed wrappers for the flow endpoints (S-027, S-021, S-050, S-054): the template, the list, one flow, creating it,
+// saving its definition and name, enabling, disabling, "Run now" and deleting it. Every call answers an ApiAnswer, as the connection calls
 // do.
 
 export type FlowState = 'disabled' | 'active' | 'paused' | 'deleting';
@@ -78,22 +78,17 @@ export type FlowDefinition = {
   settings: Record<string, unknown>;
 };
 
-// Version is the definition's version, the one a save gives as expectedVersion.
-export type Flow = {
-  id: string;
-  name: string;
-  state: FlowState;
-  pauseReason: PauseReason | null;
-  pausedAt: string | null;
+// One flow: the fields of its entry in the list, from the same read model (S-054), and its definition. Version is the
+// definition's version, the one a save gives as expectedVersion. connectionsFixed: the flow has mirrors, so its
+// connections and its target calendar cannot change (a save that changes them answers connectionsFixed).
+export type Flow = FlowSummary & {
   version: number;
   definition: FlowDefinition;
   definitionSavedAt: string;
   createdAt: string;
-  lastRunAt: string | null;
-  lastSuccessAt: string | null;
   nextDueAt: string | null;
-  lastRebaselineAt: string | null;
   nextRebaselineAt: string | null;
+  connectionsFixed: boolean;
 };
 
 export type NewFlow = {
@@ -154,8 +149,9 @@ export function createFlow(flow: NewFlow): Promise<ApiAnswer<CreatedFlow>> {
   return call(() => sendJson('POST', base, flow), json<CreatedFlow>);
 }
 
-export function saveDefinition(id: string, definition: FlowDefinition, expectedVersion: number): Promise<ApiAnswer<{ version: number }>> {
-  return call(() => sendJson('PUT', `${base}/${id}/definition`, { definition, expectedVersion }), json<{ version: number }>);
+// A name renames the flow in the same save; without one the name stays.
+export function saveDefinition(id: string, definition: FlowDefinition, expectedVersion: number, name?: string): Promise<ApiAnswer<{ version: number; name: string }>> {
+  return call(() => sendJson('PUT', `${base}/${id}/definition`, name === undefined ? { definition, expectedVersion } : { definition, expectedVersion, name }), json<{ version: number; name: string }>);
 }
 
 export function enableFlow(id: string): Promise<ApiAnswer<void>> {
