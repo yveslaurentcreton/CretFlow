@@ -569,6 +569,39 @@ describe('Attention actions', () => {
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe(done);
   });
 
+  it('retryItems_ClickedTwiceAtOnce_PostsOnce', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(failed),
+      [`POST /api/flows/${fabrikamFlow}/retry-items/retry`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    const retry = button(row(page, /could not be mirrored/), 'Retry now');
+
+    // Act
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+    await settle();
+
+    // Assert
+    expect(calls(`POST /api/flows/${fabrikamFlow}/retry-items/retry`)).toBe(1);
+  });
+
+  it('render_UnknownKindWithAKnownAction_OffersTheActionAndTheLinkToItsFlow', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open({ ...unknown, actions: [flowAction('resumeFlow', fabrikamFlow)], action: flowAction('resumeFlow', fabrikamFlow) }) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const found = row(page, /needs your attention/);
+    expect(buttons(found)).toEqual(['Resume', 'Open flow']);
+    expect(found.querySelector('.attention-code')?.textContent).toBe('Code flow.sourceUnusable');
+  });
+
   it('keepRemaining_Confirmed_PostsDeletionKeep', async () => {
     // Arrange
     let items = [deletion];
