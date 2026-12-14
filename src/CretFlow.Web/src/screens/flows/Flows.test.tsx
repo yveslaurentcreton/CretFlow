@@ -1703,6 +1703,34 @@ describe('Flow page API (S-054)', () => {
     );
   });
 
+  it('poll_ConnectionsFixedAfterAnUnsavedChoice_ShowsAndSavesTheFlowsOwnConnections', async () => {
+    // Arrange: the owner chose another source, and a run then put the flow's first event on Google.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const freeId = '00000000-0000-0000-0000-000000000014';
+    const free = connection({ id: freeId, label: 'Northwind Traders', accountName: 'mirror@northwind.example.com' });
+    let fixed = false;
+    flowServer(flow(), summary(), {
+      [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: { ...flow({ connectionsFixed: fixed }), ...summary() } }),
+      'GET /api/connections': { status: 200, body: { connections: [contoso, free, google] } },
+      [savePath]: { status: 200, body: { version: 8, name: 'Contoso to Clients' } },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+    await click(choice(page, 'Microsoft 365 connection', 'Northwind Traders'));
+    await type(field(page, 'Days back'), '14');
+    fixed = true;
+    await act(async () => vi.advanceTimersByTime(30000));
+    await settle();
+
+    // Act
+    const shown = [...page.querySelectorAll('.flow-fixed dd b')].map((part) => part.textContent);
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(shown).toEqual(['Contoso', 'Personal Google']);
+    const sent = calls(savePath)[0] as { definition: { nodes: { connectionId: string | null }[] } };
+    expect(sent.definition.nodes.map((node) => node.connectionId)).toEqual([contosoId, null, googleId]);
+  });
+
   it('render_ConnectionsNotFixed_OffersTheConnections', async () => {
     // Arrange
     flowServer(flow({ connectionsFixed: false }), summary());

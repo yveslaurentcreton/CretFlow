@@ -297,6 +297,10 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   const targetId = connectionOfNode(flow.definition, actionType);
   const target = connections.find((connection) => connection.id === targetId);
   const storedCalendar = flow.definition.nodes.find((node) => node.type === actionType)?.settings.calendarName;
+  const calendarName = typeof storedCalendar === 'string' ? storedCalendar : (target?.targetCalendarName ?? t('flows.route.unknown'));
+  // A flow with mirrors keeps the connections it has (S-054): they are shown, and a save sends them, whatever the form
+  // held before the page learned that the flow has mirrors.
+  const connectionsFixed = summary?.connectionsFixed ?? flow.connectionsFixed;
 
   const showNotice = (next: Notice, focus = true) => {
     setNotice(next);
@@ -357,7 +361,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       return;
     }
 
-    const definition = definitionWith(flow.definition, values, connections);
+    const definition = definitionWith(flow.definition, connectionsFixed ? { ...values, sourceConnectionId: sourceId, targetConnectionId: targetId } : values, connections);
     // The name goes with the save only when the owner changed it, so a save of the settings never undoes a rename made
     // elsewhere meanwhile.
     const renamed = values.name.trim() !== flow.name;
@@ -640,7 +644,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             <span className="prov">
               <Icon name="google" />
             </span>
-            {typeof storedCalendar === 'string' ? storedCalendar : (target?.targetCalendarName ?? t('flows.route.unknown'))}
+            {calendarName}
             <span className="muted">{` · ${connectionLabel(connections, targetId)}`}</span>
           </Fact>
           <Fact label={t('flows.fact.window')}>
@@ -678,7 +682,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             connections={connections}
             flowId={flow.id}
             withName
-            fixed={(summary?.connectionsFixed ?? flow.connectionsFixed) ? { calendarName: typeof storedCalendar === 'string' ? storedCalendar : (target?.targetCalendarName ?? t('flows.route.unknown')) } : null}
+            fixed={connectionsFixed ? { calendarName, sourceConnectionId: sourceId, targetConnectionId: targetId } : null}
           />
         </fieldset>
         <footer className="flow-form-foot">

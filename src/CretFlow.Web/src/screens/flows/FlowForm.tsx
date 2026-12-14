@@ -17,7 +17,7 @@ type FormProps = {
   withName: boolean;
   // The flow has mirrors (S-054): its connections and its calendar are shown, not offered, with the way to mirror
   // another calendar.
-  fixed?: { calendarName: string } | null;
+  fixed?: { calendarName: string; sourceConnectionId: string; targetConnectionId: string } | null;
 };
 
 export function fieldId(idPrefix: string, field: Field): string {
@@ -67,8 +67,8 @@ export function FlowForm({ idPrefix, values, onChange, errors, connections, flow
         {fixed !== null ? (
           <>
             <dl className="flow-connections flow-fixed" aria-describedby={`${idPrefix}-fixed`}>
-              <FixedConnection provider="microsoft365" legend="flows.form.source" connections={connections} id={values.sourceConnectionId} />
-              <FixedConnection provider="google" legend="flows.form.target" connections={connections} id={values.targetConnectionId} calendarName={fixed.calendarName} />
+              <FixedConnection provider="microsoft365" legend="flows.form.source" connections={connections} id={fixed.sourceConnectionId} />
+              <FixedConnection provider="google" legend="flows.form.target" connections={connections} id={fixed.targetConnectionId} calendarName={fixed.calendarName} />
             </dl>
             <p className="hint flow-hint" id={`${idPrefix}-fixed`}>
               {t('flows.form.connections.fixed')}
