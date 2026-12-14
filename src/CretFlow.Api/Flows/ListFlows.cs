@@ -43,6 +43,22 @@ internal sealed class ListFlows(CretFlowDbContext database, NodeTypeCatalogue ca
         return items;
     }
 
+    // One flow with the same fields as its entry in the list (S-054): GET /api/flows/{id} reads this. Null when the flow
+    // does not exist.
+    public async Task<FlowListItem?> FindAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var flow = await _database.Flows.AsNoTracking().SingleOrDefaultAsync(flow => flow.Id == id, cancellationToken);
+        if (flow is null)
+        {
+            return null;
+        }
+
+        var labels = await _database.Connections.AsNoTracking()
+            .Select(connection => new { connection.Id, connection.Label })
+            .ToDictionaryAsync(connection => connection.Id, connection => connection.Label, cancellationToken);
+        return await DescribeAsync(flow, labels, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    }
+
     private async Task<FlowListItem> DescribeAsync(Flow flow, Dictionary<Guid, string> labels, DateTime now, CancellationToken cancellationToken)
     {
         var definition = flow.Definition;

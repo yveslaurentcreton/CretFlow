@@ -123,6 +123,8 @@ function summary(overrides: Partial<FlowSummary> = {}): FlowSummary {
 
 function flow(overrides: Partial<Flow> = {}): Flow {
   return {
+    ...summary(),
+    connectionsFixed: false,
     id: flowId,
     name: 'Contoso to Clients',
     state: 'active',
@@ -182,10 +184,11 @@ function server(initial: Record<string, Route>) {
   vi.stubGlobal('fetch', fetchMock);
 }
 
-// A flow page's three reads, and the list's.
+// A flow page's three reads, and the list's. The flow answers its line's fields as well (S-054); the line's values win,
+// as they did when the page read them from the list.
 function flowServer(detail: Flow, line: FlowSummary, extra: Record<string, Route> = {}) {
   server({
-    [`GET /api/flows/${flowId}`]: { status: 200, body: detail },
+    [`GET /api/flows/${flowId}`]: { status: 200, body: { ...detail, ...line } },
     'GET /api/flows': { status: 200, body: { flows: [line] } },
     'GET /api/connections': { status: 200, body: { connections: [contoso, fabrikam, northwind, google] } },
     'GET /api/node-types': { status: 200, body: nodeTypes() },
@@ -904,7 +907,6 @@ describe('Flow page', () => {
     let state: 'active' | 'disabled' = 'active';
     server({
       [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: flow({ state }) }),
-      'GET /api/flows': () => ({ status: 200, body: { flows: [summary({ state })] } }),
       'GET /api/connections': { status: 200, body: { connections: [contoso, google] } },
       [`POST /api/flows/${flowId}/disable`]: () => {
         state = 'disabled';
@@ -1024,7 +1026,7 @@ describe('Flow page', () => {
 
   it('save_Saved_ShowsTheNewVersionAndNothingUnsaved', async () => {
     // Arrange
-    flowServer(flow(), summary(), { [`PUT /api/flows/${flowId}/definition`]: { status: 200, body: { version: 8 } } });
+    flowServer(flow(), summary(), { [`PUT /api/flows/${flowId}/definition`]: { status: 200, body: { version: 8, name: 'Contoso to Clients' } } });
     const page = await renderAt(`/flows/${flowId}`);
     await type(field(page, 'Days back'), '14');
     expect(page.querySelector('.flow-form-foot [role="status"]')?.textContent).toBe('Unsaved changes');
@@ -1077,7 +1079,7 @@ describe('Flow page', () => {
     await submit(page.querySelector('form') as HTMLFormElement);
     expect(page.querySelector('form')).toBeNull();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('This CretFlow instance is not active.');
-    routes[`PUT /api/flows/${flowId}/definition`] = { status: 200, body: { version: 8 } };
+    routes[`PUT /api/flows/${flowId}/definition`] = { status: 200, body: { version: 8, name: 'Contoso to Clients' } };
 
     // Act
     await click(button(page, 'Try again'));
@@ -1199,7 +1201,6 @@ describe('Flow page', () => {
     let stale: (value: Answer) => void = () => {};
     server({
       [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: flow({ state }) }),
-      'GET /api/flows': () => ({ status: 200, body: { flows: [summary({ state })] } }),
       'GET /api/connections': { status: 200, body: { connections: [contoso, google] } },
       [`POST /api/flows/${flowId}/disable`]: () => {
         state = 'disabled';
@@ -1207,14 +1208,14 @@ describe('Flow page', () => {
       },
     });
     const page = await renderAt(`/flows/${flowId}`);
-    routes['GET /api/flows'] = () => new Promise<Answer>((resolve) => (stale = resolve));
+    routes[`GET /api/flows/${flowId}`] = () => new Promise<Answer>((resolve) => (stale = resolve));
     await act(async () => vi.advanceTimersByTime(30000));
     await settle();
-    routes['GET /api/flows'] = () => ({ status: 200, body: { flows: [summary({ state })] } });
+    routes[`GET /api/flows/${flowId}`] = () => ({ status: 200, body: flow({ state }) });
 
     // Act
     await click(page.querySelector('.switch') as HTMLButtonElement);
-    await act(async () => stale({ status: 200, body: { flows: [summary({ state: 'active' })] } }));
+    await act(async () => stale({ status: 200, body: flow({ state: 'active' }) }));
     await settle();
 
     // Assert
@@ -1228,7 +1229,7 @@ describe('Flow page', () => {
     const page = await renderAt(`/flows/${flowId}`);
     await type(field(page, 'Days back'), '14');
     await submit(page.querySelector('form') as HTMLFormElement);
-    routes[`PUT /api/flows/${flowId}/definition`] = { status: 200, body: { version: 8 } };
+    routes[`PUT /api/flows/${flowId}/definition`] = { status: 200, body: { version: 8, name: 'Contoso to Clients' } };
     await type(field(page, 'Days back'), '21');
 
     // Act
@@ -1528,12 +1529,13 @@ describe('Deleting a flow', () => {
   it('deleting_RemovalFinished_GoesToTheFlows', async () => {
     // Arrange
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let flows = [summary({ state: 'deleting', linkCount: 2, running: true })];
-    flowServer(flow({ state: 'deleting' }), summary(), { 'GET /api/flows': () => ({ status: 200, body: { flows } }) });
+    let gone = false;
+    const deleting = { ...flow(), ...summary({ state: 'deleting', linkCount: 2, running: true }) };
+    flowServer(flow({ state: 'deleting' }), summary(), { [`GET /api/flows/${flowId}`]: () => (gone ? { status: 404 } : { status: 200, body: deleting }) });
     await renderAt(`/flows/${flowId}`);
 
     // Act
-    flows = [];
+    gone = true;
     await act(async () => vi.advanceTimersByTime(5000));
     await settle();
 
@@ -1583,5 +1585,169 @@ describe('Deleting a flow', () => {
     // Assert
     expect([...page.querySelectorAll('.flow-card .badge')].map((badge) => badge.textContent)).toEqual(['Deleting: 25 events left', 'Deletion stopped: 3 events left']);
     expect(page.querySelectorAll('.flow-card .badge.warn')).toHaveLength(1);
+  });
+});
+
+// S-054: renaming a flow on its page, the page reading only its own flow, and connections fixed once it has mirrors.
+describe('Flow page API (S-054)', () => {
+  const savePath = `PUT /api/flows/${flowId}/definition`;
+
+  it('rename_Saved_SendsTheNameWithTheSaveAndShowsItInTheHeading', async () => {
+    // Arrange
+    let name = 'Contoso to Clients';
+    flowServer(flow(), summary(), {
+      [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: flow({ name }) }),
+      [savePath]: () => {
+        name = 'Fabrikam to Clients';
+        return { status: 200, body: { version: 7, name } };
+      },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Name'), '  Fabrikam to Clients ');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    const sent = calls(savePath)[0] as { name: string; expectedVersion: number };
+    expect([sent.name, sent.expectedVersion]).toEqual(['  Fabrikam to Clients ', 7]);
+    expect(page.querySelector('h1')?.textContent).toBe('Fabrikam to Clients');
+    expect(field(page, 'Name').value).toBe('Fabrikam to Clients');
+    expect(page.querySelector('.flow-form-foot [role="status"]')?.textContent).toBe('Saved as version 7.');
+    const version = [...page.querySelectorAll('.flow-fact')].find((fact) => fact.querySelector('dt')?.textContent === 'Version');
+    expect(version?.querySelector('dd')?.textContent).toBe('Version 7, saved 9 Dec, 08:00');
+  });
+
+  it('save_NameUnchanged_SendsNoName', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [savePath]: { status: 200, body: { version: 8, name: 'Contoso to Clients' } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Days back'), '14');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(calls(savePath)).toHaveLength(1);
+    expect(Object.keys(calls(savePath)[0] as object)).toEqual(['definition', 'expectedVersion']);
+  });
+
+  it('rename_NameRefusedByTheServer_ShowsTheProblemAtTheNameField', async () => {
+    // Arrange
+    const message = "A flow's name has 1 to 60 characters.";
+    flowServer(flow(), summary(), { [savePath]: { status: 400, body: { title: 'One or more validation errors occurred.', errors: { name: [message] } } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Name'), 'a'.repeat(61));
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(errorOf(field(page, 'Name'))).toBe(message);
+    expect(document.activeElement).toBe(field(page, 'Name'));
+    expect(page.querySelector('h1')?.textContent).toBe('Contoso to Clients');
+  });
+
+  it('rename_EmptyName_IsRefusedAtTheFieldBeforeSending', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Name'), '   ');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(errorOf(field(page, 'Name'))).toBe('Enter a name.');
+    expect(calls(savePath)).toHaveLength(0);
+  });
+
+  it('poll_FlowPage_ReadsOnlyItsOwnFlowAndShowsItsCounts', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let line = summary({ running: true, progress: { read: 40, applied: 12, total: 40 } });
+    flowServer(flow(), summary(), { [`GET /api/flows/${flowId}`]: () => ({ status: 200, body: { ...flow(), ...line } }) });
+    const page = await renderAt(`/flows/${flowId}`);
+    expect(page.querySelector('.flow-head .badge')?.textContent).toBe('Running (12 of 40)');
+
+    // Act
+    line = summary({ mirroredCount: 190, unansweredCount: 4 });
+    await act(async () => vi.advanceTimersByTime(5000));
+    await settle();
+    await act(async () => vi.advanceTimersByTime(30000));
+    await settle();
+
+    // Assert
+    expect(calls('GET /api/flows')).toHaveLength(0);
+    expect(calls(`GET /api/flows/${flowId}`)).toHaveLength(3);
+    const facts = [...page.querySelectorAll('.flow-fact')].map((fact) => fact.textContent);
+    expect(facts).toContain('Mirrored events190');
+    expect(facts).toContain('Unanswered invitations4');
+  });
+
+  it('render_ConnectionsFixed_ShowsThemAsTextWithTheWayToMirrorAnotherCalendar', async () => {
+    // Arrange
+    flowServer(flow({ connectionsFixed: true }), summary());
+
+    // Act
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    const fixed = page.querySelector('.flow-fixed');
+    const parts = [...(fixed?.querySelectorAll('dt, dd b, dd small') ?? [])].map((part) => part.textContent);
+    expect(parts).toEqual(['Microsoft 365 connection', 'Contoso', 'mirror@contoso.example.com', 'Google connection', 'Personal Google', 'Target calendar: Clients']);
+    expect(page.querySelectorAll('input[type="radio"][name$="sourceConnectionId"], input[type="radio"][name$="targetConnectionId"]')).toHaveLength(0);
+    const hint = document.getElementById(fixed?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(
+      'This flow has events on Google, so its connections and calendar stay as they are. To mirror another calendar, delete this flow and create a new one.',
+    );
+  });
+
+  it('render_ConnectionsNotFixed_OffersTheConnections', async () => {
+    // Arrange
+    flowServer(flow({ connectionsFixed: false }), summary());
+
+    // Act
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Assert
+    expect(page.querySelector('.flow-fixed')).toBeNull();
+    expect(choice(page, 'Google connection', 'Personal Google').checked).toBe(true);
+  });
+
+  it.each([
+    [
+      'connectionsFixed',
+      'This flow already has events on Google, so its connections and calendar cannot change. To mirror another calendar, delete this flow and create a new one.',
+    ],
+    ['runInProgress', 'A run of this flow is in progress, and it may be writing events now. Change the connections when it has ended.'],
+  ])('save_Answered%s_SaysWhy', async (reason, text) => {
+    // Arrange
+    flowServer(flow(), summary(), { [savePath]: { status: 409, body: { reason } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    await type(field(page, 'Days back'), '14');
+
+    // Act
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    expect(page.querySelector('.flow-notice b')?.textContent).toBe(text);
+    expect(field(page, 'Days back').value).toBe('14');
+  });
+
+  it('deleteDialog_Keep_SaysWhatKeepMeansLater', async () => {
+    // Arrange
+    flowServer(flow(), summary());
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    await click(page.querySelector('[aria-label="More actions for Contoso to Clients"]') as HTMLElement);
+    await click(button(document.body, 'Delete'));
+
+    // Assert
+    const keep = choice(document.querySelector('[role="dialog"]') as HTMLElement, 'What happens to its events on Google', 'Keep the events on Google as ordinary events');
+    expect(keep.closest('label')?.querySelector('small')?.textContent).toBe(
+      'They stay as they are now. CretFlow no longer changes or removes them. A new flow for the same calendar later makes new copies beside them, and the kept events no longer follow changes.',
+    );
   });
 });

@@ -23,6 +23,9 @@ internal sealed class AttentionItems(IAttentionItemRepository items)
     public async Task<bool> SeeAgainAsync(string kind, AttentionSubject subject, DateTime now, CancellationToken cancellationToken) =>
         await _items.FindOpenAsync(kind, subject, cancellationToken) is { } open && open.SeeAgain(details: null, now);
 
+    public async Task<bool> IsOpenAsync(string kind, AttentionSubject subject, CancellationToken cancellationToken) =>
+        await _items.FindOpenAsync(kind, subject, cancellationToken) is not null;
+
     // True when it resolved an open item.
     public async Task<bool> ResolveAsync(string kind, AttentionSubject subject, DateTime now, CancellationToken cancellationToken) =>
         await _items.FindOpenAsync(kind, subject, cancellationToken) is { } open && open.Resolve(now);

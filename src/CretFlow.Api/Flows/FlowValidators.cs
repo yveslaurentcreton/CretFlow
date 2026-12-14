@@ -15,6 +15,10 @@ internal sealed class SaveFlowDefinitionRequestValidator : AbstractValidator<Sav
     {
         RuleFor(request => request.ExpectedVersion).NotNull().GreaterThanOrEqualTo(1);
         RuleFor(request => request.Definition).NotNull();
+        RuleFor(request => request.Name)
+            .Must(name => name!.Trim() is { Length: > 0 and <= Flow.NameMaximumLength })
+            .WithMessage($"A flow's name has 1 to {Flow.NameMaximumLength} characters.")
+            .When(request => request.Name is not null);
         RuleFor(request => request.Definition!.Nodes)
             .NotNull()
             .Must(nodes => nodes!.Count <= MaximumNodes).WithMessage($"A flow has at most {MaximumNodes} nodes.")

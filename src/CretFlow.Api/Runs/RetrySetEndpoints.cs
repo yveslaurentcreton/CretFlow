@@ -1,3 +1,4 @@
+using CretFlow.Api.Attention;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
@@ -8,16 +9,20 @@ namespace CretFlow.Api.Runs;
 // Resumes a flow that a run paused for Google's usage limit or for its missing target calendar (REQ-017, REQ-045): the
 // flow is active again and due now, and its usage-limit item is resolved in the same save. Any other flow answers
 // notPaused, since its pause has a way out of its own (a re-authorization, the removals' confirmation) or it is not
-// paused. A save that loses to another writer of the flow is tried once more on fresh data.
+// paused; except a flow that still has an open usage-limit item, such as one the owner disabled while it was paused for
+// it (S-054: an open item of a flow can always be answered): its item is resolved, a disabled flow stays disabled, a flow
+// paused for another reason stays paused, and an active one is due now. A save that loses to another writer of the flow is tried once more on fresh data.
 internal sealed partial class ResumeFlow(
     IFlowRepository flows,
     FlowFailureAttention attention,
+    AttentionItems items,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<ResumeFlow> logger)
 {
     private readonly IFlowRepository _flows = flows;
     private readonly FlowFailureAttention _attention = attention;
+    private readonly AttentionItems _items = items;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<ResumeFlow> _logger = logger;
@@ -33,15 +38,25 @@ internal sealed partial class ResumeFlow(
             return new RetrySetOutcome.NotFound();
         }
 
-        if (flow is not { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing })
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (flow is { State: FlowState.Paused, PauseReason: PauseReason.GoogleQuota or PauseReason.TargetCalendarMissing })
+        {
+            flow.Resume();
+            flow.MakeDue(now);
+        }
+        else if (flow.State is not FlowState.Deleting && await _items.IsOpenAsync(AttentionKinds.FlowGoogleUsageLimit, AttentionSubject.Flow(id), cancellationToken))
+        {
+            if (flow.State is FlowState.Active)
+            {
+                flow.MakeDue(now);
+            }
+        }
+        else
         {
             _unitOfWork.DiscardChanges();
             return new RetrySetOutcome.NotPaused(flow.State, flow.PauseReason);
         }
 
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        flow.Resume();
-        flow.MakeDue(now);
         await _attention.ResumedAsync(flow.Id, now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         LogResumed(_logger, id);

@@ -40,9 +40,41 @@ internal sealed record GetFlowResponse
     public DateTime? LastRebaselineAt { get; init; }
 
     public DateTime? NextRebaselineAt { get; init; }
+
+    // The fields of the flow's entry in GET /api/flows, from the same read model (S-054), so the flow page reads its own
+    // flow instead of the whole list.
+    public required Guid? SourceConnectionId { get; init; }
+
+    public required string? SourceConnectionLabel { get; init; }
+
+    public required Guid? TargetConnectionId { get; init; }
+
+    public required string? TargetConnectionLabel { get; init; }
+
+    public required string? TargetCalendarName { get; init; }
+
+    public required DateTime? LastChangeAt { get; init; }
+
+    public required int MirroredCount { get; init; }
+
+    public required int UnansweredCount { get; init; }
+
+    public required int LinkCount { get; init; }
+
+    public required bool DeletionStuck { get; init; }
+
+    public required bool Late { get; init; }
+
+    public required bool Running { get; init; }
+
+    public required ListFlowsResponse.RunProgress? Progress { get; init; }
+
+    // The flow has mirrors, so a save that changes its source connection, target connection or target calendar is
+    // refused with connectionsFixed (FlowMirrors).
+    public required bool ConnectionsFixed { get; init; }
 }
 
-internal sealed record SaveFlowDefinitionResponse(long Version);
+internal sealed record SaveFlowDefinitionResponse(long Version, string Name);
 
 // Newest first; NextBefore is the value of "before" for the next page, null on the last.
 internal sealed record ListFlowVersionsResponse(IReadOnlyList<ListFlowVersionsResponse.Item> Versions, long? NextBefore)
