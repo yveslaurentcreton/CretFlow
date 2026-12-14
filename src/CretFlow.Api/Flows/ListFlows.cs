@@ -13,12 +13,6 @@ namespace CretFlow.Api.Flows;
 // unanswered invitations among them, whether it is late, and the progress of a run in progress.
 internal sealed class ListFlows(CretFlowDbContext database, NodeTypeCatalogue catalogue, RunProgress progress, TimeProvider timeProvider)
 {
-    // An enabled flow whose last successful run is older than this many intervals is late.
-    public const int LateAfterIntervals = 3;
-
-    // The interval of a trigger without one, as the run executor schedules it.
-    private static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(2);
-
     private static readonly RunItemAction[] AppliedActions =
         [RunItemAction.Created, RunItemAction.Updated, RunItemAction.Removed, RunItemAction.Retired, RunItemAction.Recreated];
 
@@ -84,7 +78,7 @@ internal sealed class ListFlows(CretFlowDbContext database, NodeTypeCatalogue ca
             MirroredCount = await links.CountAsync(cancellationToken),
             UnansweredCount = await links.CountAsync(link => link.Mark == MirrorMark.Unanswered, cancellationToken),
             LinkCount = await _database.Links.AsNoTracking().CountAsync(link => link.FlowId == flow.Id, cancellationToken),
-            Late = flow.State is FlowState.Active && flow.LastSuccessAt is { } lastSuccess && now - lastSuccess > LateAfterIntervals * Interval(trigger?.Settings),
+            Late = FlowStop.IsLate(flow, now),
             Progress = running,
         };
     }
@@ -104,9 +98,6 @@ internal sealed class ListFlows(CretFlowDbContext database, NodeTypeCatalogue ca
         Integer(settings, Microsoft365CalendarChangesSettings.DaysBackName) is { } daysBack && Integer(settings, Microsoft365CalendarChangesSettings.DaysAheadName) is { } daysAhead
             ? (now.AddDays(-daysBack), now.AddDays(daysAhead))
             : null;
-
-    private static TimeSpan Interval(JsonElement? settings) =>
-        Integer(settings, Microsoft365CalendarChangesSettings.IntervalMinutesName) is { } minutes and > 0 ? TimeSpan.FromMinutes(minutes) : DefaultInterval;
 
     private static int? Integer(JsonElement? settings, string name) =>
         settings is { ValueKind: JsonValueKind.Object } value && value.TryGetProperty(name, out var setting) && setting.ValueKind is JsonValueKind.Number && setting.TryGetInt32(out var number)

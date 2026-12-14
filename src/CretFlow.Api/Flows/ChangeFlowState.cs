@@ -11,11 +11,13 @@ internal sealed partial class EnableFlow(
     IFlowRepository flows,
     FlowDefinitionValidator validator,
     IUnitOfWork unitOfWork,
+    TimeProvider timeProvider,
     ILogger<EnableFlow> logger)
 {
     private readonly IFlowRepository _flows = flows;
     private readonly FlowDefinitionValidator _validator = validator;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<EnableFlow> _logger = logger;
 
     public Task<FlowStateOutcome> ExecuteAsync(Guid id, CancellationToken cancellationToken) =>
@@ -29,7 +31,7 @@ internal sealed partial class EnableFlow(
             return new FlowStateOutcome.NotFound();
         }
 
-        flow.Enable();
+        flow.Enable(_timeProvider.GetUtcNow().UtcDateTime);
         switch (await _validator.ValidateAsync(flow.Definition, cancellationToken))
         {
             case FlowDefinitionValidation.Invalid invalid:

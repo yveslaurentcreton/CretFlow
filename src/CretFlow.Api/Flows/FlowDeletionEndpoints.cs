@@ -12,6 +12,7 @@ internal static class FlowDeletionEndpoints
     public const string NotDeleting = "notDeleting";
     public const string Remove = "remove";
     public const string Keep = "keep";
+    public const string MarkerNotRemoved = "markerNotRemoved";
 
     public static RouteGroupBuilder MapFlowDeletion(this RouteGroupBuilder flows)
     {
@@ -32,7 +33,7 @@ internal static class FlowDeletionEndpoints
 
     // The body is read here rather than bound, so that a request without one (which no endpoint would match as JSON)
     // meets the instance lease's gate first and is then refused with the field it lacks.
-    private static async Task<Results<NoContent, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> DeleteAsync(
+    private static async Task<Results<NoContent, Ok<FlowDeletedResponse>, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> DeleteAsync(
         Guid id,
         HttpRequest http,
         DeleteFlow deleteFlow,
@@ -64,14 +65,16 @@ internal static class FlowDeletionEndpoints
         return Answer(await deleteFlow.ExecuteAsync(id, chosen, cancellationToken));
     }
 
-    private static async Task<Results<NoContent, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> RetryAsync(Guid id, DeleteFlow deleteFlow, CancellationToken cancellationToken) =>
+    private static async Task<Results<NoContent, Ok<FlowDeletedResponse>, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> RetryAsync(Guid id, DeleteFlow deleteFlow, CancellationToken cancellationToken) =>
         Answer(await deleteFlow.RetryAsync(id, cancellationToken));
 
-    private static async Task<Results<NoContent, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> KeepAsync(Guid id, DeleteFlow deleteFlow, CancellationToken cancellationToken) =>
+    private static async Task<Results<NoContent, Ok<FlowDeletedResponse>, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> KeepAsync(Guid id, DeleteFlow deleteFlow, CancellationToken cancellationToken) =>
         Answer(await deleteFlow.KeepRemainingAsync(id, cancellationToken));
 
-    private static Results<NoContent, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult> Answer(FlowDeletionOutcome outcome) => outcome switch
+    private static Results<NoContent, Ok<FlowDeletedResponse>, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult> Answer(FlowDeletionOutcome outcome) => outcome switch
     {
+        // The stop marker that stays is said in the answer, so that the screen tells the owner at that moment.
+        FlowDeletionOutcome.Deleted { MarkerLeft: true } => TypedResults.Ok(new FlowDeletedResponse(MarkerLeft: true)),
         FlowDeletionOutcome.Deleted => TypedResults.NoContent(),
         FlowDeletionOutcome.RemovalStarted started => TypedResults.Accepted((string?)null, new FlowRemovalResponse(started.Remaining)),
         FlowDeletionOutcome.NotFound => TypedResults.NotFound(),
@@ -87,11 +90,18 @@ internal static class FlowDeletionEndpoints
             title: "The flow changed while this request ran. Reload it and try again.",
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?> { ["reason"] = "flowChanged" }),
+        FlowDeletionOutcome.MarkerNotRemoved => TypedResults.Problem(
+            title: "The flow's stop marker could not be removed from the Google calendar just now, so nothing was deleted. Try again in a minute.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["reason"] = MarkerNotRemoved }),
         _ => InstanceLeaseGate.Refusal(),
     };
 }
 
 internal sealed record DeleteFlowRequest(string? Mirrors);
+
+// A flow deleted with its mirrors kept whose stop marker stays on the calendar (S-039).
+internal sealed record FlowDeletedResponse(bool MarkerLeft);
 
 // The mirrors the removal has still to remove.
 internal sealed record FlowRemovalResponse(int Remaining);

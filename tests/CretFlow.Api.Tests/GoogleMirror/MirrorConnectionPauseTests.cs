@@ -161,7 +161,7 @@ public sealed class MirrorConnectionPauseTests
         var definition = FlowSeed.Definition(sourceId, world.TargetId);
         FlowSeed.NodeSettings(definition, "target")["calendarId"] = MirrorWorld.CalendarId;
         var flowId = await FlowSeed.FlowAsync(world.World.Application, definition, "Northwind mirror");
-        await world.World.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await world.World.ChangeFlowAsync(flowId, flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
         return flowId;
     }
 

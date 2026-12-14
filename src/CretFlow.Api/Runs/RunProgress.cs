@@ -14,6 +14,10 @@ internal sealed class RunProgress
     // claims the flow without a run.
     public bool TryStart(Guid flowId, Guid? runId = null) => _active.TryAdd(flowId, new Counter(runId));
 
+    // The check of stopped flows (S-039) holds the flow while it writes the stop marker, so that neither a run nor a
+    // delete meets it; it is not a run, so it shows no progress.
+    public bool TryHold(Guid flowId) => _active.TryAdd(flowId, new Counter(runId: null, shown: false));
+
     public void Finish(Guid flowId) => _active.TryRemove(flowId, out _);
 
     public bool IsActive(Guid flowId) => _active.ContainsKey(flowId);
@@ -22,7 +26,7 @@ internal sealed class RunProgress
     public Guid? ActiveRunId(Guid flowId) => _active.TryGetValue(flowId, out var counter) ? counter.RunId : null;
 
     public RunProgressSnapshot? Find(Guid flowId) =>
-        _active.TryGetValue(flowId, out var counter)
+        _active.TryGetValue(flowId, out var counter) && counter.Shown
             ? new RunProgressSnapshot(Volatile.Read(ref counter.Read), Volatile.Read(ref counter.Applied), Volatile.Read(ref counter.Total))
             : null;
 
@@ -64,9 +68,10 @@ internal sealed class RunProgress
         }
     }
 
-    private sealed class Counter(Guid? runId)
+    private sealed class Counter(Guid? runId, bool shown = true)
     {
         public readonly Guid? RunId = runId;
+        public readonly bool Shown = shown;
         public int Read;
         public int Applied;
         public int Total;

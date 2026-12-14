@@ -44,6 +44,10 @@ internal sealed class Flow
 
     public DateTime? LastSuccessAt { get; private set; }
 
+    // When the owner last enabled the flow: a flow that never had a successful run since then is late counted from here
+    // (S-039), and so is one whose last success is older, so that a flow enabled again is not late at once.
+    public DateTime? EnabledAt { get; private set; }
+
     public bool GuardWaivedForNextRun { get; private set; }
 
     // The stop marker on the target calendar (REQ-078): its event id, the day it shows and the generation of its id.
@@ -74,10 +78,11 @@ internal sealed class Flow
         };
     }
 
-    public void Enable()
+    public void Enable(DateTime now)
     {
         Require(FlowTransition.Enable, FlowState.Disabled);
         State = FlowState.Active;
+        EnabledAt = now;
     }
 
     public void Disable()
@@ -184,6 +189,42 @@ internal sealed class Flow
         }
 
         NextDueAt = nextDueAt;
+    }
+
+    // The stop marker (S-039) is about to be written under this id: saved before the write, so that a marker that reached
+    // Google is always known, whatever stops the process in between. Its day is set once Google answered.
+    public void MarkerIntended(string eventId, int generation)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(eventId);
+        ArgumentOutOfRangeException.ThrowIfNegative(generation);
+        MarkerEventId = eventId;
+        MarkerGeneration = generation;
+        MarkerDate = null;
+    }
+
+    // Google holds the marker for this day.
+    public void MarkerShown(DateOnly date)
+    {
+        if (MarkerEventId is null)
+        {
+            throw new InvalidOperationException("A marker is shown only after it was intended.");
+        }
+
+        MarkerDate = date;
+    }
+
+    // The marker is gone from Google (deleted, or its calendar is gone). The next one starts at the next generation, so
+    // that it does not meet the cancelled id that Google keeps.
+    public void MarkerRemoved()
+    {
+        if (MarkerEventId is null)
+        {
+            return;
+        }
+
+        MarkerEventId = null;
+        MarkerDate = null;
+        MarkerGeneration++;
     }
 
     // The owner wants the next run now: after a resume, after a decision on held removals, or to try abandoned items

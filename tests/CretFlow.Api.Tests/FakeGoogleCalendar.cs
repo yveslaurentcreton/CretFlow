@@ -42,11 +42,13 @@ internal sealed partial class FakeGoogleCalendar
 
     public HttpMessageHandler CreateHandler() => new Handler(this);
 
-    public void Add(string id, string summary, string accessRole, bool primary = false)
+    // A calendar in the given IANA time zone, UTC unless the test names one; the fake reads all-day dates in UTC
+    // whatever the zone.
+    public void Add(string id, string summary, string accessRole, bool primary = false, string timeZone = "UTC")
     {
         lock (_calendarsLock)
         {
-            _calendars.Add(new FakeCalendar(id, summary, accessRole, primary, Deleted: false));
+            _calendars.Add(new FakeCalendar(id, summary, accessRole, primary, Deleted: false, timeZone));
         }
     }
 
@@ -182,7 +184,7 @@ internal sealed partial class FakeGoogleCalendar
     private async Task<HttpResponseMessage> InsertAsync(string? body)
     {
         var summary = System.Text.Json.JsonDocument.Parse(body!).RootElement.GetProperty("summary").GetString()!;
-        var calendar = new FakeCalendar($"created-{Interlocked.Increment(ref _counter)}@group.calendar.example", summary, "owner", Primary: false, Deleted: false);
+        var calendar = new FakeCalendar($"created-{Interlocked.Increment(ref _counter)}@group.calendar.example", summary, "owner", Primary: false, Deleted: false, TimeZone: "UTC");
         lock (_calendarsLock)
         {
             _calendars.Add(calendar);
@@ -206,6 +208,7 @@ internal sealed partial class FakeGoogleCalendar
             ["id"] = calendar.Id,
             ["summary"] = calendar.Summary,
             ["accessRole"] = calendar.AccessRole,
+            ["timeZone"] = calendar.TimeZone,
         };
         if (calendar.Primary)
         {
@@ -234,6 +237,6 @@ internal sealed partial class FakeGoogleCalendar
     private sealed record ScriptedAnswer(Func<HttpRequestMessage, bool> AppliesTo, HttpStatusCode StatusCode, string Body, TimeSpan? RetryAfter, bool Hang);
 }
 
-internal sealed record FakeCalendar(string Id, string Summary, string AccessRole, bool Primary, bool Deleted);
+internal sealed record FakeCalendar(string Id, string Summary, string AccessRole, bool Primary, bool Deleted, string TimeZone);
 
 internal sealed record CalendarRequest(HttpMethod Method, Uri Address, string? Authorization, string? Body, string? IfMatch = null);

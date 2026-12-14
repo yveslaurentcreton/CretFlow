@@ -19,7 +19,9 @@ namespace CretFlow.Api.Runs;
 // deletes the link at once. A kill in the middle therefore leaves the flow in Deleting, due, with the links of the
 // mirrors not yet removed; the next check starts it again, and a removal Google accepted whose link was not saved
 // answers 404 or 410 the second time, which is done. When no link is left, the flow, its retry items and its attention
-// items are deleted in one transaction, under ConnectionUseGate. Runs and run items stay until their retention.
+// items are deleted in one transaction, under ConnectionUseGate. Runs and run items stay until their retention. The
+// flow's stop marker is removed from Google just before (S-039); a marker that cannot be removed makes the removal stuck,
+// like a mirror.
 //
 // A stop or a failure of the action ends the removal with the flow still Deleting and not due ("stuck"), and raises or
 // updates one attention item flow.deletionIncomplete with the number of mirrors that remain; the owner retries or keeps
@@ -38,6 +40,7 @@ internal sealed partial class DeletionRun(
     AttentionItems attention,
     FlowDeletion deletion,
     ConnectionUseGate gate,
+    StopMarker marker,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
     ILogger<DeletionRun> logger)
@@ -46,6 +49,11 @@ internal sealed partial class DeletionRun(
 
     // The code of a definition that has no action to remove its mirrors with.
     public const string NoAction = "deletion.noAction";
+
+    // The codes of a stop marker that could not be removed: Google did not carry the delete out, or the target connection
+    // cannot be used.
+    public const string MarkerNotRemoved = "deletion.markerNotRemoved";
+    public const string MarkerTargetUnusable = "deletion.markerTargetUnusable";
 
     private const int SaveAttempts = 2;
 
@@ -61,6 +69,7 @@ internal sealed partial class DeletionRun(
     private readonly AttentionItems _attention = attention;
     private readonly FlowDeletion _deletion = deletion;
     private readonly ConnectionUseGate _gate = gate;
+    private readonly StopMarker _marker = marker;
     private readonly IHostApplicationLifetime _lifetime = lifetime;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<DeletionRun> _logger = logger;
@@ -167,15 +176,30 @@ internal sealed partial class DeletionRun(
         }
     }
 
-    // Every mirror is removed: the flow goes, with what belongs to it, in one transaction.
-    private Task<DeletionRunEnd> DeleteFlowAsync(Guid flowId) =>
-        _gate.RunAsync(
+    // Every mirror is removed: the stop marker goes, and then the flow, with what belongs to it, in one transaction.
+    private async Task<DeletionRunEnd> DeleteFlowAsync(Guid flowId)
+    {
+        var flow = await _flows.FindAsync(flowId, CancellationToken.None);
+        _unitOfWork.DiscardChanges();
+        if (flow is not null)
+        {
+            switch (await _marker.RemoveForDeletionAsync(flow, CancellationToken.None))
+            {
+                case MarkerRemoval.Failed:
+                    return await StuckAsync(flowId, MarkerNotRemoved);
+                case MarkerRemoval.TargetUnusable:
+                    return await StuckAsync(flowId, MarkerTargetUnusable);
+            }
+        }
+
+        return await _gate.RunAsync(
             () => SaveAsync(flowId, async flow =>
             {
                 await _deletion.DeleteAsync(flow, CancellationToken.None);
                 return DeletionRunEnd.Deleted;
             }),
             CancellationToken.None);
+    }
 
     private Task<DeletionRunEnd> StuckAsync(Guid flowId, string code) =>
         SaveAsync(flowId, async flow =>

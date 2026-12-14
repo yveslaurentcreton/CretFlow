@@ -1295,6 +1295,30 @@ describe('Deleting a flow', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  // S-039: "keep" for a flow whose Google connection must be signed in again deletes the flow and leaves its stop marker;
+  // the dialog says so at that moment and goes to the flows once the owner closes it.
+  it('delete_KeepAnsweredMarkerLeft_SaysToDeleteTheMarkerInGoogleThenGoesToTheFlows', async () => {
+    // Arrange
+    flowServer(flow(), summary(), { [deletePath]: { status: 200, body: { markerLeft: true } }, 'GET /api/flows': { status: 200, body: { flows: [] } } });
+    const page = await renderAt(`/flows/${flowId}`);
+    const dialog = await openDeleteDialog(page);
+    await click(dialogChoice(dialog, 'Keep the events on Google as ordinary events'));
+
+    // Act
+    await click(button(dialog, 'Delete'));
+    const text = document.querySelector('[role="dialog"]')?.textContent ?? '';
+    const pathWhileShown = window.location.pathname;
+    await click(button(document.querySelector('[role="dialog"]') as HTMLElement, 'Close'));
+
+    // Assert
+    expect(text).toContain('Contoso to Clients is deleted');
+    expect(text).toContain('[!] CretFlow: Contoso to Clients stopped');
+    expect(text).toContain('Delete that event in Google Calendar yourself');
+    expect(pathWhileShown).toBe(`/flows/${flowId}`);
+    expect(window.location.pathname).toBe('/flows');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('dialog_Opened_NamesTheFlowAndTheCountGivesTheFirstChoiceFocusAndChoosesNothing', async () => {
     // Arrange
     flowServer(flow(), summary({ linkCount: 1 }));
@@ -1387,6 +1411,7 @@ describe('Deleting a flow', () => {
     ['runInProgress', 'A run of this flow is in progress. Try again when it has ended.'],
     ['illegalTransition', 'This flow is being deleted already.'],
     ['flowChanged', 'The flow changed at the same moment, so nothing was deleted. Try again.'],
+    ['markerNotRemoved', "The flow's stop marker could not be removed from the Google calendar just now, so nothing was deleted. Try again in a minute."],
   ])('dialog_Answered%s_SaysSoInTheDialogAndStays', async (reason, text) => {
     // Arrange
     flowServer(flow(), summary(), { [deletePath]: { status: 409, body: { reason } } });

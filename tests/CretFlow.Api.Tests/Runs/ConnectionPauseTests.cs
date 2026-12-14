@@ -196,7 +196,7 @@ public sealed class ConnectionPauseTests : IDisposable
         var definition = RunWorld.Definition();
         definition["nodes"]![1]!["type"] = "synthetic.gone";
         var flowId = await FlowSeed.FlowAsync(_world.Application, definition);
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
         await _world.TickAsync();
@@ -333,7 +333,7 @@ public sealed class ConnectionPauseTests : IDisposable
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");
         var disabled = await _world.FlowAsync(flowId);
         var openAfterTheResume = await OpenItemsAsync();
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         await _world.RunAsync(flowId);
 
         // Assert
@@ -356,7 +356,7 @@ public sealed class ConnectionPauseTests : IDisposable
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await PausedForAsync(PauseReason.TargetCalendarMissing);
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         var (withoutItem, _, _) = await FlowAsync("Northwind mirror");
         await _world.ChangeFlowAsync(withoutItem, flow => flow.Disable());
         _world.Clock.Advance(TimeSpan.FromMinutes(5));
@@ -421,7 +421,7 @@ public sealed class ConnectionPauseTests : IDisposable
             await _world.ChangeFlowAsync(flowId, flow => flow.SaveDefinition(Api.Flows.FlowDefinition.FromJson(RunWorld.Definition().ToJsonString()), _world.Clock.GetUtcNow().UtcDateTime));
         }
 
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
         await _world.RunAsync(flowId);
@@ -479,7 +479,7 @@ public sealed class ConnectionPauseTests : IDisposable
             var definition = RunWorld.Definition();
             definition["nodes"]![1]!["type"] = "synthetic.gone";
             flowId = await FlowSeed.FlowAsync(_world.Application, definition);
-            await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+            await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         }
         else
         {
@@ -512,7 +512,7 @@ public sealed class ConnectionPauseTests : IDisposable
         definition["nodes"]![2]!["connectionId"] = target;
         definition["nodes"]![2]!["settings"] = new System.Text.Json.Nodes.JsonObject { ["calendarId"] = "synthetic-calendar-clients", ["calendarName"] = "Clients" };
         var flowId = await FlowSeed.FlowAsync(_world.Application, definition, name);
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         return (flowId, sourceId, target);
     }
 

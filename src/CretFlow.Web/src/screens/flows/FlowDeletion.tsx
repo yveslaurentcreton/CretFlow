@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { ApiAnswer, Problem } from '../../api/connections';
-import { deleteFlow, keepRemainingMirrors, type MirrorsChoice } from '../../api/flows';
+import { deleteFlow, keepRemainingMirrors, type FlowDeleted, type MirrorsChoice } from '../../api/flows';
 import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
@@ -95,7 +95,7 @@ function useDeletionRequest(onOutcome: (outcome: DeletionOutcome) => void) {
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
 
-  const send = async <T,>(request: () => Promise<ApiAnswer<T>>, done: () => void) => {
+  const send = async <T,>(request: () => Promise<ApiAnswer<T>>, done: (value: T) => void) => {
     if (running.current) {
       return;
     }
@@ -108,7 +108,7 @@ function useDeletionRequest(onOutcome: (outcome: DeletionOutcome) => void) {
       switch (answer.kind) {
         case 'ok':
           setBlocked(null);
-          done();
+          done(answer.value);
           break;
         case 'not-found':
           onOutcome({ kind: 'gone' });
@@ -144,12 +144,39 @@ const conflictTexts: Record<string, MessageKey> = {
   illegalTransition: 'flows.delete.alreadyDeleting',
   notDeleting: 'flows.delete.notDeleting',
   flowChanged: 'flows.delete.flowChanged',
+  markerNotRemoved: 'flows.delete.markerNotRemoved',
 };
 
 function conflictText(problem: Problem): string {
   const key = problem.reason === null ? undefined : conflictTexts[problem.reason];
   return key === undefined ? (problem.title ?? t('flows.refused.other')) : t(key);
 }
+
+// A flow deleted with its events kept whose stop marker stays on the calendar, because the Google connection must be
+// signed in again (S-039): the dialog says so, and the deletion ends once the owner closes it.
+function MarkerLeft({ name, onClose }: { name: string; onClose: () => void }) {
+  return (
+    <>
+      <div className="body">
+        <div className="banner warn notice-block" role="alert">
+          <Icon name="alert" />
+          <div className="grow">
+            <b>{t('flows.delete.markerLeft.title', { name })}</b>
+            <p>{t('flows.delete.markerLeft.body', { name })}</p>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <span className="spacer" />
+        <button type="button" className="btn" onClick={onClose} data-autofocus>
+          {t('flows.delete.markerLeft.close')}
+        </button>
+      </footer>
+    </>
+  );
+}
+
+const markerLeft = (value: FlowDeleted) => value !== null && value.markerLeft === true;
 
 function DialogBody({ blocked, busy, failedText, onRetry, children }: { blocked: Blocked | null; busy: boolean; failedText: MessageKey; onRetry: () => void; children: ReactNode }) {
   return (
@@ -180,6 +207,7 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
   const [choice, setChoice] = useState<MirrorsChoice | null>(null);
   const [missing, setMissing] = useState(false);
   const { busy, blocked, error, send } = useDeletionRequest(onOutcome);
+  const [left, setLeft] = useState(false);
   const focusAfterRender = useFocusAfterRender();
   const id = useId();
 
@@ -192,9 +220,11 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
 
     void send(
       () => deleteFlow(flowId, choice),
-      () => onOutcome({ kind: 'done', choice }),
+      (value) => (markerLeft(value) ? setLeft(true) : onOutcome({ kind: 'done', choice })),
     );
   };
+
+  const deletedWithMarkerLeft = () => onOutcome({ kind: 'done', choice: 'keep' });
 
   // "Keep" also says what it means later (S-054): a new flow on the same calendars makes copies of its own beside them.
   const options: { value: MirrorsChoice; title: string; detail: MessageKey; later?: MessageKey }[] = [
@@ -203,57 +233,61 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
   ];
 
   return (
-    <Dialog title={t('flows.delete.title', { name })} size="narrow" onClose={onClose} opener={opener}>
-      {() => (
-        <>
-          <DialogBody blocked={blocked} busy={busy} failedText="flows.delete.failed" onRetry={remove}>
-            <fieldset className="field radio-group flow-choice flow-delete-choice" aria-describedby={missing ? `${id}-missing` : undefined}>
-              <legend className="field-label">{t('flows.delete.legend')}</legend>
-              <div className="choice">
-                {options.map((option) => (
-                  <label key={option.value}>
-                    <input
-                      type="radio"
-                      name={`${id}-mirrors`}
-                      id={`${id}-${option.value}`}
-                      value={option.value}
-                      checked={choice === option.value}
-                      onChange={() => {
-                        setChoice(option.value);
-                        setMissing(false);
-                      }}
-                      data-autofocus={option.value === 'remove' ? true : undefined}
-                    />
-                    <b>{option.title}</b>
-                    <small>{option.later === undefined ? t(option.detail) : `${t(option.detail)} ${t(option.later)}`}</small>
-                  </label>
-                ))}
-              </div>
-              {missing ? (
-                <p className="field-error" id={`${id}-missing`} role="alert">
-                  {t('flows.delete.choose')}
+    <Dialog title={t('flows.delete.title', { name })} size="narrow" onClose={left ? deletedWithMarkerLeft : onClose} opener={opener}>
+      {() =>
+        left ? (
+          <MarkerLeft name={name} onClose={deletedWithMarkerLeft} />
+        ) : (
+          <>
+            <DialogBody blocked={blocked} busy={busy} failedText="flows.delete.failed" onRetry={remove}>
+              <fieldset className="field radio-group flow-choice flow-delete-choice" aria-describedby={missing ? `${id}-missing` : undefined}>
+                <legend className="field-label">{t('flows.delete.legend')}</legend>
+                <div className="choice">
+                  {options.map((option) => (
+                    <label key={option.value}>
+                      <input
+                        type="radio"
+                        name={`${id}-mirrors`}
+                        id={`${id}-${option.value}`}
+                        value={option.value}
+                        checked={choice === option.value}
+                        onChange={() => {
+                          setChoice(option.value);
+                          setMissing(false);
+                        }}
+                        data-autofocus={option.value === 'remove' ? true : undefined}
+                      />
+                      <b>{option.title}</b>
+                      <small>{option.later === undefined ? t(option.detail) : `${t(option.detail)} ${t(option.later)}`}</small>
+                    </label>
+                  ))}
+                </div>
+                {missing ? (
+                  <p className="field-error" id={`${id}-missing`} role="alert">
+                    {t('flows.delete.choose')}
+                  </p>
+                ) : null}
+              </fieldset>
+              <p className="small muted flow-delete-history">{t('flows.delete.history')}</p>
+              {error === null ? null : (
+                <p className="form-error" role="alert">
+                  {error}
                 </p>
-              ) : null}
-            </fieldset>
-            <p className="small muted flow-delete-history">{t('flows.delete.history')}</p>
-            {error === null ? null : (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-          </DialogBody>
-          <footer>
-            <span className="spacer" />
-            <button type="button" className="btn ghost" onClick={onClose}>
-              {t('flows.delete.cancel')}
-            </button>
-            <button type="button" className="btn danger" onClick={remove} disabled={busy || blocked !== null}>
-              {busy ? <span className="spin" aria-hidden="true" /> : <Icon name="trash" size="sm" />}
-              {t('flows.delete.confirm')}
-            </button>
-          </footer>
-        </>
-      )}
+              )}
+            </DialogBody>
+            <footer>
+              <span className="spacer" />
+              <button type="button" className="btn ghost" onClick={onClose}>
+                {t('flows.delete.cancel')}
+              </button>
+              <button type="button" className="btn danger" onClick={remove} disabled={busy || blocked !== null}>
+                {busy ? <span className="spin" aria-hidden="true" /> : <Icon name="trash" size="sm" />}
+                {t('flows.delete.confirm')}
+              </button>
+            </footer>
+          </>
+        )
+      }
     </Dialog>
   );
 }
@@ -263,36 +297,42 @@ type KeepRestProps = { flowId: string; name: string; remaining: number; opener: 
 // "Keep the rest" deletes the flow at once: it asks first, naming the events that stay.
 export function KeepRestDialog({ flowId, name, remaining, opener, onClose, onOutcome }: KeepRestProps) {
   const { busy, blocked, error, send } = useDeletionRequest(onOutcome);
+  const [left, setLeft] = useState(false);
+  const deleted = () => onOutcome({ kind: 'done', choice: 'keep' });
   const keep = () =>
     void send(
       () => keepRemainingMirrors(flowId),
-      () => onOutcome({ kind: 'done', choice: 'keep' }),
+      (value) => (markerLeft(value) ? setLeft(true) : deleted()),
     );
 
   return (
-    <Dialog title={t('flows.delete.keepRest.title')} size="narrow" onClose={onClose} opener={opener}>
-      {() => (
-        <>
-          <DialogBody blocked={blocked} busy={busy} failedText="flows.delete.failed" onRetry={keep}>
-            <p className="small">{remaining === 1 ? t('flows.delete.keepRest.body.one', { name }) : t('flows.delete.keepRest.body', { name, remaining })}</p>
-            {error === null ? null : (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-          </DialogBody>
-          <footer>
-            <span className="spacer" />
-            <button type="button" className="btn ghost" onClick={onClose} data-autofocus>
-              {t('flows.delete.cancel')}
-            </button>
-            <button type="button" className="btn danger" onClick={keep} disabled={busy || blocked !== null}>
-              {busy ? <span className="spin" aria-hidden="true" /> : null}
-              {t('flows.delete.keepRest.confirm')}
-            </button>
-          </footer>
-        </>
-      )}
+    <Dialog title={t('flows.delete.keepRest.title')} size="narrow" onClose={left ? deleted : onClose} opener={opener}>
+      {() =>
+        left ? (
+          <MarkerLeft name={name} onClose={deleted} />
+        ) : (
+          <>
+            <DialogBody blocked={blocked} busy={busy} failedText="flows.delete.failed" onRetry={keep}>
+              <p className="small">{remaining === 1 ? t('flows.delete.keepRest.body.one', { name }) : t('flows.delete.keepRest.body', { name, remaining })}</p>
+              {error === null ? null : (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </DialogBody>
+            <footer>
+              <span className="spacer" />
+              <button type="button" className="btn ghost" onClick={onClose} data-autofocus>
+                {t('flows.delete.cancel')}
+              </button>
+              <button type="button" className="btn danger" onClick={keep} disabled={busy || blocked !== null}>
+                {busy ? <span className="spin" aria-hidden="true" /> : null}
+                {t('flows.delete.keepRest.confirm')}
+              </button>
+            </footer>
+          </>
+        )
+      }
     </Dialog>
   );
 }

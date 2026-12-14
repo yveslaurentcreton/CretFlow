@@ -102,7 +102,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/keep");
@@ -123,7 +123,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert("event-new", "Fabrikam planning", RunWorld.At(20, 10)));
         _world.Target.Script = (_, _) => Task.FromResult<ApplyOutcome?>(new ApplyOutcome.Stop(StopReason.GoogleQuota));
         await _world.RunAsync(flowId);
@@ -167,7 +167,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await PausedForTheUsageLimitAsync();
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
         var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");

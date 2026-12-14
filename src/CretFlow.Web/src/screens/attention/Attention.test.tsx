@@ -94,6 +94,13 @@ const deletion = item({
   actions: [flowAction('retryDeletion', oldFlow), flowAction('keepRemaining', oldFlow)],
 });
 
+const late = item({
+  id: '00000000-0000-0000-0000-0000000000a7',
+  kind: 'flow.late',
+  subject: { kind: 'flow', id: northwindFlow, label: 'Northwind Traders to Clients' },
+  details: noDetails,
+});
+
 const calendarMissing = item({
   id: '00000000-0000-0000-0000-0000000000a8',
   kind: 'flow.targetCalendarMissing',
@@ -394,6 +401,21 @@ describe('Attention list', () => {
     expect([...row(page, /re-authorization/).querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent)).toContain('The authorization expired or was revoked.');
   });
 
+  it('render_LateFlow_SaysSoInItsOwnWordsAndOffersOnlyItsFlow', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(late) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const lateRow = row(page, /no successful run for over an hour/);
+    expect(lateRow.textContent).toContain('Northwind Traders to Clients');
+    expect(lateRow.textContent).toContain('closes by itself after the next successful run');
+    expect(lateRow.querySelector('.attention-meta code')).toBeNull();
+    expect(buttons(lateRow)).toEqual(['Open flow']);
+  });
+
   it('render_UnknownKind_ShowsItsKindAsAReference', async () => {
     // Arrange
     server({ 'GET /api/attention?state=open': open(unknown) });
@@ -675,6 +697,31 @@ describe('Attention actions', () => {
 
     // Assert
     expect(calls(`POST /api/flows/${oldFlow}/deletion/keep`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
+  });
+
+  // S-039: the flow is deleted, and its stop marker stays because the Google connection must be signed in again.
+  it('keepRemaining_AnsweredMarkerLeft_SaysToDeleteTheMarkerInGoogleBeforeTheItemResolves', async () => {
+    // Arrange
+    let items = [deletion];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${oldFlow}/deletion/keep`]: () => {
+        items = [];
+        return { status: 200, body: { markerLeft: true } };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /deletion incomplete/), 'Keep the rest'));
+
+    // Act
+    await click(button(dialog(), 'Keep the rest and delete'));
+    const text = dialog().textContent;
+    await click(button(dialog(), 'Close'));
+
+    // Assert
+    expect(text).toContain('Delete that event in Google Calendar yourself');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
   });
 

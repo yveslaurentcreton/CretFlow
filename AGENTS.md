@@ -515,7 +515,11 @@ endpoints under `/api/connections`.
   `calendarMayExist: true`; a store that fails answers 500 with
   `calendarCreated` and `calendarId`, and the id is logged. Under
   created access CretFlow lists the calendars it stored, since Google offers
-  no such list. API tests answer the Calendar API with `FakeGoogleCalendar`
+  no such list. The list client writes one Warning line of its own for
+  every failure (`GoogleCalendarListClient`), with the operation, status,
+  reason and answer, never the calendar id, the query or a token; a get's
+  `404` is an answer and writes none. Its calendars carry Google's
+  `timeZone`. API tests answer the Calendar API with `FakeGoogleCalendar`
   (`WithGoogleCalendar`).
 - CretFlow's own events on a Google calendar go through
   `IGoogleCalendarEventsClient` (`CretFlow.Connectors.Google/Events`), on the
@@ -720,7 +724,9 @@ catalogue and the endpoints.
   `noTargetCalendar`), under `ConnectionUseGate`.
 - `GET /api/flows` (`ListFlows`) answers every flow with the fields of the
   overview's cards: counts of active links in the trigger's window around now,
-  `late` for an active flow whose last success is older than three intervals,
+  `late` (`FlowStop.IsLate`: an active flow without a successful run for three
+  intervals, counted from the later of `LastSuccessAt` and `EnabledAt`, which
+  `Flow.Enable` sets; a resume does not reset it),
   `lastChangeAt` from the last applied run item, and `RunProgress`.
   `GET /api/flows/{id}` (`GetFlow`) answers the same fields for one flow from
   the same read model (`ListFlows.FindAsync`), with its definition, version
@@ -746,6 +752,34 @@ catalogue and the endpoints.
   under `ConnectionUseGate`. The list answers `linkCount` (every link, active
   or retired) and `deletionStuck`. Runs keep the deleted flow's name until
   their retention.
+- Stopped flows (S-039): `StopMarkerService` checks every flow once a minute
+  under the lease (`CheckStoppedFlows`, which tests call directly). An active
+  flow late for an hour more (`FlowStop.LateItemAfter`) gets one `flow.late`
+  item (no action, no details), resolved once it is no longer late; a flow
+  that became due less than one interval ago waits for its run first
+  (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
+  (`TryHold`, which shows no progress) while it looks at it, so no run, delete
+  or removal meets a marker write; a delete then answers `409 runInProgress`. `StopMarker` keeps the stop marker on the Google target calendar
+  (REQ-078): one all-day, transparent event for today in the calendar's time
+  zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
+  attendees, tagged `MirrorTags.ForMarker`, id
+  `MirrorEventId.For(flow, "cf-marker", generation)`, title and description
+  from `MarkerTexts.resx` with the link `{public URL}/flows/{id}`. It shows
+  while the flow is stopped (`FlowStop.Stopped`: paused since `PausedAt`, or
+  late) for longer than `markerDelayMinutes` with `markerEnabled`, for held
+  removals, the usage limit, the source's re-authorization or failing runs;
+  never for the target's own causes. The id is saved on the flow
+  (`MarkerIntended`) before the insert, the day (`MarkerShown`) after it; a
+  hand-deleted marker is written under the next generation; a check sends
+  nothing while the target connection is not connected; a calendar that is
+  gone clears the id. `StopMarkerKillTests` kill the process at
+  `RunHook.MarkerIntended` and `AfterMarkerWrite`. "Keep" removes the marker
+  before deleting the flow (`409 markerNotRemoved` when Google does not; when
+  the target connection cannot be used the flow is deleted and the answer is
+  `200 { "markerLeft": true }` instead of `204`, which the dialogs show), and
+  `DeletionRun` before the flow goes (stuck with
+  `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`). Tests use
+  `MarkerWorld` over `MirrorWorld`.
 - `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
   newest first, 50 a page (at most 100), with `nextBefore`. No count limits
   the earlier versions; S-028's retention removes them by age.
@@ -1033,7 +1067,11 @@ They carry ids, counts, codes and durations, never a token, secret or calendar
 content; `LoggingTests` checks this. The one exception is the setup code of the
 first start (see Access), which goes to standard output only; `TelemetryTests`
 checks that the exported logs leave it out. OpenTelemetry exports traces, metrics and
-logs over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `/healthz`
+logs over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The HTTP client
+spans of the Google Calendar API have every id in their path replaced by `-`
+in `url.full` (`GoogleSpanRedaction`), since a primary calendar's id is the
+owner's address; `GoogleSpanRedactionTests` proves it through a real socket
+handler and the collector stub. `/healthz`
 answers while the process runs; `/readyz` checks the database, the migrations
 and the instance lease, and names only the checks that failed.
 

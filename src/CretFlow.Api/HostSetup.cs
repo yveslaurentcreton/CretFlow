@@ -140,7 +140,7 @@ internal static partial class HostSetup
             .WithTracing(tracing => tracing
                 .AddSource("CretFlow.*")
                 .AddAspNetCoreInstrumentation()
-                .AddHttpClientInstrumentation())
+                .AddHttpClientInstrumentation(GoogleSpanRedaction.Configure))
             .WithMetrics(metrics => metrics
                 .AddMeter("CretFlow")
                 .AddAspNetCoreInstrumentation()

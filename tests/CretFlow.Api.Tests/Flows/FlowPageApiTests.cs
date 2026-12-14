@@ -174,7 +174,7 @@ public sealed class FlowPageApiTests : IDisposable
         await FlowManagementSeed.LinkAsync(application, flowId, "beyond-window", now.AddDays(200), MirrorMark.Unanswered);
         await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow =>
         {
-            flow.Enable();
+            flow.Enable(now.AddMinutes(-20));
             flow.RecordRun(now.AddMinutes(-10), succeeded: true, now.AddMinutes(-8));
         });
         await RunWithAnAppliedItemAsync(application, flowId, now.AddMinutes(-10));
@@ -224,14 +224,14 @@ public sealed class FlowPageApiTests : IDisposable
             switch (state)
             {
                 case "active":
-                    flow.Enable();
+                    flow.Enable(now);
                     break;
                 case "paused":
-                    flow.Enable();
+                    flow.Enable(now);
                     flow.Pause(Api.Flows.PauseReason.GoogleQuota, now);
                     break;
                 case "pausedDefinitionNotRunnable":
-                    flow.Enable();
+                    flow.Enable(now);
                     flow.Pause(Api.Flows.PauseReason.DefinitionNotRunnable, now);
                     break;
                 case "deleting":
@@ -318,7 +318,7 @@ public sealed class FlowPageApiTests : IDisposable
         await MirrorAsync(application, flowId, "activeLink");
         await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow =>
         {
-            flow.Enable();
+            flow.Enable(_clock.GetUtcNow().UtcDateTime);
             if (state == "paused")
             {
                 flow.Pause(Api.Flows.PauseReason.GoogleQuota, _clock.GetUtcNow().UtcDateTime);

@@ -93,7 +93,7 @@ public sealed class GuardTests : IDisposable
         Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
         Assert.Equal(30, (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null));
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events);
 
         // Act
@@ -381,7 +381,7 @@ public sealed class GuardTests : IDisposable
         var definition = RunWorld.Definition();
         definition["nodes"]![0]!["type"] = ConfirmingTrigger.TypeKey;
         var flowId = await FlowSeed.FlowAsync(_world.Application, definition);
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable());
+        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
         return flowId;
     }
 

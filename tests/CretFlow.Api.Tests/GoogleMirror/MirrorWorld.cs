@@ -35,12 +35,12 @@ internal sealed class MirrorWorld : IDisposable
     private static readonly TimeSpan RenewalInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaximumRunTime = TimeSpan.FromMinutes(3);
 
-    private MirrorWorld()
+    private MirrorWorld(Func<CretFlowApplication, CretFlowApplication>? configure)
     {
         Graph = new FakeGraphCalendar();
         Google = new FakeGoogleCalendar();
         Tokens = new FakeTokenEndpoint();
-        World = new RunWorld(application => application
+        World = new RunWorld(application => (configure ?? (same => same))(application)
             .WithTokenEndpoint(Tokens)
             .WithGraphCalendar(Graph)
             .WithGoogleCalendar(Google)
@@ -84,23 +84,24 @@ internal sealed class MirrorWorld : IDisposable
     public IReadOnlyList<FakeEvent> Visible => Google.VisibleEvents(CalendarId);
 
     // Two connected connections and nothing else; the test creates its flow. The source holds Calendars.ReadBasic.
-    public static async Task<MirrorWorld> ConnectedAsync()
+    // configure adds settings or services to every application of the world.
+    public static async Task<MirrorWorld> ConnectedAsync(Func<CretFlowApplication, CretFlowApplication>? configure = null)
     {
-        var world = new MirrorWorld();
+        var world = new MirrorWorld(configure);
         world.SourceId = await FlowSeed.Microsoft365Async(world.World.Application, "Contoso", Microsoft365Scopes.CalendarsReadBasic);
         world.TargetId = await ConnectionSeed.ConnectedAsync(world.World.Application, "Fabrikam", TargetRefreshToken, TargetSecret, provider: ProviderKeys.Google);
         return world;
     }
 
     // An active flow of the three mirror nodes with their defaults; change adjusts its definition first.
-    public static async Task<MirrorWorld> StartAsync(Action<JsonObject>? change = null)
+    public static async Task<MirrorWorld> StartAsync(Action<JsonObject>? change = null, Func<CretFlowApplication, CretFlowApplication>? configure = null)
     {
-        var world = await ConnectedAsync();
+        var world = await ConnectedAsync(configure);
         var definition = FlowSeed.Definition(world.SourceId, world.TargetId);
         FlowSeed.NodeSettings(definition, "target")["calendarId"] = CalendarId;
         change?.Invoke(definition);
         world.FlowId = await FlowSeed.FlowAsync(world.World.Application, definition);
-        await world.World.ChangeFlowAsync(world.FlowId, flow => flow.Enable());
+        await world.World.ChangeFlowAsync(world.FlowId, flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
         return world;
     }
 
