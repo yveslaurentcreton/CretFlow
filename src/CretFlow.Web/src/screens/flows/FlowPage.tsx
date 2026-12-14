@@ -24,7 +24,8 @@ import { navigate, replace } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { formatMoment } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
-import { doneText, failedTexts, refusalText, sendFlowAction, type FlowActionKind } from '../attention/actions';
+import { doneText, failedTexts, refusalText, sendFlowAction, type FlowActionKind, type Later } from '../attention/actions';
+import { FlowOpenItems } from '../attention/FlowOpenItems';
 import { FlowPauseActions } from '../attention/FlowPauseActions';
 import { InactiveNotice } from '../connections/parts';
 import { EmptyState } from '../NothingYet';
@@ -510,7 +511,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
   };
 
   // "Remove them", "Keep them" and "Resume" on the pause notice (S-051), as the attention list sends them.
-  const resolvePause = async (kind: FlowActionKind, count: number | null) => {
+  const resolvePause = async (kind: FlowActionKind, count: number | null, later: Later = null) => {
     setNotice(null);
     const answer = await sendFlowAction(kind, flow.id);
     if (!mounted.current) {
@@ -523,13 +524,13 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
       await load(true);
       if (mounted.current) {
         // The pause notice and its buttons are gone or changed: the focus goes to what the action did.
-        showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count) } : { kind: 'refused', text: refusalText(answer.problem, state) });
+        showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count, later) } : { kind: 'refused', text: refusalText(answer.problem, state) });
       }
 
       return;
     }
 
-    if (!common(answer, () => void act(kind, () => resolvePause(kind, count)), failedTexts[kind])) {
+    if (!common(answer, () => void act(kind, () => resolvePause(kind, count, later)), failedTexts[kind])) {
       refusedNotice(answer, false);
     }
   };
@@ -626,6 +627,16 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
           />
         </PauseNotice>
       ) : null}
+      <FlowOpenItems
+        flowId={flow.id}
+        flowName={flow.name}
+        flow={{ state, pauseReason }}
+        busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
+        disabled={busy !== null}
+        onAct={(kind, count, later) => void act(kind, () => resolvePause(kind, count, later))}
+        onGone={() => void act('load', () => load(true))}
+        onSessionEnded={onSessionEnded}
+      />
       {deleting ? (
         <DeletionNotice
           remaining={summary?.linkCount ?? 0}

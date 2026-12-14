@@ -4,6 +4,7 @@ import type { IconName } from '../../app/Icon';
 import { Link } from '../../app/Link';
 import { formatDate } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
+import type { Later } from './actions';
 
 // What each kind of attention item says: what happened and what CretFlow did (body), and what the owner can do now
 // (next). A kind this screen does not know is shown in a general form, never hidden: what it concerns and since when,
@@ -84,7 +85,9 @@ function title(item: AttentionItem, key: MessageKey, values: Record<string, stri
   return withNodes(t(key, values), { subject: <Subject item={item} /> });
 }
 
-export function describeItem(item: AttentionItem): Described {
+// later: the flow does not run for the item's own reason (disabled, or paused for another), so an answer is applied
+// when it runs again; the next step says so instead of promising that the flow resumes.
+export function describeItem(item: AttentionItem, later: Later = null): Described {
   const count = item.details.count ?? null;
   switch (item.kind) {
     case flowKinds.removalsHeld: {
@@ -95,7 +98,7 @@ export function describeItem(item: AttentionItem): Described {
         icon: 'shield',
         title: title(item, 'attention.flow.removalsHeld.title', { count: shown }),
         body: [threshold === null ? t('attention.flow.removalsHeld.bodyNoLimit', { count: shown }) : t('attention.flow.removalsHeld.body', { count: shown, threshold })],
-        next: t('attention.flow.removalsHeld.next'),
+        next: later === null ? t('attention.flow.removalsHeld.next') : t('attention.flow.removalsHeld.nextLater'),
         code: null,
         known: true,
       };
@@ -118,7 +121,7 @@ export function describeItem(item: AttentionItem): Described {
         icon: 'clock',
         title: title(item, 'attention.flow.googleUsageLimit.title'),
         body: [t('attention.flow.googleUsageLimit.body')],
-        next: t('attention.flow.googleUsageLimit.next'),
+        next: later === null ? t('attention.flow.googleUsageLimit.next') : t('attention.flow.googleUsageLimit.nextLater'),
         code: item.details.providerCode,
         known: true,
       };

@@ -9,7 +9,7 @@ import { t } from '../../messages/messages';
 import { failureReason } from '../activity/describe';
 import { KeepRestDialog, type DeletionOutcome } from '../flows/FlowDeletion';
 import { FailedNotice } from '../flows/parts';
-import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, refusalText, sendFlowAction, stateName, type FlowActionKind } from './actions';
+import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type Later } from './actions';
 import { formatEventStart, HeldEventList, HeldRemovalsDialog, heldCount } from './HeldRemovals';
 import { describeItem, flowKinds, subjectHref, withNodes } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
@@ -50,6 +50,7 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
 
   const flowOf = (item: AttentionItem) => (item.subject.kind === 'flow' ? flows?.find((flow) => flow.id.toLowerCase() === item.subject.id.toLowerCase()) : undefined);
   const flowState = (item: AttentionItem) => flowOf(item)?.state ?? null;
+  const later = (item: AttentionItem) => laterOf(item.kind, flowOf(item));
 
   const notice = (id: string, next: Notice | null) =>
     setNotices((current) => {
@@ -90,7 +91,7 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
 
       switch (answer.kind) {
         case 'ok':
-          markResolved(item, doneText(kind, count));
+          markResolved(item, doneText(kind, count, later(item)));
           changed();
           return;
         case 'not-found':
@@ -175,7 +176,7 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
                 notice={notices[row.item.id] ?? null}
                 busy={busy?.id === row.item.id ? busy.kind : null}
                 anyBusy={busy !== null}
-                notWaiting={notWaiting(row.item, flowOf(row.item))}
+                later={later(row.item)}
                 onAct={(kind, flowId) => void run(row.item, kind, flowId, row.item.details.count ?? null)}
                 onDialog={(kind, opener) => setDialog({ item: row.item, kind, opener })}
               />
@@ -196,6 +197,7 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
         />
       ) : (
         <HeldRemovalsDialog
+          later={later(dialog.item)}
           flowId={dialog.item.subject.id}
           flowName={dialog.item.subject.label ?? t('attention.subject.flowGone')}
           choice={dialog.kind}
@@ -233,19 +235,9 @@ function rowsOf(open: AttentionItem[], resolved: Record<string, Resolved>): Row[
   return rows;
 }
 
-// Held removals are decided only while their flow is paused for them: for a flow the list shows in another state, the
-// list says why "Remove them" and "Keep them" are not offered instead of offering them.
-function notWaiting(item: AttentionItem, flow: FlowSummary | undefined): string | null {
-  if (item.kind !== flowKinds.removalsHeld || flow === undefined || (flow.state === 'paused' && flow.pauseReason === 'removalsHeld')) {
-    return null;
-  }
-
-  return flow.state === 'disabled' ? t('attention.notWaiting.disabled') : t('attention.notWaiting', { state: stateName(flow.state) });
-}
-
 type RowProps = {
   id: string;
-  notWaiting: string | null;
+  later: Later;
   item: AttentionItem;
   notice: Notice | null;
   busy: FlowActionKind | null;
@@ -254,8 +246,9 @@ type RowProps = {
   onDialog: (kind: 'removeHeld' | 'keepHeld' | 'keepRemaining', opener: HTMLElement | null) => void;
 };
 
-function AttentionRow({ id, item, notice, notWaiting, busy, anyBusy, onAct, onDialog }: RowProps) {
-  const described = describeItem(item);
+function AttentionRow({ id, item, notice, later, busy, anyBusy, onAct, onDialog }: RowProps) {
+  const described = describeItem(item, later);
+  const applied = laterText(later);
   return (
     <li className="attention-item" id={id} tabIndex={-1}>
       <span className={`sev ${described.tone}`} aria-hidden="true">
@@ -271,10 +264,10 @@ function AttentionRow({ id, item, notice, notWaiting, busy, anyBusy, onAct, onDi
         {described.next === null ? null : <p className="attention-next">{described.next}</p>}
         {item.kind === flowKinds.removalsHeld && item.heldRemovals != null ? <HeldDetails item={item} /> : null}
         {item.kind === flowKinds.itemFailed && item.failedItems != null && item.failedItems.length > 0 ? <FailedItems items={item.failedItems} /> : null}
-        {notWaiting === null ? null : (
-          <p className="attention-notice warn">
+        {applied === null ? null : (
+          <p className="attention-notice info">
             <Icon name="info" size="xs" />
-            <span>{notWaiting}</span>
+            <span>{applied}</span>
           </p>
         )}
         {notice === null ? null : (
@@ -286,7 +279,7 @@ function AttentionRow({ id, item, notice, notWaiting, busy, anyBusy, onAct, onDi
         <Meta item={item} code={described.code} />
       </div>
       <div className="attention-actions">
-        <Actions item={item} known={described.known} held={notWaiting === null} busy={busy} disabled={anyBusy} onAct={onAct} onDialog={onDialog} />
+        <Actions item={item} known={described.known} busy={busy} disabled={anyBusy} onAct={onAct} onDialog={onDialog} />
       </div>
     </li>
   );
@@ -366,11 +359,11 @@ function FailedItems({ items }: { items: FailedItem[] }) {
   );
 }
 
-type ActionsProps = Pick<RowProps, 'item' | 'busy' | 'onAct' | 'onDialog'> & { known: boolean; held: boolean; disabled: boolean };
+type ActionsProps = Pick<RowProps, 'item' | 'busy' | 'onAct' | 'onDialog'> & { known: boolean; disabled: boolean };
 
 // The item's actions, by the kinds the API names; an action this screen does not know is left out, and an item without
 // a known action links to its subject.
-function Actions({ item, known, held, busy, disabled, onAct, onDialog }: ActionsProps) {
+function Actions({ item, known, busy, disabled, onAct, onDialog }: ActionsProps) {
   const buttons: ReactNode[] = [];
   let primaryGiven = false;
   for (const action of actionsOf(item)) {
@@ -392,7 +385,7 @@ function Actions({ item, known, held, busy, disabled, onAct, onDialog }: Actions
         </Link>,
       );
       primaryGiven = true;
-    } else if (isFlowAction(action.kind) && flowId !== null && (held || (action.kind !== 'removeHeld' && action.kind !== 'keepHeld'))) {
+    } else if (isFlowAction(action.kind) && flowId !== null) {
       const kind = action.kind;
       if (confirmedActions.has(kind)) {
         buttons.push(

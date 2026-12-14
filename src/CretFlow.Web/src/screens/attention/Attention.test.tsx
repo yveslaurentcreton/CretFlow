@@ -706,22 +706,58 @@ describe('Attention actions', () => {
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('This item was already resolved.');
   });
 
-  it('render_HeldRemovalsOfADisabledFlow_OffersNoDecisionAndSaysWhy', async () => {
-    // Arrange
+  it('removeHeld_DisabledFlow_OffersTheDecisionAndSaysItIsAppliedWhenTheFlowRunsAgain', async () => {
+    // Arrange: an open item of a flow can always be answered (S-054); a disabled flow stays disabled.
+    let items = [held];
     server({
-      'GET /api/attention?state=open': open(held),
+      'GET /api/attention?state=open': () => open(...items),
       'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'disabled' })] } },
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        items = [];
+        return { status: 204 };
+      },
     });
+    const page = await renderAt('/');
+    const found = row(page, /removals held/);
+    const offered = buttons(found);
+    const note = found.querySelector('.attention-notice')?.textContent;
+    const next = found.querySelector('.attention-next')?.textContent;
 
     // Act
-    const page = await renderAt('/');
+    await click(button(found, 'Remove them'));
+    const does = dialog().querySelector('.held-does p')?.textContent;
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 5 events'));
 
     // Assert
-    const found = row(page, /removals held/);
-    expect(buttons(found)).toEqual(['Open flow']);
-    expect(found.querySelector('.attention-notice')?.textContent).toBe(
-      'The flow is disabled and not waiting for this decision, so Remove them and Keep them are not offered. Enable the flow: its next run checks the removals again and asks you here if they are still above the limit.',
-    );
+    expect(offered).toEqual(['Remove them', 'Keep them']);
+    expect(note).toBe('The flow is disabled. You can answer now: your answer is applied when the flow runs again, and it stays disabled until you enable it.');
+    expect(next).toBe('Check the events, then remove them from Google or keep them there.');
+    expect(does).toBe('Remove them: the flow stays disabled. When it runs again after you enable it, it deletes these 5 events from your Google calendar. Your appointments in Microsoft 365 are not touched.');
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('Answered. The flow stays disabled; when it runs again, it removes the 5 events from Google.');
+  });
+
+  it('resumeFlow_FlowPausedForAnotherReason_SaysTheFlowStaysPaused', async () => {
+    // Arrange
+    let items = [quota];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ id: northwindFlow, state: 'paused', pauseReason: 'targetReauthorization' })] } },
+      [`POST /api/flows/${northwindFlow}/resume`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    const found = row(page, /usage limit/);
+    expect(found.querySelector('.attention-notice')?.textContent).toBe('The flow is paused for another reason. You can answer now: your answer is applied when the flow runs again.');
+
+    // Act
+    await click(button(found, 'Resume'));
+
+    // Assert
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('Answered. The flow stays paused for its other reason; it writes to Google again once that is resolved.');
   });
 
   it('action_NothingHeldAndTheItemStaysOpen_SaysNothingChangedAndKeepsTheItem', async () => {
@@ -893,14 +929,14 @@ describe('Top bar and sidebar', () => {
 });
 
 describe('Flow page pause notice', () => {
-  const flowServer = (pauseReason: string, extra: Record<string, Route> = {}) =>
+  const flowServer = (pauseReason: string | null, extra: Record<string, Route> = {}, state = 'paused') =>
     server({
       [`GET /api/flows/${contosoFlow}`]: {
         status: 200,
         body: {
           id: contosoFlow,
           name: 'Contoso to Clients',
-          state: 'paused',
+          state,
           pauseReason,
           pausedAt: '2026-12-10T09:00:00Z',
           version: 3,
@@ -922,7 +958,7 @@ describe('Flow page pause notice', () => {
           nextRebaselineAt: null,
         },
       },
-      'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'paused', pauseReason })] } },
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ state, pauseReason })] } },
       'GET /api/connections': { status: 200, body: { connections: [] } },
       'GET /api/node-types': { status: 200, body: { nodeTypes: [], flowSettings: { settingsSchema: {}, defaultSettings: {} } } },
       ...extra,
@@ -999,6 +1035,50 @@ describe('Flow page pause notice', () => {
     // Assert
     expect(calls(`POST /api/flows/${contosoFlow}/resume`)).toBe(1);
     expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow resumed and runs now.');
+  });
+
+  it('keepHeld_DisabledFlowWithAnOpenItem_OffersTheDecisionOnTheFlowPage', async () => {
+    // Arrange
+    let items = [held];
+    flowServer(
+      null,
+      {
+        'GET /api/attention?state=open': () => open(...items),
+        [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+          items = [];
+          return { status: 204 };
+        },
+      },
+      'disabled',
+    );
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    const notice = page.querySelector('.flow-open-item') as HTMLElement;
+    const text = notice.textContent;
+
+    // Act
+    await click(button(notice, 'Keep them'));
+    const does = dialog().querySelector('.held-does p')?.textContent;
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(text).toContain('5 removals held: your decision is still open');
+    expect(text).toContain('your answer is applied when the flow runs again');
+    expect(does).toBe('Keep them: the 5 events stay on your Google calendar as they are now. CretFlow no longer changes or removes them. The flow stays disabled.');
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(1);
+    expect(page.querySelector('.flow-open-item')).toBeNull();
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('Answered. The 5 events stay on Google; CretFlow no longer changes them. The flow stays disabled.');
+  });
+
+  it('render_PausedForTheItemsReason_ShowsOnlyThePauseNotice', async () => {
+    // Arrange
+    flowServer('removalsHeld', { 'GET /api/attention?state=open': open(held) });
+
+    // Act
+    const page = await renderAt(`/flows/${contosoFlow}`);
+
+    // Assert
+    expect(page.querySelector('.flow-open-item')).toBeNull();
+    expect(page.querySelectorAll('.flow-pause')).toHaveLength(1);
   });
 
   it('render_PausedForReauthorization_OffersOnlyTheReauthorization', async () => {

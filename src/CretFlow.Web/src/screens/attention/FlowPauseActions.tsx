@@ -2,13 +2,15 @@ import { useRef, useState } from 'react';
 import type { PauseReason } from '../../api/flows';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
-import type { FlowActionKind } from './actions';
+import type { FlowActionKind, Later } from './actions';
 import { HeldRemovalsDialog, type HeldChoice } from './HeldRemovals';
 
 type Props = {
   flowId: string;
   flowName: string;
   reason: PauseReason | null;
+  // The flow does not run for this reason now (disabled, or paused for another): the answer is applied later.
+  later?: Later;
   // The action under way, if any.
   busy: FlowActionKind | null;
   disabled: boolean;
@@ -22,7 +24,7 @@ type Props = {
 // The actions of a paused flow's notice on the flow page, the same as the attention list's (S-051): "Remove them" and
 // "Keep them" for held removals, with the same confirmation, and "Resume" after Google's usage limit; "Try again" for a
 // missing target calendar once another is chosen. Other pauses have no action here.
-export function FlowPauseActions({ flowId, flowName, reason, busy, disabled, onAct, onGone, onSessionEnded }: Props) {
+export function FlowPauseActions({ flowId, flowName, reason, later = null, busy, disabled, onAct, onGone, onSessionEnded }: Props) {
   const [dialog, setDialog] = useState<{ choice: HeldChoice; opener: HTMLElement | null } | null>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const remove = useRef<HTMLButtonElement>(null);
@@ -45,6 +47,7 @@ export function FlowPauseActions({ flowId, flowName, reason, busy, disabled, onA
               flowId={flowId}
               flowName={flowName}
               choice={dialog.choice}
+              later={later}
               opener={dialog.opener}
               onClose={() => setDialog(null)}
               onGone={onGone}
