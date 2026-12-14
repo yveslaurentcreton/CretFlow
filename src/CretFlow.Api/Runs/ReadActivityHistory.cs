@@ -247,6 +247,7 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
             shows ? item.Title : null,
             item.EventStartUtc,
             item.ErrorCode,
+            item.Note,
             [.. item.Fields.OrderBy(field => field.Field).Select(field => IsContent(field.Field) && !shows
                 ? new RunItemFieldResponse(RunValues.Name(field.Field), null, null, BeforeKept: false)
                 : new RunItemFieldResponse(RunValues.Name(field.Field), field.Before, field.After, field.BeforeKept))]);

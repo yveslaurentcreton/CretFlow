@@ -27,6 +27,21 @@ internal interface ILinkRepository
     // The flow's links of the given ids, tracked.
     Task<IReadOnlyList<Link>> ListAsync(Guid flowId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
+    // The flow's links, active and retired, as the target check compares them, untracked.
+    Task<IReadOnlyList<CheckedLink>> ListForCheckAsync(Guid flowId, CancellationToken cancellationToken);
+
+    // Whether a link of the flow, active or retired, follows the target event.
+    Task<bool> FollowsTargetAsync(Guid flowId, string targetId, CancellationToken cancellationToken);
+
+    // The generation of the last removed mirror of the source key, or null (S-048).
+    Task<int?> RemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
+
+    // Keeps the generation of a mirror whose link is removed, in the same save as the removal.
+    Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, CancellationToken cancellationToken);
+
+    // Forgets it once a new link of the source key is made, in the same save.
+    Task ForgetRemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
+
     void Add(Link link);
 
     void Remove(Link link);
@@ -109,6 +124,43 @@ internal sealed class LinkRepository(CretFlowDbContext database) : ILinkReposito
 
     public async Task<IReadOnlyList<Link>> ListAsync(Guid flowId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         await _database.Links.Where(link => link.FlowId == flowId && ids.Contains(link.Id)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CheckedLink>> ListForCheckAsync(Guid flowId, CancellationToken cancellationToken) =>
+        await _database.Links.AsNoTracking()
+            .Where(link => link.FlowId == flowId)
+            .OrderBy(link => link.StartUtc)
+            .ThenBy(link => link.SourceKey)
+            .Select(link => new CheckedLink(link.SourceKey, link.TargetId, link.Generation, link.Etag, link.StartUtc, link.EndUtc, link.State))
+            .ToListAsync(cancellationToken);
+
+    public Task<bool> FollowsTargetAsync(Guid flowId, string targetId, CancellationToken cancellationToken) =>
+        _database.Links.AnyAsync(link => link.FlowId == flowId && link.TargetId == targetId, cancellationToken);
+
+    public async Task<int?> RemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken) =>
+        await _database.RemovedMirrors.AsNoTracking()
+            .Where(removed => removed.FlowId == flowId && removed.SourceKey == sourceKey)
+            .Select(removed => (int?)removed.Generation)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, CancellationToken cancellationToken)
+    {
+        if (await _database.RemovedMirrors.FirstOrDefaultAsync(removed => removed.FlowId == flowId && removed.SourceKey == sourceKey, cancellationToken) is { } kept)
+        {
+            kept.Removed(generation);
+        }
+        else
+        {
+            _database.RemovedMirrors.Add(new RemovedMirror(flowId, sourceKey, generation));
+        }
+    }
+
+    public async Task ForgetRemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken)
+    {
+        if (await _database.RemovedMirrors.FirstOrDefaultAsync(removed => removed.FlowId == flowId && removed.SourceKey == sourceKey, cancellationToken) is { } kept)
+        {
+            _database.RemovedMirrors.Remove(kept);
+        }
+    }
 
     public void Add(Link link) => _database.Links.Add(link);
 

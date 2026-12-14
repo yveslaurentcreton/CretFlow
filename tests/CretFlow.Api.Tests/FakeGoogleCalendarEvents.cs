@@ -144,6 +144,15 @@ internal sealed partial class FakeGoogleCalendar
         }
     }
 
+    // The next list request for a later page (one with a page token) answers the status instead, so that a list ends
+    // after its first page.
+    public void FailNextLaterPage(HttpStatusCode statusCode, string reason) => Script(new ScriptedAnswer(
+        request => EventsRequest.From(request) is { EventId: null } listed && listed.Method == HttpMethod.Get && listed.Query.ContainsKey("pageToken"),
+        statusCode,
+        ErrorBody(statusCode, reason),
+        RetryAfter: null,
+        Hang: false));
+
     private FakeEvent ChangeByHand(string id, Action<JsonObject> change)
     {
         lock (_calendarsLock)

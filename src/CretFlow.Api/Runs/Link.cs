@@ -94,6 +94,34 @@ internal sealed class Link
     };
 }
 
+// The generation of the last mirror of a source key whose link was removed (S-048): a removal deletes the link, and a
+// source event that comes back (declined, then accepted) starts its new mirror at the next generation instead of
+// walking over the cancelled ids of its earlier mirrors, which Google keeps. The row goes when a new link is made.
+internal sealed class RemovedMirror
+{
+    private RemovedMirror()
+    {
+    }
+
+    public RemovedMirror(Guid flowId, string sourceKey, int generation)
+    {
+        FlowId = flowId;
+        SourceKey = sourceKey;
+        Generation = generation;
+    }
+
+    public Guid FlowId { get; private set; }
+
+    public string SourceKey { get; private set; } = "";
+
+    public int Generation { get; private set; }
+
+    public void Removed(int generation) => Generation = Math.Max(Generation, generation);
+}
+
+// What the target check compares of a link, active or retired: no content, as the link holds none.
+internal sealed record CheckedLink(string SourceKey, string TargetId, int Generation, string? Etag, DateTime StartUtc, DateTime EndUtc, LinkState State);
+
 internal enum LinkState
 {
     Active,

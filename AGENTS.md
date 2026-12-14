@@ -192,7 +192,8 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   50 rendered at once;
   the search by title; and one appointment's history in a side panel. The
   sentences come from `describeItem(item, timeZone)` in `describe.ts`, from the
-  action and the changed fields, in the browser's time zone. `after: null` on
+  action, the item's `note` (the target check's `editedInGoogle` and `orphan`)
+  and the changed fields, in the browser's time zone. `after: null` on
   a title or location is "not kept", `beforeKept: false` "earlier value not
   kept", never empty. The address holds only ids and the outcome word
   (`?flow=`, `?outcome=failed`, `?run=`, `?link=`): titles and locations, and
@@ -592,7 +593,18 @@ catalogue and the endpoints.
   `412` fails with `google.412`), `404`, `410`, a cancelled event or one that
   is not its own inserts the next generation (`Recreated`); a removal deletes,
   `410` counts as done, and `404` only once the calendar was read and is
-  there. An apply tries at most 20 generations (`google.generationsExhausted`).
+  there. An apply tries at most 20 generations (`google.generationsExhausted`),
+  from `ApplyRequest.FirstGeneration` for an item without an active link. The
+  target check's `ListTargetAsync` reads `ListTaggedAsync` by `cf.flow` to its
+  last page (at most 400 pages; a `404` stops with `TargetCalendarMissing`) and
+  maps each event to a `TargetEvent` without content: `Mirror` only for
+  `cf.flow` of this flow with a well-formed `cf.src` (its hash in hex),
+  `Marker` for `cf.marker`, `Unknown` otherwise (a bare cancelled event).
+  `CheckAsync` recreates through the insert of the next generation (a link the
+  list lacks is read first: there and unchanged is `Unchanged`, there and
+  changed is written over), writes over with the listed etag (the link's id,
+  `cf.flow` and `cf.src` prove it), and deletes an orphan only when it is an
+  uncancelled `Mirror` with a mirror's id form.
   `MirrorEventMapping` builds the body: the id from `MirrorEventId.For`, the
   tags, the reminders from the action's own `reminders` setting (the shape
   gives none; a change reaches a mirror at its next change), and the
@@ -733,7 +745,7 @@ catalogue and the endpoints.
 - `ExecuteRun.ExecuteAsync(flowId, reason, cancellationToken)` runs one flow
   through the steps listed in `RunSteps.InOrder`: `LoadFlowStep`, `ReadStep`,
   `RetryStep`, `ShapeStep`, `ReconcileStep`, `GuardStep`, `ApplyStep`,
-  `FinishStep`. A new step is a class
+  `TargetCheckStep`, `FinishStep`. A new step is a class
   implementing `IRunStep` and one line in that list. Once a step ends the run
   (a stop, a failed read), only `FinishStep` still runs. It is not called
   from HTTP; the caller creates a scope and passes the application's stopping
@@ -808,6 +820,31 @@ catalogue and the endpoints.
   events last, under `seriesId: null`), each with its start and the title its
   run items last recorded within the title retention; the item stores no
   title.
+- The target check (REQ-036, REQ-037, S-048): after a snapshot's apply,
+  `TargetCheckStep` asks the action for every event of the flow on the target
+  in the batch's window plus a day on either side
+  (`IActionNode.ListTargetAsync`, every page before any change; a list that is
+  not complete, or an action that answers `NotSupported`, changes nothing). It
+  plans from the whole list against the links (`ListForCheckAsync`): the stop
+  marker is skipped; cancelled is decided before any etag; an active link whose
+  mirror is cancelled, or missing from the list, is recreated; one whose etag
+  differs is written over with the shaped event of the run's own snapshot; a
+  cancelled event without a link is left alone; an uncancelled event tagged as
+  this flow's mirror that no link (active or retired) follows is an orphan.
+  Orphans of a source key that a recreation handles wait, and the orphans plus
+  the run's removals must be within `GuardStep.Threshold`, or none is removed.
+  Each correction goes through `IActionNode.CheckAsync` and is saved with its
+  run item, whose `Note` (`RunItemNotes`: `editedInGoogle`, `deletedInGoogle`,
+  `orphan`) the activity screen turns into words; a failure is a failed run
+  item without a retry item. A spent throttle budget ends the check, not the
+  run; another stop pauses the flow as in the apply. A held, failed or stopped
+  run, and an ordinary (delta) run, make no check.
+- A removal keeps the generation of the removed mirror (`RemovedMirror`, one
+  row per flow and source key, written in the removal's save and deleted when a
+  new link of the key is made), and `ApplyStep` passes
+  `ApplyRequest.FirstGeneration` past it, or a retired link's own generation,
+  so that a source event that comes back starts at a new id instead of walking
+  over the cancelled ones.
 - A stop pauses the flow for its reason (`Flow.Pause`, only from `Active`),
   except `ThrottleBudgetSpent`; the cursor stays. A pause for `GoogleQuota`
   raises `flow.googleUsageLimit` (provider code `quotaExceeded`) in the same

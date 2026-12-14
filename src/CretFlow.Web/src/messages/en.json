@@ -170,6 +170,8 @@
   "activity.sentence.responseMarkRemoved": "{subject}: response {state}, unanswered mark removed",
   "activity.sentence.updated": "{subject} updated",
   "activity.sentence.removed": "{subject} removed",
+  "activity.sentence.orphanRemoved": "Orphan removed from Google",
+  "activity.sentence.editedInGoogle": "{subject} overwritten after it was edited in Google",
   "activity.sentence.retired": "{subject} retired: left the window",
   "activity.sentence.recreated": "{subject} recreated after it was deleted in Google",
   "activity.sentence.skipped": "{subject} not mirrored: left out by the flow's settings",

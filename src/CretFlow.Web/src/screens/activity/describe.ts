@@ -209,9 +209,9 @@ export function describeItem(item: RunItem, timeZone: string): string {
     case 'created':
       return t('activity.sentence.created', { subject });
     case 'updated':
-      return describeUpdate(item, timeZone);
+      return item.note === 'editedInGoogle' ? t('activity.sentence.editedInGoogle', { subject }) : describeUpdate(item, timeZone);
     case 'removed':
-      return t('activity.sentence.removed', { subject });
+      return item.note === 'orphan' ? t('activity.sentence.orphanRemoved') : t('activity.sentence.removed', { subject });
     case 'retired':
       return t('activity.sentence.retired', { subject });
     case 'recreated':

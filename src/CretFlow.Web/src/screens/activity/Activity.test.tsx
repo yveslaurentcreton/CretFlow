@@ -55,6 +55,7 @@ function item(overrides: Partial<RunItem> = {}): RunItem {
     title: subject,
     eventStart: '2026-12-15T10:00:00Z',
     errorCode: null,
+    note: null,
     fields: [{ field: 'time', before: null, after: '2026-12-15T10:00:00Z/2026-12-15T11:00:00Z', beforeKept: true }],
     ...overrides,
   };

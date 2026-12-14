@@ -110,6 +110,7 @@ internal sealed partial class ApplyStep(
             return false;
         }
 
+        var firstGeneration = mirror is not null && active is null ? await FirstGenerationAsync(run, item.Source.SourceKey, link) : 0;
         var tally = run.Tally(chain.Action.Id);
         tally.Counts.Read++;
         var started = _timeProvider.GetTimestamp();
@@ -118,7 +119,7 @@ internal sealed partial class ApplyStep(
         {
             // Not cancelled by the stopping application: a write once sent is awaited, so its link can be saved.
             outcome = await chain.ActionNode.ApplyAsync(
-                new ApplyRequest(chain.Action.ConnectionId, chain.Action.Settings, run.FlowId, item.Source.SourceKey, mirror, active?.ToEntry()),
+                new ApplyRequest(chain.Action.ConnectionId, chain.Action.Settings, run.FlowId, item.Source.SourceKey, mirror, active?.ToEntry(), firstGeneration),
                 run.Context,
                 CancellationToken.None);
         }
@@ -166,6 +167,14 @@ internal sealed partial class ApplyStep(
         }
     }
 
+    // Where a new mirror starts: at a retired link's own generation, whose mirror is still on the target; past the last
+    // removed mirror of the source key (S-048), so that an event that comes back does not walk over its cancelled ids;
+    // otherwise at 0.
+    private async Task<int> FirstGenerationAsync(RunState run, string sourceKey, Link? link) =>
+        link is not null ? link.Generation
+        : await _links.RemovedGenerationAsync(run.FlowId, sourceKey, CancellationToken.None) is { } removed ? removed + 1
+        : 0;
+
     // The series of the source event is the source's fact, which the action cannot know: the link keeps the one of the
     // upsert it applied, for the trigger's series reads (INodeRunContext.ActiveSourceKeysOfSeriesAsync).
     private static LinkEntry Sourced(LinkEntry entry, PlannedItem item) =>
@@ -189,6 +198,7 @@ internal sealed partial class ApplyStep(
         {
             link = Link.Create(Guid.NewGuid(), run.FlowId, sourceKey, entry, mark, now);
             _links.Add(link);
+            await _links.ForgetRemovedGenerationAsync(run.FlowId, sourceKey, CancellationToken.None);
         }
         else
         {
@@ -225,6 +235,8 @@ internal sealed partial class ApplyStep(
 
         if (link is not null)
         {
+            // The generation stays known after the link goes (S-048).
+            await _links.KeepRemovedGenerationAsync(run.FlowId, sourceKey, link.Generation, CancellationToken.None);
             _links.Remove(link);
         }
 
