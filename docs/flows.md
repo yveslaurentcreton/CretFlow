@@ -44,7 +44,7 @@ of them are unanswered invitations. The states:
 | **Healthy** | Enabled, and its checks succeed. |
 | **Not checked yet** | Enabled, but it has not run yet. |
 | **No successful check yet** | Enabled and it ran, but no check has succeeded so far. |
-| **Late** | Enabled, but its last successful check is older than three intervals. |
+| **Late** | Enabled, but without a successful check for three intervals, counted from its last successful check or from when you last enabled it, whichever is later ([late flows](mirror.md#pauses-late-flows-and-the-stop-marker)). |
 | **Running (12 of 40)** | A run is under way: items written of the items to write. |
 | **Paused** | Enabled, but stopped; the badge names the reason. |
 | **Disabled** | Switched off. It keeps its mirrors and continues where it stopped when you enable it again. |
@@ -125,6 +125,7 @@ is read again every 30 seconds.
 | Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
+| No successful run for over an hour | The flow has been late for an hour. There is no button: **Open flow** and its activity show why its runs fail. The item closes by itself after the next successful run, or when you disable the flow. |
 | Events left on Google | The daily check found more events tagged as this flow's mirrors without a link than the guard allows, and removed none. There is no button: delete the ones you do not need in Google Calendar, and the next check that finds no more than the limit removes the rest and closes the item. |
 | Connection needs re-authorization | **Re-authorize** opens the connection's sign-in. |
 | Client secret expires | **Update secret** opens the connection's secret. |
