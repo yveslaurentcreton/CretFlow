@@ -24,7 +24,8 @@ namespace CretFlow.Api.Data.Migrations
                 {
                     FlowId = table.Column<Guid>(type: "TEXT", nullable: false),
                     SourceKey = table.Column<string>(type: "TEXT", maxLength: 1024, nullable: false),
-                    Generation = table.Column<int>(type: "INTEGER", nullable: false)
+                    Generation = table.Column<int>(type: "INTEGER", nullable: false),
+                    RemovedAt = table.Column<DateTime>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>
                 {

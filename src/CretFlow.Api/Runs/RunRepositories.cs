@@ -36,8 +36,8 @@ internal interface ILinkRepository
     // The generation of the last removed mirror of the source key, or null (S-048).
     Task<int?> RemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
 
-    // Keeps the generation of a mirror whose link is removed, in the same save as the removal.
-    Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, CancellationToken cancellationToken);
+    // Keeps the generation of a mirror whose link is removed, with when, in the same save as the removal.
+    Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, DateTime removedAt, CancellationToken cancellationToken);
 
     // Forgets it once a new link of the source key is made, in the same save.
     Task ForgetRemovedGenerationAsync(Guid flowId, string sourceKey, CancellationToken cancellationToken);
@@ -142,15 +142,15 @@ internal sealed class LinkRepository(CretFlowDbContext database) : ILinkReposito
             .Select(removed => (int?)removed.Generation)
             .FirstOrDefaultAsync(cancellationToken);
 
-    public async Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, CancellationToken cancellationToken)
+    public async Task KeepRemovedGenerationAsync(Guid flowId, string sourceKey, int generation, DateTime removedAt, CancellationToken cancellationToken)
     {
         if (await _database.RemovedMirrors.FirstOrDefaultAsync(removed => removed.FlowId == flowId && removed.SourceKey == sourceKey, cancellationToken) is { } kept)
         {
-            kept.Removed(generation);
+            kept.Removed(generation, removedAt);
         }
         else
         {
-            _database.RemovedMirrors.Add(new RemovedMirror(flowId, sourceKey, generation));
+            _database.RemovedMirrors.Add(new RemovedMirror(flowId, sourceKey, generation, removedAt));
         }
     }
 

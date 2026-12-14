@@ -236,7 +236,7 @@ internal sealed partial class ApplyStep(
         if (link is not null)
         {
             // The generation stays known after the link goes (S-048).
-            await _links.KeepRemovedGenerationAsync(run.FlowId, sourceKey, link.Generation, CancellationToken.None);
+            await _links.KeepRemovedGenerationAsync(run.FlowId, sourceKey, link.Generation, Now, CancellationToken.None);
             _links.Remove(link);
         }
 

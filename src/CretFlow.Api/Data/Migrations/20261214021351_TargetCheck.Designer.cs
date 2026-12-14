@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace CretFlow.Api.Data.Migrations
 {
     [DbContext(typeof(CretFlowDbContext))]
-    [Migration("20261214002039_TargetCheck")]
+    [Migration("20261214021351_TargetCheck")]
     partial class TargetCheck
     {
         /// <inheritdoc />
@@ -646,6 +646,9 @@ namespace CretFlow.Api.Data.Migrations
 
                     b.Property<int>("Generation")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RemovedAt")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("FlowId", "SourceKey");
 

@@ -644,6 +644,9 @@ namespace CretFlow.Api.Data.Migrations
                     b.Property<int>("Generation")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime>("RemovedAt")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("FlowId", "SourceKey");
 
                     b.ToTable("RemovedMirrors", (string)null);
