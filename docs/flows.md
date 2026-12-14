@@ -121,6 +121,8 @@ and nothing is deleted until you choose and select **Delete**.
   once (an enabled flow is switched off first), and its events stay as they
   are. No flow changes or removes them afterwards.
 
+Either way the flow's stop marker, if it shows on the calendar, is removed
+first ([the stop marker](mirror.md#pauses-late-flows-and-the-stop-marker)).
 A flow cannot be deleted while it runs; try again when the run has ended.
 When the removal stops, for example because the Google connection must be
 signed in again, the flow stays in **Deleting** with the number of events that

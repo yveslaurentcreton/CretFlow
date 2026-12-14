@@ -3,10 +3,9 @@
 The calendar mirror runs in the current development version, but it is not
 released yet. This page describes, in the words of the screens, what a mirror
 shows of each appointment, what CretFlow reads and writes, what it keeps, and
-where you see what it did, as the current development version does it. The
-guard against mass removals, pauses and the stop marker, deleting a flow and
-the check against changes you make in Google are still being built; their
-sections follow with them.
+where you see what it did, as the current development version does it: also
+when it holds back removals, pauses, falls behind or is deleted, and what it
+does with changes you make in Google.
 
 ## What a mirror shows
 
@@ -112,16 +111,9 @@ account, as the current development version reads them:
   before the window is no longer followed and its mirror stays on Google as
   history; one inside the window is read once more and removed or moved as
   that read says; one beyond the window's far edge is left as it is.
-- Before a run applies anything, CretFlow counts the mirrors it would remove.
-  When that is more than the flow's guard allows (by default the larger of 20
-  events and 25 percent of the mirrored events in the window), the run applies
-  nothing, not even its other changes, and the flow pauses with one attention
-  item that lists the appointments by series with their dates. **Remove them**
-  (`POST /api/flows/{id}/held-removals/remove`) lets the next run apply them,
-  still removing only what a read confirms, and still pausing again when it
-  brings more removals than the guard allows beside them; **Keep them**
-  (`.../held-removals/keep`) leaves those mirrors on Google as events CretFlow
-  no longer changes. Either resumes the flow at once.
+- Before a run applies anything, CretFlow counts the mirrors it would remove,
+  and holds them all when they are too many ([The guard against mass
+  removals](#the-guard-against-mass-removals)).
 - When Microsoft 365 asks CretFlow to slow down, it waits, at most 5 minutes in
   one run, and continues at the next run where it stopped.
 
@@ -148,6 +140,87 @@ account, as the current development version reads them:
   or the Google connection needs re-authorization, the flow pauses.
   A flow paused for the usage limit makes no request to Google until you
   resume it; it then runs at once.
+
+## The guard against mass removals
+
+A calendar that loses many appointments at once is more often a mistake (a
+wrong account, a moved calendar, a sync that went wrong) than a real change.
+Before a run applies anything, CretFlow counts the mirrors it would remove.
+When that is more than the flow's guard allows, by default the larger of 20
+events and 25 percent of the mirrored events in the window, the run applies
+nothing, not even its other changes, and the flow pauses with one attention
+item that lists the appointments by series with their dates. You choose:
+
+- **Remove them** (`POST /api/flows/{id}/held-removals/remove`): the next run,
+  which starts at once, removes those mirrors. It still removes only what a
+  read of Microsoft 365 confirms is gone, and pauses again when it brings more
+  removals than the guard allows beside the ones you approved.
+- **Keep them** (`.../held-removals/keep`): those mirrors stay on Google as
+  events CretFlow no longer changes, and the flow runs on at once.
+
+Until you choose, the flow stays paused and its mirrors stay as they were.
+
+## Pauses, late flows and the stop marker
+
+A flow pauses when it cannot go on without you: the guard held removals, the
+Google usage limit was reached, a connection must be signed in again, the
+target calendar is gone, or its settings cannot run. Each pause has its
+attention item, which says what to do; a pause for a connection ends by
+itself once you have signed in again. A paused flow keeps its place in the
+calendar, its mirrors and the appointments still to try again.
+
+A flow is **late** when it has had no successful run for three of its
+intervals, counted from its last successful run, or from when you last
+enabled it if that is later: a flow whose runs have failed since you enabled
+it is late too. The flows list says so at once. When it stays late for an
+hour more, it also gets an attention item, "no successful run for over an
+hour"; that item has no action and closes by itself after the next successful
+run, or when you disable the flow.
+
+You look at your Google calendar more often than at CretFlow, so a flow that
+has stopped mirroring says so there too. When a flow has been paused for the
+guard, for the usage limit or for its Microsoft 365 connection, or late, for
+longer than its marker delay (30 minutes by default), CretFlow puts one
+all-day event on today in the flow's Google calendar, titled
+`[!] CretFlow: Contoso mirror stopped` with the flow's name. Its description
+says since when mirroring stopped and why, in plain words, and links to the
+flow in CretFlow. It is written like a mirror: no attendees, so Google sends
+it to no one; no reminder, whatever the flow's reminder setting; shown as
+free, so it does not make you busy; and tagged as this flow's marker.
+
+- There is at most one marker for a flow. While the flow stays stopped, the
+  marker moves to the new day at midnight in the calendar's time zone, and its
+  text follows a new name or reason.
+- It goes away when the flow mirrors again, when you disable the flow or
+  switch its marker off, and when you delete the flow.
+- If you delete it in Google Calendar while the flow is still stopped,
+  CretFlow puts it back within a minute.
+- It is not a mirror: it is not counted among the flow's events, and the
+  guard and the daily check of the calendar leave it alone.
+- When writing it fails, CretFlow tries again a minute later; that failure
+  raises no attention item of its own.
+- When the Google connection itself must be signed in again, or the calendar
+  is gone, CretFlow cannot write there, so no marker is written and no request
+  is made; the attention item in CretFlow is then the only sign. A marker
+  written before stays until the connection is signed in again, and then goes
+  or stays as the flow's state says.
+
+Switch the marker off, or change its delay (5 to 1,440 minutes), in the
+flow's settings under **Google calendar**.
+
+## Deleting a flow
+
+**Delete** on the flow page asks first what happens to the flow's events on
+Google ([Delete a flow](flows.md#delete-a-flow)). **Remove** deletes every
+event the flow wrote, found through its own record of what it wrote, and then
+the flow; **Keep** deletes the flow at once and leaves its events as ordinary
+events that nothing changes any more. Either way the stop marker is removed
+first. When Google does not accept that removal just then, **Keep** deletes
+nothing and asks you to try again in a minute, and **Remove** stops with the
+flow's attention item like a removal of its events. A flow whose Google
+connection must be signed in again cannot remove its marker; deleted with
+**Keep**, it leaves the marker on the calendar, and you delete that event in
+Google Calendar yourself.
 
 ## When an appointment fails
 
