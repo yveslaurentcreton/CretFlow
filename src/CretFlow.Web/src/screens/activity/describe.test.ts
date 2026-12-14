@@ -337,6 +337,26 @@ describe('runs', () => {
     expect(text).toBe('More mirrored events would be removed than the guard allows. Nothing was removed, and the flow is paused until you decide: open the flow to see what to do.');
   });
 
+  it('runExplanation_RunWhoseCheckLeftTheOrphans_SaysTheyWereLeftAndWhereToLook', () => {
+    // Act
+    const text = runExplanation(run({ outcome: 'succeeded', note: 'orphansKept' }));
+
+    // Assert
+    expect(text).toBe(
+      'The daily check found more events tagged as this flow’s mirrors without a link than the guard allows. CretFlow left all of them on Google: see Needs your attention.',
+    );
+  });
+
+  it('runExplanation_RunWithFailedItemsWhoseCheckLeftTheOrphans_SaysBoth', () => {
+    // Act
+    const text = runExplanation(run({ outcome: 'failedItems', note: 'orphansKept' }));
+
+    // Assert
+    expect(text).toBe(
+      'The other items were applied; the failed ones are tried again in later runs. The daily check found more events tagged as this flow’s mirrors without a link than the guard allows. CretFlow left all of them on Google: see Needs your attention.',
+    );
+  });
+
   it('runExplanation_ReadFailedWithACode_SaysWhyInPlainWords', () => {
     // Act
     const text = runExplanation(run({ outcome: 'failed', note: 'graph.unavailable', nodes: [{ nodeId: 'source', position: 0, counts: run().counts, durationMilliseconds: 10, outcome: 'failed' }] }));

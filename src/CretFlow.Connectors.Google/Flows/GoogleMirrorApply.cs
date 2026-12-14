@@ -175,7 +175,8 @@ internal sealed class GoogleMirrorApply(
     }
 
     // What the target check may know of a listed event: no content. Only cf.flow of this flow makes it this flow's; with
-    // cf.marker it is the stop marker, with a well-formed cf.src a mirror, and anything else unknown.
+    // cf.marker it is the stop marker; with a well-formed cf.src and an id of a mirror's form a mirror; anything else is
+    // unknown, so that an event the owner copied in Google (its tags copied, its id Google's) is never taken for one.
     private TargetEvent Listed(GoogleEvent listed)
     {
         var kind = TargetEventKind.Unknown;
@@ -186,7 +187,8 @@ internal sealed class GoogleMirrorApply(
             {
                 kind = TargetEventKind.Marker;
             }
-            else if (listed.Tags.TryGetValue(MirrorTags.SourceKey, out var source) && Base32Hex.Decode(source, SHA256.HashSizeInBytes) is { } hash)
+            else if (listed.Tags.TryGetValue(MirrorTags.SourceKey, out var source) && Base32Hex.Decode(source, SHA256.HashSizeInBytes) is { } hash
+                && listed.Id.Length == MirrorEventId.Length && MirrorEventId.IsValidEventId(listed.Id))
             {
                 kind = TargetEventKind.Mirror;
                 sourceKeyHash = Convert.ToHexStringLower(hash);

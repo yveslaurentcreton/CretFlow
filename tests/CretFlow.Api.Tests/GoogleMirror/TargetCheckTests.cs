@@ -1,10 +1,13 @@
 using System.Net;
+using System.Text.Json;
+using CretFlow.Api.Attention;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
 using CretFlow.Api.Tests.Runs;
 using CretFlow.Connectors.Google.Events;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Api.Tests.GoogleMirror;
@@ -207,11 +210,13 @@ public sealed class TargetCheckTests
         Assert.All(items, item => Assert.Equal((RunItemAction.Removed, RunItemNotes.Orphan), (item.Action, item.Note)));
     }
 
+    // Decided 2026-12-14: the owner sees orphans left alone, on the run and in one attention item without an action.
     [Fact]
-    public async Task Rebaseline_MoreOrphansThanTheGuardAllows_RemovesNoneOfThem()
+    public async Task Rebaseline_MoreOrphansThanTheGuardAllows_RemovesNoneNotesTheRunAndRaisesOneItemWithoutAnAction()
     {
         // Arrange
         using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
         world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
         await world.RunExpectingAsync();
         var orphans = Enumerable.Range(0, 21).Select(index => Orphan(world, $"source-gone-{index}", NextWeek.AddDays(1).AddHours(index))).ToList();
@@ -224,6 +229,334 @@ public sealed class TargetCheckTests
         Assert.All(orphans, orphan => Assert.False(world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.IsCancelled));
         Assert.DoesNotContain(world.Google.Requests, request => request.Method == HttpMethod.Delete);
         Assert.Empty(await world.ItemsAsync(run));
+        Assert.Equal((RunReason.Rebaseline, RunNotes.OrphansKept), (run.Reason, run.Note));
+        Assert.Equal(RunNotes.OrphansKept, (await HistoryApi.GetAsync(browser, $"/api/runs/{run.Id}")).GetProperty("note").GetString());
+        var listed = Assert.Single(await HistoryApi.EntriesAsync(browser, $"?flow={world.FlowId}"), entry => entry.GetProperty("kind").GetString() == "run" && entry.GetProperty("id").GetGuid() == run.Id);
+        Assert.Equal(RunNotes.OrphansKept, listed.GetProperty("note").GetString());
+        var item = Assert.Single(await OpenFlowItemsAsync(browser));
+        Assert.Equal((AttentionKinds.FlowOrphansKept, world.FlowId), (item.GetProperty("kind").GetString(), item.GetProperty("subject").GetProperty("id").GetGuid()));
+        var details = item.GetProperty("details");
+        Assert.Equal((21, 20, RunNotes.OrphansKept), (details.GetProperty("count").GetInt32(), details.GetProperty("threshold").GetInt32(), details.GetProperty("reason").GetString()));
+        Assert.Equal(0, item.GetProperty("actions").GetArrayLength());
+        Assert.Equal(FlowState.Active, (await world.World.FlowAsync(world.FlowId)).State);
+    }
+
+    // The item is resolved by the next check that no longer finds too many; until then each check updates it.
+    [Fact]
+    public async Task Rebaseline_OrphansKeptThenFewerAfterTheOwnerDeletedSome_RemovesTheRestAndResolvesTheItem()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var orphans = Enumerable.Range(0, 23).Select(index => Orphan(world, $"source-gone-{index}", NextWeek.AddDays(1).AddHours(index))).ToList();
+        await NextRebaselineAsync(world);
+        await world.RunExpectingAsync();
+        world.Google.DeleteByHand(orphans[0].Id);
+        await NextRebaselineAsync(world);
+        await world.RunExpectingAsync();
+        var stillOpen = Assert.Single(await OpenFlowItemsAsync(browser));
+        Assert.Equal(22, stillOpen.GetProperty("details").GetProperty("count").GetInt32());
+        world.Google.DeleteByHand(orphans[1].Id);
+        world.Google.DeleteByHand(orphans[2].Id);
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.All(orphans, orphan => Assert.True(world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.IsCancelled));
+        Assert.Equal(20, (await world.ItemsAsync(run)).Count(item => item.Note == RunItemNotes.Orphan));
+        Assert.Null(run.Note);
+        Assert.Empty(await OpenFlowItemsAsync(browser));
+        var resolved = Assert.Single(await OpenFlowItemsAsync(browser, "resolved"));
+        Assert.Equal(AttentionKinds.FlowOrphansKept, resolved.GetProperty("kind").GetString());
+    }
+
+    // REQ-028: the guard counts every removal of the run, the orphans with the removals the apply made.
+    [Fact]
+    public async Task Rebaseline_OrphansWithinTheGuardAloneButAboveItWithTheRunsOwnRemovals_RemovesNoOrphan()
+    {
+        // Arrange: 5 removals at the source and 16 orphans are 21, above the minimum of 20.
+        using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        var ids = Enumerable.Range(0, 20).Select(index => world.Graph.Add($"Contoso review {index}", NextWeek.AddHours(index), TimeSpan.FromMinutes(30))).ToList();
+        await world.RunExpectingAsync();
+        foreach (var id in ids.Take(5))
+        {
+            world.Graph.Delete(id);
+        }
+
+        var orphans = Enumerable.Range(0, 16).Select(index => Orphan(world, $"source-gone-{index}", NextWeek.AddDays(1).AddHours(index))).ToList();
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal(15, world.Visible.Count(mirror => mirror.Title!.StartsWith("Contoso review", StringComparison.Ordinal)));
+        Assert.All(orphans, orphan => Assert.False(world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.IsCancelled));
+        Assert.Equal(5, run.Counts.Removed);
+        Assert.DoesNotContain(await world.ItemsAsync(run), item => item.Note == RunItemNotes.Orphan);
+        var item = Assert.Single(await OpenFlowItemsAsync(browser));
+        Assert.Equal((16, 20), (item.GetProperty("details").GetProperty("count").GetInt32(), item.GetProperty("details").GetProperty("threshold").GetInt32()));
+    }
+
+    // A run the guard held applies nothing: it does not list the target, and an orphan stays as it is.
+    [Fact]
+    public async Task Rebaseline_HeldByTheGuard_MakesNoGoogleRequestAndKeepsTheOrphan()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var ids = Enumerable.Range(0, 30).Select(index => world.Graph.Add($"Contoso review {index}", NextWeek.AddHours(index), TimeSpan.FromMinutes(30))).ToList();
+        await world.RunExpectingAsync();
+        foreach (var id in ids.Take(25))
+        {
+            world.Graph.Delete(id);
+        }
+
+        var orphan = Orphan(world, "source-gone-1", NextWeek.AddDays(1));
+        await NextRebaselineAsync(world);
+
+        // Act
+        var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync(RunOutcome.Held));
+
+        // Assert
+        Assert.Empty(requests);
+        Assert.Equal(orphan.Json, world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.Json);
+        Assert.Equal(30, world.Visible.Count(mirror => mirror.Title!.StartsWith("Contoso review", StringComparison.Ordinal)));
+    }
+
+    // Crash point 2 for the check: the next generation was written, its link not saved. The next check adopts it.
+    [Fact]
+    public async Task Rebaseline_ProcessKilledAfterTheCheckRecreatedAMirrorBeforeItsLinkWasSaved_TheNextCheckAdoptsItAndOneMirrorExists()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        world.Google.DeleteByHand(world.MirrorOf(id)!.Id);
+        await NextRebaselineAsync(world);
+        var kill = ProcessKill.At(world.World, RunHook.AfterTargetWrite);
+        await Assert.ThrowsAsync<ProcessKilledException>(() => world.RunAsync());
+        world.World.AtHook = null;
+        world.World.RestartOn(kill.Copy!);
+        Assert.Equal(0, (await world.LinkAsync(id)).Generation);
+        Assert.Equal(world.MirrorOf(id, 1)!.Id, Assert.Single(world.Visible).Id);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        var mirror = Assert.Single(world.Visible);
+        Assert.Equal(world.MirrorOf(id, 1)!.Id, mirror.Id);
+        var link = await world.LinkAsync(id);
+        Assert.Equal((1, mirror.Id, mirror.ETag), (link.Generation, link.TargetId, link.Etag));
+        Assert.Equal(2, world.Google.Events(MirrorWorld.CalendarId).Count);
+        Assert.DoesNotContain(world.Google.Requests, request => request.Method == HttpMethod.Delete);
+        var item = Assert.Single(await world.ItemsAsync(run));
+        Assert.Equal((RunItemAction.Recreated, RunItemNotes.DeletedInGoogle), (item.Action, item.Note));
+    }
+
+    // The same for a mirror written over after a hand edit: the next check writes it over once more, and nothing more.
+    [Fact]
+    public async Task Rebaseline_ProcessKilledAfterTheCheckWroteOverAnEditedMirrorBeforeItsLinkWasSaved_TheNextCheckWritesItOnceMore()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var mapped = world.MirrorOf(id)!.Title;
+        world.Google.EditByHand(world.MirrorOf(id)!.Id, "Renamed by hand");
+        await NextRebaselineAsync(world);
+        var kill = ProcessKill.At(world.World, RunHook.AfterTargetWrite);
+        await Assert.ThrowsAsync<ProcessKilledException>(() => world.RunAsync());
+        world.World.AtHook = null;
+        world.World.RestartOn(kill.Copy!);
+        Assert.Equal(mapped, world.MirrorOf(id)!.Title);
+
+        // Act
+        var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
+
+        // Assert
+        Assert.Equal(["GET", "PUT"], MirrorWorld.Methods(requests));
+        var mirror = Assert.Single(world.Visible);
+        Assert.Equal((world.MirrorOf(id)!.Id, mapped), (mirror.Id, mirror.Title));
+        Assert.Equal(mirror.ETag, (await world.LinkAsync(id)).Etag);
+    }
+
+    // A list that lags behind the calendar lacks a mirror whose source change the apply failed to write: the read finds
+    // it unchanged, and the link must keep what the mirror holds, so that the retry still writes the change.
+    [Fact]
+    public async Task Rebaseline_MirrorMissingFromTheListAfterTheApplyFailedToWriteItsChange_TheRetryStillWritesTheChange()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        world.Graph.Change(id, details => details with { Subject = "Contoso review moved" });
+        world.Google.AnswerNext(HttpStatusCode.BadRequest, """{"error":{"code":400,"errors":[{"reason":"invalid"}]}}""");
+        world.Google.HiddenFromLists[world.MirrorOf(id)!.Id] = true;
+        await NextRebaselineAsync(world);
+        await world.RunExpectingAsync(RunOutcome.FailedItems);
+        world.Google.HiddenFromLists.Clear();
+        world.World.Clock.Advance(RetryItem.Backoff(1));
+        await world.World.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal("Contoso review moved", Assert.Single(world.Visible).Title);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "forbidden")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "backendError")]
+    [InlineData(HttpStatusCode.InternalServerError, "backendError")]
+    [InlineData(HttpStatusCode.BadRequest, "invalid")]
+    [InlineData(HttpStatusCode.Gone, "fullSyncRequired")]
+    public async Task Rebaseline_LaterPageRefused_ChangesNothingAndRaisesNothing(HttpStatusCode status, string reason)
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        world.Google.EventsPageSize = 2;
+        var ids = Enumerable.Range(0, 5).Select(index => world.Graph.Add($"Contoso review {index}", NextWeek.AddDays(index), TimeSpan.FromHours(1))).ToList();
+        await world.RunExpectingAsync();
+        world.Google.EditByHand(world.MirrorOf(ids[0])!.Id, "Renamed by hand");
+        world.Google.DeleteByHand(world.MirrorOf(ids[4])!.Id);
+        var orphans = Enumerable.Range(0, 21).Select(index => Orphan(world, $"source-gone-{index}", NextWeek.AddDays(1).AddHours(index))).ToList();
+        world.Google.FailNextLaterPage(status, reason, times: 10);
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal("Renamed by hand", world.MirrorOf(ids[0])!.Title);
+        Assert.True(world.MirrorOf(ids[4])!.IsCancelled);
+        Assert.All(orphans, orphan => Assert.False(world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.IsCancelled));
+        Assert.Empty(await world.ItemsAsync(run));
+        Assert.Null(run.Note);
+        Assert.Empty(await OpenFlowItemsAsync(browser));
+    }
+
+    // A rate limit on a later page whose wait the run's throttle budget cannot pay ends the list: it is not complete and
+    // changes nothing.
+    [Fact]
+    public async Task Rebaseline_LaterPageRateLimitedBeyondTheBudget_ChangesNothing()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        world.Google.EventsPageSize = 2;
+        var ids = Enumerable.Range(0, 5).Select(index => world.Graph.Add($"Contoso review {index}", NextWeek.AddDays(index), TimeSpan.FromHours(1))).ToList();
+        await world.RunExpectingAsync();
+        world.Google.EditByHand(world.MirrorOf(ids[0])!.Id, "Renamed by hand");
+        var orphan = Orphan(world, "source-gone-1", NextWeek.AddDays(1));
+        world.Google.FailNextLaterPage(HttpStatusCode.TooManyRequests, "rateLimitExceeded", retryAfter: TimeSpan.FromDays(1));
+        await NextRebaselineAsync(world);
+
+        // Act
+        Run? run = null;
+        var requests = await world.GoogleRequestsDuringAsync(async () => run = await world.RunExpectingAsync());
+
+        // Assert
+        Assert.Equal(["GET", "GET"], MirrorWorld.Methods(requests));
+        Assert.Equal("Renamed by hand", world.MirrorOf(ids[0])!.Title);
+        Assert.False(world.Google.Event(MirrorWorld.CalendarId, orphan.Id)!.IsCancelled);
+        Assert.Empty(await world.ItemsAsync(run!));
+    }
+
+    // REQ-036: the stop marker has the flow's tag; a marker that also carries a source tag is still never an orphan.
+    [Fact]
+    public async Task Rebaseline_MarkerWithASourceTagAndAMirrorsId_IsLeftAlone()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var tags = new Dictionary<string, string>(MirrorTags.ForMirror(world.FlowId, "source-gone-1")) { [MirrorTags.MarkerKey] = MirrorTags.FlowValue(world.FlowId) };
+        var marker = world.Google.AddOwnEvent(MirrorWorld.CalendarId, "CretFlow stopped", GoogleEventTime.At(NextWeek.AddDays(1)), GoogleEventTime.At(NextWeek.AddDays(1).AddMinutes(30)), tags, MirrorEventId.For(world.FlowId, "source-gone-1", 0));
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal(marker.Json, world.Google.Event(MirrorWorld.CalendarId, marker.Id)!.Json);
+        Assert.Empty(await world.ItemsAsync(run));
+    }
+
+    // An event of the owner that carries this flow's tags but an id Google gave it (a copy made in Google Calendar,
+    // say) is not proven a mirror: it stays.
+    [Fact]
+    public async Task Rebaseline_TaggedLikeAMirrorOfThisFlowButWithAnIdGoogleGave_IsLeftAlone()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var copy = world.Google.AddOwnEvent(MirrorWorld.CalendarId, "Contoso review", GoogleEventTime.At(NextWeek.AddDays(1)), GoogleEventTime.At(NextWeek.AddDays(1).AddHours(1)), MirrorTags.ForMirror(world.FlowId, "source-gone-1"));
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal(copy.Json, world.Google.Event(MirrorWorld.CalendarId, copy.Id)!.Json);
+        Assert.DoesNotContain(world.Google.Requests, request => request.Method == HttpMethod.Delete);
+        Assert.Empty(await world.ItemsAsync(run));
+    }
+
+    // A source event whose mirror the owner deleted in Google because the meeting was cancelled at the source: the
+    // re-baseline removes the link and the check does not write the mirror again.
+    [Fact]
+    public async Task Rebaseline_MirrorDeletedByHandAndItsSourceEventDeleted_IsNotWrittenAgain()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        world.Graph.Add("Fabrikam review", NextWeek.AddDays(1), TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        world.Google.DeleteByHand(world.MirrorOf(id)!.Id);
+        world.Graph.Delete(id);
+        await NextRebaselineAsync(world);
+
+        // Act
+        var run = await world.RunExpectingAsync();
+
+        // Assert
+        Assert.Equal("Fabrikam review", Assert.Single(world.Visible).Title);
+        Assert.Null(world.MirrorOf(id, 1));
+        Assert.DoesNotContain(await world.World.LinksAsync(world.FlowId), link => link.SourceKey == id);
+        Assert.DoesNotContain(await world.ItemsAsync(run), item => item.Note is not null);
+    }
+
+    // The kept generations go with their flow.
+    [Fact]
+    public async Task DeleteFlow_WithAKeptGenerationOfARemovedMirror_LeavesNoneOfItsKeptGenerations()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync(definition => FlowSeed.NodeSettings(definition, "shape")["privateAppointments"] = "skip");
+        var id = world.Graph.Add("Doctor", NextWeek, TimeSpan.FromHours(1), new FakeEventDetails { IsOrganizer = true, Response = "organizer" });
+        await world.RunExpectingAsync();
+        world.Graph.SetSensitivity(id, "private");
+        await world.RunExpectingAsync();
+        var kept = Assert.Single(await world.World.ReadAsync(database => database.RemovedMirrors.ToListAsync()));
+        var removedBy = world.World.Clock.GetUtcNow().UtcDateTime;
+        Assert.Equal(0, kept.Generation);
+        Assert.InRange(kept.RemovedAt, removedBy - TimeSpan.FromMinutes(1), removedBy);
+
+        // Act
+        await using (var scope = world.World.Application.Services.CreateAsyncScope())
+        {
+            Assert.IsType<FlowDeletionOutcome.Deleted>(await scope.ServiceProvider.GetRequiredService<DeleteFlow>().ExecuteAsync(world.FlowId, DeletionChoice.Keep, TestContext.Current.CancellationToken));
+        }
+
+        // Assert
+        Assert.Empty(await world.World.ReadAsync(database => database.RemovedMirrors.ToListAsync()));
     }
 
     [Fact]
@@ -383,6 +716,14 @@ public sealed class TargetCheckTests
     // A mirror of this flow that no link follows, as a link lost before its delete would leave it.
     private static FakeEvent Orphan(MirrorWorld world, string sourceKey, DateTime start) =>
         world.Google.AddOwnEvent(MirrorWorld.CalendarId, "Old mirror", GoogleEventTime.At(start), GoogleEventTime.At(start.AddHours(1)), MirrorTags.ForMirror(world.FlowId, sourceKey), MirrorEventId.For(world.FlowId, sourceKey, 0));
+
+    private static async Task<IReadOnlyList<JsonElement>> OpenFlowItemsAsync(Browser browser, string state = "open")
+    {
+        using var response = await browser.SendAsync(HttpMethod.Get, $"/api/attention?state={state}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return [.. document.RootElement.GetProperty("items").EnumerateArray().Where(item => item.GetProperty("subject").GetProperty("kind").GetString() == "flow").Select(item => item.Clone())];
+    }
 
     private static async Task NextRebaselineAsync(MirrorWorld world)
     {

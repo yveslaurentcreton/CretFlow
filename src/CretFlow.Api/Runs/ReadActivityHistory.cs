@@ -190,9 +190,11 @@ internal sealed class ReadActivityHistory(CretFlowDbContext database, IRunReposi
         return new SearchRunItemsResponse([.. items.Select(item => new SearchRunItemsResponse.Match(flows[item.RunId].FlowId, flows[item.RunId].FlowName, ToResponse(item, window)))]);
     }
 
+    // A run whose target check left orphans for the owner (S-048) changed nothing, but says so: it is never folded.
     public static bool IsQuiet(Run run) =>
         run.Outcome is RunOutcome.Succeeded
-        && run.Counts is { Created: 0, Updated: 0, Removed: 0, Retired: 0, Recreated: 0, Skipped: 0, Failed: 0 };
+        && run.Counts is { Created: 0, Updated: 0, Removed: 0, Retired: 0, Recreated: 0, Skipped: 0, Failed: 0 }
+        && run.Note != RunNotes.OrphansKept;
 
     private static DateTime HourStart(DateTime at) => new(at.Year, at.Month, at.Day, at.Hour, 0, 0, DateTimeKind.Utc);
 

@@ -1,3 +1,4 @@
+using CretFlow.Api.Attention;
 using CretFlow.Api.Data;
 using CretFlow.Connectors.Flows;
 
@@ -14,7 +15,9 @@ namespace CretFlow.Api.Runs;
 // - a linked mirror whose etag differs from the link's: written over with the shaped event of this run's snapshot (note
 //   editedInGoogle);
 // - an event tagged as a mirror of this flow that no link follows (an orphan): removed (note orphan), unless the orphans
-//   and the run's other removals are above the mass-deletion guard's threshold, when every orphan is left.
+//   and the run's other removals are above the mass-deletion guard's threshold, when every orphan is left: the run notes
+//   orphansKept and the flow's one flow.orphansKept item says how many, without an action. A complete list that finds no
+//   more than the threshold resolves that item.
 //
 // An active link inside the window that the list lacks altogether (Google purged its cancelled mirror) is recreated too.
 // Only active links whose source event this run shaped into a mirror are corrected; retired links are not followed. The
@@ -26,6 +29,8 @@ internal sealed partial class TargetCheckStep(
     IRunRepository runs,
     IUnitOfWork unitOfWork,
     InstanceLeaseHolder lease,
+    IRunHooks hooks,
+    AttentionItems attention,
     TimeProvider timeProvider,
     ILogger<TargetCheckStep> logger) : IRunStep
 {
@@ -39,6 +44,8 @@ internal sealed partial class TargetCheckStep(
     private readonly IRunRepository _runs = runs;
     private readonly IUnitOfWork _unitOfWork = unitOfWork;
     private readonly InstanceLeaseHolder _lease = lease;
+    private readonly IRunHooks _hooks = hooks;
+    private readonly AttentionItems _attention = attention;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<TargetCheckStep> _logger = logger;
     private bool _recordsContent;
@@ -98,7 +105,12 @@ internal sealed partial class TargetCheckStep(
 
     private async Task CheckAsync(RunState run, IReadOnlyList<TargetEvent> listed, CancellationToken cancellationToken)
     {
-        var corrections = await PlanAsync(run, listed);
+        var (corrections, kept) = await PlanAsync(run, listed);
+        if (!await RecordOrphansKeptAsync(run, kept))
+        {
+            return;
+        }
+
         if (corrections.Count == 0)
         {
             return;
@@ -121,8 +133,38 @@ internal sealed partial class TargetCheckStep(
         }
     }
 
-    // What the check will correct, decided from the whole list before the first write.
-    private async Task<List<Correction>> PlanAsync(RunState run, IReadOnlyList<TargetEvent> listed)
+    // The orphans the guard kept on the run and in the flow's item, or the item resolved: in its own save, before the
+    // first correction. False when the run lost its lease.
+    private async Task<bool> RecordOrphansKeptAsync(RunState run, OrphansKept? kept)
+    {
+        if (!_lease.IsHeld)
+        {
+            run.Interrupt();
+            return false;
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var subject = AttentionSubject.Flow(run.FlowId);
+        _unitOfWork.DiscardChanges();
+        if (kept is { } orphans)
+        {
+            run.Run.Describe(run.Run.Reason, RunNotes.OrphansKept);
+            var details = new AttentionDetails { Reason = RunNotes.OrphansKept, Count = orphans.Count, Threshold = orphans.Threshold };
+            await _attention.RaiseAsync(AttentionKinds.FlowOrphansKept, subject, details, now, CancellationToken.None);
+        }
+        else
+        {
+            await _attention.ResolveAsync(AttentionKinds.FlowOrphansKept, subject, now, CancellationToken.None);
+        }
+
+        // Not cancelled, as every save of a run.
+        await _unitOfWork.SaveChangesAsync(CancellationToken.None);
+        _unitOfWork.DiscardChanges();
+        return true;
+    }
+
+    // What the check will correct, decided from the whole list before the first write, and the orphans the guard keeps.
+    private async Task<(List<Correction> Corrections, OrphansKept? Kept)> PlanAsync(RunState run, IReadOnlyList<TargetEvent> listed)
     {
         var window = run.Batch!.Window;
         var links = await _links.ListForCheckAsync(run.FlowId, CancellationToken.None);
@@ -194,6 +236,7 @@ internal sealed partial class TargetCheckStep(
             .Select(correction => RunValues.SourceKeyHash(correction.Link!.SourceKey))
             .ToHashSet(StringComparer.Ordinal);
         orphans.RemoveAll(orphan => orphan.Listed!.SourceKeyHash is { } hash && recreated.Contains(hash));
+        OrphansKept? kept = null;
         if (orphans.Count > 0)
         {
             // The guard (REQ-028) counts per run: the orphans with what the run removed already.
@@ -202,6 +245,7 @@ internal sealed partial class TargetCheckStep(
             if (orphans.Count + run.Total.Removed > threshold)
             {
                 LogOrphansKept(_logger, run.FlowId, run.Run.Id, orphans.Count, threshold);
+                kept = new OrphansKept(orphans.Count, threshold);
             }
             else
             {
@@ -209,7 +253,7 @@ internal sealed partial class TargetCheckStep(
             }
         }
 
-        return corrections;
+        return (corrections, kept);
     }
 
     // False when the check ends at this correction.
@@ -257,6 +301,11 @@ internal sealed partial class TargetCheckStep(
             tally.Duration += _timeProvider.GetElapsedTime(started);
         }
 
+        if (outcome is ApplyOutcome.Removed or ApplyOutcome.Updated or ApplyOutcome.Recreated or ApplyOutcome.Created)
+        {
+            await _hooks.AtAsync(RunHook.AfterTargetWrite, run.FlowId, cancellationToken);
+        }
+
         switch (outcome)
         {
             case ApplyOutcome.Stop { Reason: StopReason.ThrottleBudgetSpent }:
@@ -275,8 +324,10 @@ internal sealed partial class TargetCheckStep(
                 return await SaveAsync(run, correction, RunItemAction.Recreated, entry, null);
             case ApplyOutcome.Created { Link: var entry }:
                 return await SaveAsync(run, correction, RunItemAction.Recreated, entry, null);
-            case ApplyOutcome.Unchanged { Link: var entry }:
-                return await SaveAsync(run, correction, null, entry, null);
+            case ApplyOutcome.Unchanged:
+                // The target holds what the link says; the link keeps its content hash, which may be older than the
+                // run's shaped event when the apply failed to write it.
+                return true;
             default:
                 return await SaveAsync(run, correction, RunItemAction.Failed, null, $"{Step}.unexpected");
         }
@@ -333,6 +384,7 @@ internal sealed partial class TargetCheckStep(
         await _unitOfWork.SaveChangesAsync(CancellationToken.None);
         run.RunSaved = true;
         _unitOfWork.DiscardChanges();
+        await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, CancellationToken.None);
         return true;
     }
 
@@ -372,6 +424,8 @@ internal sealed partial class TargetCheckStep(
                 throw new ArgumentOutOfRangeException(nameof(action), action, "Not an action of the target check.");
         }
     }
+
+    private readonly record struct OrphansKept(int Count, int Threshold);
 
     private sealed record Correction(TargetCorrection Kind, TargetEvent? Listed, CheckedLink? Link, MirrorEvent? Mirror, string? SeriesId);
 

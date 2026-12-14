@@ -148,7 +148,12 @@ account, as the current development version reads them:
   An event tagged as this flow's mirror that CretFlow no longer follows is
   removed ("Orphan removed from Google"), unless there are more of them, with
   the run's other removals, than the flow's guard allows: then all of them
-  stay. Your own events, other flows' mirrors and the stop marker are never
+  stay, the run says so in Activity, and Needs your attention shows how many
+  were left. Delete the ones you do not need in Google Calendar; once no more
+  than the limit are left, the next check removes the rest and the item
+  closes. An event whose id Google gave it (a copy you made in Google
+  Calendar) is never taken for one of CretFlow's own, whatever it carries.
+  Your own events, other flows' mirrors and the stop marker are never
   touched, and a list Google could not give in full changes nothing. The check
   takes an event as unchanged while its version tag (`etag`) is the one Google
   answered to CretFlow's last write.

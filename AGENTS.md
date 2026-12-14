@@ -598,8 +598,10 @@ catalogue and the endpoints.
   target check's `ListTargetAsync` reads `ListTaggedAsync` by `cf.flow` to its
   last page (at most 400 pages; a `404` stops with `TargetCalendarMissing`) and
   maps each event to a `TargetEvent` without content: `Mirror` only for
-  `cf.flow` of this flow with a well-formed `cf.src` (its hash in hex),
-  `Marker` for `cf.marker`, `Unknown` otherwise (a bare cancelled event).
+  `cf.flow` of this flow with a well-formed `cf.src` (its hash in hex) and an
+  id of a mirror's form (52 base32hex characters), `Marker` for `cf.marker`,
+  `Unknown` otherwise (a bare cancelled event, or a copy the owner made in
+  Google whose tags were copied and whose id is Google's).
   `CheckAsync` recreates through the insert of the next generation (a link the
   list lacks is read first: there and unchanged is `Unchanged`, there and
   changed is written over), writes over with the listed etag (the link's id,
@@ -832,16 +834,23 @@ catalogue and the endpoints.
   cancelled event without a link is left alone; an uncancelled event tagged as
   this flow's mirror that no link (active or retired) follows is an orphan.
   Orphans of a source key that a recreation handles wait, and the orphans plus
-  the run's removals must be within `GuardStep.Threshold`, or none is removed.
+  the run's removals must be within `GuardStep.Threshold`, or none is removed:
+  the run's note is then `orphansKept` (never folded into a quiet hour) and
+  the flow has one `flow.orphansKept` item (details `reason`, `count` the
+  orphans, `threshold`; no action), saved before the first correction; every
+  complete list that finds no more than the threshold resolves it.
   Each correction goes through `IActionNode.CheckAsync` and is saved with its
   run item, whose `Note` (`RunItemNotes`: `editedInGoogle`, `deletedInGoogle`,
   `orphan`) the activity screen turns into words; a failure is a failed run
-  item without a retry item. A spent throttle budget ends the check, not the
-  run; another stop pauses the flow as in the apply. A held, failed or stopped
-  run, and an ordinary (delta) run, make no check.
+  item without a retry item; an `Unchanged` answer changes no link. The check
+  calls the `AfterTargetWrite` and `AfterLinkSaved` hooks as the apply does. A
+  spent throttle budget ends the check, not the run; another stop pauses the
+  flow as in the apply. A held, failed or stopped run, and an ordinary (delta)
+  run, make no check.
 - A removal keeps the generation of the removed mirror (`RemovedMirror`, one
-  row per flow and source key, written in the removal's save and deleted when a
-  new link of the key is made), and `ApplyStep` passes
+  row per flow and source key with `RemovedAt`, written in the removal's save,
+  deleted when a new link of the key is made, with its flow, or by the daily
+  retention 180 days after the removal), and `ApplyStep` passes
   `ApplyRequest.FirstGeneration` past it, or a retired link's own generation,
   so that a source event that comes back starts at a new id instead of walking
   over the cancelled ones.
@@ -895,8 +904,9 @@ catalogue and the endpoints.
   `ApplyActivityRetention`: it clears titles and title and location values of
   items older than the title retention, deletes runs older than 180 days with
   their nodes, items and fields (the foreign keys cascade), and deletes an
-  earlier flow version 180 days after the version that replaced it was saved.
-  It ends with a truncating checkpoint of the write-ahead log, as a best
+  earlier flow version 180 days after the version that replaced it was saved,
+  and the kept generation of a mirror removed more than 180 days ago
+  (`RemovedMirrorRetention`). It ends with a truncating checkpoint of the write-ahead log, as a best
   effort: a reader that holds an older snapshot only defers it to the next
   day. A changed field's `BeforeKept` (`beforeKept` in the API) is false when
   the value before the change was not kept (cleared, past the retention, never

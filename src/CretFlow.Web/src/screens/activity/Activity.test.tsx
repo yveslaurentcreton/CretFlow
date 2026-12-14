@@ -368,6 +368,19 @@ describe('Activity', () => {
     expect(page.querySelector('.act-run .act-explain')?.textContent).toContain('The run stopped before its end');
   });
 
+  it('render_SucceededRunWhoseCheckLeftTheOrphans_SaysSoInItsRow', async () => {
+    // Arrange
+    server({
+      [`GET ${listAddress}`]: { status: 200, body: { entries: [runEntry({ outcome: 'succeeded', reason: 'rebaseline', note: 'orphansKept', counts: counts() })], next: null } },
+    });
+
+    // Act
+    const page = await renderAt('/activity');
+
+    // Assert
+    expect(page.querySelector('.act-run .act-explain')?.textContent).toContain('CretFlow left all of them on Google: see Needs your attention.');
+  });
+
   it('render_RunThatFailedAsAWhole_SaysWhyAndHasNoItemsToShow', async () => {
     // Arrange
     const failed = runEntry({
