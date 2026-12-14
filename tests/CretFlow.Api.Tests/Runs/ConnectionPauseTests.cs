@@ -375,6 +375,75 @@ public sealed class ConnectionPauseTests : IDisposable
         Assert.Equal(("notPaused", "disabled"), (problem.GetProperty("reason").GetString(), problem.GetProperty("state").GetString()));
     }
 
+    // A calendar that is missing again after a run got past it is a new condition: a new item, first seen now, while the
+    // earlier one stays resolved.
+    [Fact]
+    public async Task Run_TargetCalendarMissingAgainAfterASuccessfulRun_OpensANewItem()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await PausedForAsync(PauseReason.TargetCalendarMissing);
+        var first = Assert.Single(await OpenItemsAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume"));
+        _world.Target.Script = null;
+        _world.Clock.Advance(TimeSpan.FromMinutes(5));
+        await _world.RunAsync(flowId);
+        Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
+        _world.Clock.Advance(TimeSpan.FromMinutes(5));
+        _world.Source.Batch("cursor-1", "cursor-2", SyntheticSource.Upsert("event-2", "Fabrikam review", RunWorld.At(15, 10)));
+        _world.Target.Script = (_, _) => Task.FromResult<ApplyOutcome?>(new ApplyOutcome.Stop(StopReason.TargetCalendarMissing));
+
+        // Act
+        await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(PauseReason.TargetCalendarMissing, (await _world.FlowAsync(flowId)).PauseReason);
+        var open = Assert.Single(await OpenItemsAsync());
+        Assert.NotEqual(first.Id, open.Id);
+        Assert.True(open.FirstSeenAt > first.LastSeenAt.AddMinutes(9));
+        Assert.Equal(2, (await ReadItemsAsync()).Count);
+    }
+
+    // A flow being deleted has nothing to resume, even with a pause item still open.
+    [Fact]
+    public async Task Resume_FlowBeingDeletedWithItsPauseItemOpen_AnswersNotPaused()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await PausedForAsync(PauseReason.TargetCalendarMissing);
+        await _world.ChangeFlowAsync(flowId, flow => flow.StartDeleting(DeletionChoice.Remove));
+
+        // Act
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(FlowState.Deleting, (await _world.FlowAsync(flowId)).State);
+        Assert.Single(await OpenItemsAsync());
+    }
+
+    // A flow the owner disabled while it waited for its connection stays disabled when the connection is back.
+    [Fact]
+    public async Task Scheduler_FlowDisabledWhilePausedForItsConnection_StaysDisabledWhenTheConnectionIsBack()
+    {
+        // Arrange
+        var (flowId, sourceId, _) = await FlowAsync();
+        await RequireReauthorizationAsync(sourceId);
+        await _world.RunAsync(flowId);
+        Assert.Equal(PauseReason.SourceReauthorization, (await _world.FlowAsync(flowId)).PauseReason);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        var runs = (await _world.RunsAsync(flowId)).Count;
+
+        // Act
+        await ReauthorizeAsync(sourceId, "contoso", SourceRefreshToken);
+        await _world.TicksAsync(3);
+        await _world.RunsEndedAsync();
+
+        // Assert
+        Assert.Equal(FlowState.Disabled, (await _world.FlowAsync(flowId)).State);
+        Assert.Equal(runs, (await _world.RunsAsync(flowId)).Count);
+    }
+
     private async Task<Guid> PausedForAsync(PauseReason reason)
     {
         Guid flowId;
