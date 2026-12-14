@@ -58,6 +58,15 @@ internal sealed class AttentionItem
         return true;
     }
 
+    // The condition the owner's action resolved has come back without ever clearing, so it is the same condition: the
+    // item is open again, last seen now, and keeps when it was first seen (REQ-048). The caller makes sure no other item
+    // of its kind and subject is open.
+    public void Reopen(DateTime now)
+    {
+        ResolvedAt = null;
+        LastSeenAt = now > LastSeenAt ? now : LastSeenAt;
+    }
+
     public bool Resolve(DateTime now)
     {
         if (!IsOpen)
@@ -106,6 +115,14 @@ internal static class AttentionKinds
     // An active flow without a successful run for three intervals and an hour more (REQ-048, S-039). It has no action:
     // it closes itself once the flow is no longer late, after a successful run, or when the flow is disabled or paused.
     public const string FlowLate = "flow.late";
+
+    // A flow paused because its target calendar is gone in Google (REQ-014). Its action resumeFlow resolves it and tries
+    // again; a run that finds the calendar still missing pauses again and reopens this same item.
+    public const string FlowTargetCalendarMissing = "flow.targetCalendarMissing";
+
+    // A flow paused because its stored definition cannot run, such as a node type that is gone (S-046). The owner
+    // corrects the definition and resumes the flow, which resolves it; a run that still cannot run reopens it.
+    public const string FlowDefinitionNotRunnable = "flow.definitionNotRunnable";
 
     // A flow whose mirrors could not all be removed when it was deleted; resolved by a retry, or by keeping the rest
     // (REQ-018).

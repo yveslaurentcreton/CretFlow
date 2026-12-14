@@ -28,6 +28,9 @@ Open the flow in CretFlow: {2}</value>
   <data name="Reason.SourceReauthorization" xml:space="preserve">
     <value>The connection to the source calendar needs to be signed in again.</value>
   </data>
+  <data name="Reason.DefinitionNotRunnable" xml:space="preserve">
+    <value>The flow's settings can no longer run, and need to be corrected in CretFlow.</value>
+  </data>
   <data name="Reason.Late" xml:space="preserve">
     <value>No run of the flow has succeeded since then.</value>
   </data>

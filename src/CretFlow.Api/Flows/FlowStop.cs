@@ -58,7 +58,7 @@ internal static class FlowStop
 // Reason is the pause reason, or null for a flow whose runs keep failing (late).
 internal sealed record StoppedFlow(DateTime Since, PauseReason? Reason)
 {
-    // A marker is written for the guard's held removals, Google's usage limit, a source that needs re-authorization and
-    // runs that keep failing; never when the target itself cannot be written to (REQ-078).
-    public bool ShowsMarker => Reason is null or PauseReason.RemovalsHeld or PauseReason.GoogleQuota or PauseReason.SourceReauthorization;
+    // A marker is written for the guard's held removals, Google's usage limit, a source that needs re-authorization, a
+    // definition that cannot run and runs that keep failing; never when the target itself cannot be written to (REQ-078).
+    public bool ShowsMarker => Reason is null or PauseReason.RemovalsHeld or PauseReason.GoogleQuota or PauseReason.SourceReauthorization or PauseReason.DefinitionNotRunnable;
 }

@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Runs;
 
-// The attention items of a flow's retry set and of its Google usage limit, raised and resolved in the unit of work of
+// The attention items of a flow's retry set and of its pauses for Google's usage limit, a missing target calendar and a
+// definition that cannot run, raised and resolved in the unit of work of
 // the change they record, so an item changes in the same save as the retry item or the flow. Nothing here saves.
 internal sealed class FlowFailureAttention(IAttentionItemRepository items, AttentionItems attention, IRetryItemRepository retryItems)
 {
@@ -58,30 +59,80 @@ internal sealed class FlowFailureAttention(IAttentionItemRepository items, Atten
     public Task RetriedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken) =>
         _attention.ResolveAsync(AttentionKinds.FlowItemFailed, AttentionSubject.Flow(flowId), now, cancellationToken);
 
-    // The run paused the flow: a Google usage limit raises its item; the other reasons are raised by their own parts.
-    public async Task PausedAsync(Guid flowId, PauseReason reason, DateTime now, CancellationToken cancellationToken)
+    // The run paused the flow: a Google usage limit, a missing target calendar and a definition that cannot run raise
+    // their items; a pause that comes back after the owner's resume, the cause never gone in between, reopens the same
+    // item (REQ-048). Held removals are raised by their own part, and a connection's pause has the connection's item
+    // only.
+    // lastSuccessAt is the flow's last run that moved its cursor, before this one: a pause that came back after the
+    // owner's resume, with no such run since, reopens the item the resume resolved.
+    public async Task PausedAsync(Guid flowId, PauseReason reason, DateTime? lastSuccessAt, DateTime now, CancellationToken cancellationToken)
     {
-        if (reason is PauseReason.GoogleQuota)
+        var raised = reason switch
         {
-            var details = new AttentionDetails { Reason = RunValues.Name(reason), ProviderCode = QuotaExceeded, Action = AttentionActions.ResumeFlow };
-            await _attention.RaiseAsync(AttentionKinds.FlowGoogleUsageLimit, AttentionSubject.Flow(flowId), details, now, cancellationToken);
+            PauseReason.GoogleQuota => (AttentionKinds.FlowGoogleUsageLimit, new AttentionDetails { Reason = RunValues.Name(reason), ProviderCode = QuotaExceeded, Action = AttentionActions.ResumeFlow }),
+            PauseReason.TargetCalendarMissing => (AttentionKinds.FlowTargetCalendarMissing, new AttentionDetails { Reason = RunValues.Name(reason), Action = AttentionActions.ResumeFlow }),
+            PauseReason.DefinitionNotRunnable => (AttentionKinds.FlowDefinitionNotRunnable, new AttentionDetails { Reason = RunValues.Name(reason), Action = AttentionActions.ResumeFlow }),
+            _ => ((string Kind, AttentionDetails Details)?)null,
+        };
+        if (raised is var (kind, details))
+        {
+            await _attention.RaiseAgainAsync(kind, AttentionSubject.Flow(flowId), details, lastSuccessAt, now, cancellationToken);
         }
     }
 
-    // The owner resumed the flow.
-    public Task ResumedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken) =>
-        _attention.ResolveAsync(AttentionKinds.FlowGoogleUsageLimit, AttentionSubject.Flow(flowId), now, cancellationToken);
+    // A run ended: one that could load its definition clears a definition that could not run, and one that moved the
+    // cursor got past the target calendar, which is there again (for an item still open, as after a disable and enable).
+    public async Task RunEndedAsync(Guid flowId, bool definitionRan, bool movesCursor, DateTime now, CancellationToken cancellationToken)
+    {
+        if (definitionRan)
+        {
+            await _attention.ResolveAsync(AttentionKinds.FlowDefinitionNotRunnable, AttentionSubject.Flow(flowId), now, cancellationToken);
+        }
+
+        if (movesCursor)
+        {
+            await _attention.ResolveAsync(AttentionKinds.FlowTargetCalendarMissing, AttentionSubject.Flow(flowId), now, cancellationToken);
+        }
+    }
+
+    // The kinds of the pauses that the owner's resume answers.
+    public static readonly IReadOnlyList<string> ResumeKinds = [AttentionKinds.FlowGoogleUsageLimit, AttentionKinds.FlowTargetCalendarMissing, AttentionKinds.FlowDefinitionNotRunnable];
+
+    // Whether the flow has an open item that the owner's resume answers.
+    public async Task<bool> AwaitsResumeAsync(Guid flowId, CancellationToken cancellationToken)
+    {
+        foreach (var kind in ResumeKinds)
+        {
+            if (await _attention.IsOpenAsync(kind, AttentionSubject.Flow(flowId), cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The owner resumed the flow: its pause's item is resolved; a run that finds the cause still there reopens it.
+    public async Task ResumedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken)
+    {
+        foreach (var kind in ResumeKinds)
+        {
+            await _attention.ResolveAsync(kind, AttentionSubject.Flow(flowId), now, cancellationToken);
+        }
+    }
 }
 
 // The one describer of the items about flows for the attention list (a second part for the same subject kind would
 // override this one): the flow's name; for an open flow.itemFailed each abandoned item of the flow, read from the retry
 // set, with its code and its event's start; for an open flow.removalsHeld the links that wait, grouped by series, each
-// with its start and the title its run items last recorded within the title retention. Only ids, codes, times and that
-// title are read; the items themselves store no title.
-internal sealed class FlowAttentionSubjects(CretFlowDbContext database, IRunRepository runs, TimeProvider timeProvider) : IAttentionSubjects
+// with its start and the title its run items last recorded within the title retention; for an open
+// flow.targetCalendarMissing the action's calendar name and Google connection. Only ids, codes, times, that title and
+// the calendar's name and the connection's label are read; the items themselves store no title.
+internal sealed class FlowAttentionSubjects(CretFlowDbContext database, IRunRepository runs, NodeTypeCatalogue catalogue, TimeProvider timeProvider) : IAttentionSubjects
 {
     private readonly CretFlowDbContext _database = database;
     private readonly IRunRepository _runs = runs;
+    private readonly NodeTypeCatalogue _catalogue = catalogue;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public string SubjectKind => AttentionSubjectKinds.Flow;
@@ -96,6 +147,8 @@ internal sealed class FlowAttentionSubjects(CretFlowDbContext database, IRunRepo
         var abandoned = failing.Count == 0 ? [] : await AbandonedAsync(failing, cancellationToken);
         var holding = items.Where(item => IsOpen(item, AttentionKinds.FlowRemovalsHeld)).Select(item => item.SubjectId).Distinct().ToList();
         var held = holding.Count == 0 ? [] : await HeldRemovalsAsync(holding, cancellationToken);
+        var missing = items.Where(item => IsOpen(item, AttentionKinds.FlowTargetCalendarMissing)).Select(item => item.SubjectId).Distinct().ToList();
+        var calendars = missing.Count == 0 ? [] : await TargetCalendarsAsync(missing, cancellationToken);
         return items.ToDictionary(
             item => item.Id,
             item => new AttentionItemDescription(
@@ -104,7 +157,43 @@ internal sealed class FlowAttentionSubjects(CretFlowDbContext database, IRunRepo
                 null,
                 null,
                 FailedItems: IsOpen(item, AttentionKinds.FlowItemFailed) ? abandoned.GetValueOrDefault(item.SubjectId, []) : null,
-                HeldRemovals: IsOpen(item, AttentionKinds.FlowRemovalsHeld) ? held.GetValueOrDefault(item.SubjectId, []) : null));
+                HeldRemovals: IsOpen(item, AttentionKinds.FlowRemovalsHeld) ? held.GetValueOrDefault(item.SubjectId, []) : null,
+                TargetCalendar: IsOpen(item, AttentionKinds.FlowTargetCalendarMissing) ? calendars.GetValueOrDefault(item.SubjectId) : null));
+    }
+
+    // By flow: the action's calendar name (its calendarName setting) and connection, from the definition as it is now.
+    private async Task<Dictionary<Guid, TargetCalendar>> TargetCalendarsAsync(List<Guid> flowIds, CancellationToken cancellationToken)
+    {
+        var definitions = await _database.Flows.AsNoTracking()
+            .Where(flow => flowIds.Contains(flow.Id))
+            .Select(flow => new { flow.Id, flow.DefinitionJson })
+            .ToListAsync(cancellationToken);
+        var actions = definitions
+            .Select(flow => (flow.Id, Action: Action(flow.DefinitionJson)))
+            .Where(flow => flow.Action is not null)
+            .ToDictionary(flow => flow.Id, flow => flow.Action!);
+        var connectionIds = actions.Values.Select(action => action.ConnectionId).OfType<Guid>().Distinct().ToList();
+        var labels = await _database.Connections.AsNoTracking()
+            .Where(connection => connectionIds.Contains(connection.Id))
+            .ToDictionaryAsync(connection => connection.Id, connection => connection.Label, cancellationToken);
+        return actions.ToDictionary(
+            flow => flow.Key,
+            flow => new TargetCalendar(
+                flow.Value.Settings.ValueKind == System.Text.Json.JsonValueKind.Object && flow.Value.Settings.TryGetProperty("calendarName", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String ? name.GetString() : null,
+                flow.Value.ConnectionId,
+                flow.Value.ConnectionId is { } id ? labels.GetValueOrDefault(id) : null));
+    }
+
+    private FlowNode? Action(string definitionJson)
+    {
+        try
+        {
+            return FlowDefinition.FromJson(definitionJson).Nodes.FirstOrDefault(node => _catalogue.Find(node.Type)?.Kind is Connectors.Flows.NodeKind.Action);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool IsOpen(AttentionItem item, string kind) => item.IsOpen && item.Kind == kind;

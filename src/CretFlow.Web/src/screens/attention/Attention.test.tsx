@@ -101,6 +101,25 @@ const late = item({
   details: noDetails,
 });
 
+const calendarMissing = item({
+  id: '00000000-0000-0000-0000-0000000000a8',
+  kind: 'flow.targetCalendarMissing',
+  subject: { kind: 'flow', id: fabrikamFlow, label: 'Fabrikam to Clients' },
+  details: { ...noDetails, reason: 'targetCalendarMissing' },
+  action: flowAction('resumeFlow', fabrikamFlow),
+  actions: [flowAction('resumeFlow', fabrikamFlow)],
+  targetCalendar: { name: 'Clients', connectionId: googleId, connectionLabel: 'Fabrikam Google' },
+});
+
+const notRunnable = item({
+  id: '00000000-0000-0000-0000-0000000000a9',
+  kind: 'flow.definitionNotRunnable',
+  subject: { kind: 'flow', id: northwindFlow, label: 'Northwind Traders to Clients' },
+  details: { ...noDetails, reason: 'definitionNotRunnable' },
+  action: flowAction('resumeFlow', northwindFlow),
+  actions: [flowAction('resumeFlow', northwindFlow)],
+});
+
 const reauthorization = item({
   id: '00000000-0000-0000-0000-0000000000a5',
   kind: 'connection.reauthorizationRequired',
@@ -279,6 +298,24 @@ describe('Attention list', () => {
       body: 'Google refused further changes to the calendar because its usage limit was reached. CretFlow paused the flow: nothing is written to Google until you resume it.',
       next: 'Resume when Google accepts changes again. If the limit is still reached, the flow pauses again and this item comes back.',
       actions: ['Resume'],
+      href: `/flows/${northwindFlow}`,
+    },
+    {
+      name: 'render_TargetCalendarMissing_NamesTheCalendarAndConnectionAndOffersResumeAndTheFlow',
+      item: calendarMissing,
+      title: 'Fabrikam to Clients: target calendar missing',
+      body: 'The Google calendar Clients on the connection Fabrikam Google no longer exists. CretFlow paused the flow and wrote nothing elsewhere.',
+      next: 'Restore the calendar in Google, or open the flow to see what to do, then resume. If the calendar is still missing, the flow pauses again and this item comes back.',
+      actions: ['Resume', 'Open flow'],
+      href: `/flows/${fabrikamFlow}`,
+    },
+    {
+      name: 'render_DefinitionNotRunnable_SaysWhatToCorrectAndOffersResumeAndTheFlow',
+      item: notRunnable,
+      title: 'Northwind Traders to Clients: settings cannot run',
+      body: 'The flow’s saved settings cannot run, for example because a step they use no longer exists. CretFlow paused the flow after one failed run.',
+      next: 'Open the flow and correct its settings, then resume. If they still cannot run, the flow pauses again and this item comes back.',
+      actions: ['Resume', 'Open flow'],
       href: `/flows/${northwindFlow}`,
     },
     {
@@ -570,6 +607,8 @@ describe('Attention actions', () => {
   it.each([
     { name: 'retryItems_Clicked_PostsAtOnce', shown: failed, label: 'Retry now', path: `POST /api/flows/${fabrikamFlow}/retry-items/retry`, status: 204, done: 'CretFlow tries the events again at the flow’s next run.' },
     { name: 'resumeFlow_Clicked_PostsAtOnce', shown: quota, label: 'Resume', path: `POST /api/flows/${northwindFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
+    { name: 'resumeFlow_TargetCalendarMissing_PostsAtOnce', shown: calendarMissing, label: 'Resume', path: `POST /api/flows/${fabrikamFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
+    { name: 'resumeFlow_DefinitionNotRunnable_PostsAtOnce', shown: notRunnable, label: 'Resume', path: `POST /api/flows/${northwindFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
     { name: 'retryDeletion_Clicked_PostsAtOnce', shown: deletion, label: 'Retry', path: `POST /api/flows/${oldFlow}/deletion/retry`, status: 202, done: 'CretFlow is removing the remaining events again.' },
   ])('$name', async ({ shown, label, path, status, done }) => {
     // Arrange
@@ -1010,6 +1049,7 @@ describe('Flow page pause notice', () => {
   it.each([
     { name: 'resume_GoogleQuota_PostsResumeAtOnce', reason: 'googleQuota', label: 'Resume' },
     { name: 'resume_TargetCalendarMissing_PostsResumeAtOnce', reason: 'targetCalendarMissing', label: 'Try again' },
+    { name: 'resume_DefinitionNotRunnable_PostsResumeAtOnce', reason: 'definitionNotRunnable', label: 'Resume' },
   ])('$name', async ({ reason, label }) => {
     // Arrange
     flowServer(reason, { [`POST /api/flows/${contosoFlow}/resume`]: { status: 204 } });

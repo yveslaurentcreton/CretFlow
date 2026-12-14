@@ -179,6 +179,71 @@ public sealed class CalendarDetailReauthorizationTests : IDisposable
         Assert.Equal(FullRequired, Scopes(connection, "requiredScopes"));
     }
 
+    // S-046, the narrowing race: a flow saved at "full" after a re-authorization back to basic started, while the
+    // connection still grants Calendars.Read, would be left on a connection without it. The completion refuses to narrow
+    // the connection, naming the flow, before it redeems the code; the connection keeps Calendars.Read.
+    [Fact]
+    public async Task Reauthorization_WithCalendarDetailBasic_FlowSavedAtFullWhileItWasPending_IsRefusedAndKeepsCalendarsRead()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedWebAsync(browser, new { redirectChoice = "public", calendarDetail = "full" });
+        var definition = FlowSeed.Definition(connectionId, await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam"));
+        var flowId = await FlowSeed.FlowAsync(application, definition);
+        var started = await OAuthFlow.StartAsync(browser, connectionId, new { redirectChoice = "public", calendarDetail = "basic" });
+        FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full";
+        using var saved = await SaveAsync(browser, flowId, definition);
+        var code = _tokenEndpoint.SignIn(started.AuthorizationUrl);
+        var redemptionsBefore = _tokenEndpoint.Requests.Count(request => request.GrantType == "authorization_code");
+
+        // Act
+        (await OAuthFlow.CallbackAsync(browser, OAuthFlow.Query(code, started.State))).Dispose();
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(("failed", "fullDetailInUse"), (outcome.GetProperty("status").GetString(), outcome.GetProperty("reason").GetString()));
+        Assert.Contains("Contoso mirror", outcome.GetProperty("explanation").GetString(), StringComparison.Ordinal);
+        Assert.Equal(redemptionsBefore, _tokenEndpoint.Requests.Count(request => request.GrantType == "authorization_code"));
+        Assert.Equal("connected", connection.GetProperty("state").GetString());
+        Assert.Equal(FullRequired, Scopes(connection, "requiredScopes"));
+        Assert.Contains(Microsoft365Scopes.CalendarsRead, Scopes(connection, "grantedScopes"));
+    }
+
+    // The check at completion refuses only a narrowing: a re-authorization with new app details that keeps "full" while a
+    // flow reads the connection at "full" completes.
+    [Fact]
+    public async Task Reauthorization_WithNewAppDetailsKeepingFull_WhileAFlowAtFullReadsTheConnection_Completes()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await ConnectedWebAsync(browser, new { redirectChoice = "public", calendarDetail = "full" });
+        var definition = FlowSeed.Definition(connectionId, await FlowManagementSeed.GoogleWithTargetAsync(application, "Fabrikam"));
+        FlowSeed.NodeSettings(definition, "shape")["detailLevel"] = "full";
+        await FlowSeed.FlowAsync(application, definition);
+        _tokenEndpoint.ExpectSecret(WebClientId, "synthetic-client-secret-2");
+
+        // Act
+        var (started, redirect) = await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId, new
+        {
+            redirectChoice = "public",
+            calendarDetail = "full",
+            providerSettings = new { clientId = WebClientId, tenantId = TenantId, shape = "web" },
+            secret = "synthetic-client-secret-2",
+        });
+        redirect.Dispose();
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
+
+        // Assert
+        Assert.Equal("completed", outcome.GetProperty("status").GetString());
+        Assert.Equal("connected", connection.GetProperty("state").GetString());
+        Assert.Equal(FullRequired, Scopes(connection, "requiredScopes"));
+    }
+
     [Fact]
     public async Task Start_UnknownCalendarDetail_IsRefusedNamingTheField()
     {

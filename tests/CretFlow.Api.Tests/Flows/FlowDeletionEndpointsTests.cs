@@ -239,7 +239,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         await FlowManagementSeed.ChangeFlowAsync(application, flowId, flow => flow.Pause(PauseReason.GoogleQuota, _clock.GetUtcNow().UtcDateTime));
         await using (var scope = application.Services.CreateAsyncScope())
         {
-            await scope.ServiceProvider.GetRequiredService<FlowFailureAttention>().PausedAsync(flowId, PauseReason.GoogleQuota, _clock.GetUtcNow().UtcDateTime, TestContext.Current.CancellationToken);
+            await scope.ServiceProvider.GetRequiredService<FlowFailureAttention>().PausedAsync(flowId, PauseReason.GoogleQuota, lastSuccessAt: null, _clock.GetUtcNow().UtcDateTime, TestContext.Current.CancellationToken);
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 

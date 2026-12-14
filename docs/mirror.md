@@ -179,7 +179,8 @@ run, or when you disable the flow.
 
 You look at your Google calendar more often than at CretFlow, so a flow that
 has stopped mirroring says so there too. When a flow has been paused for the
-guard, for the usage limit or for its Microsoft 365 connection, or late, for
+guard, for the usage limit, for its Microsoft 365 connection or for settings
+that cannot run, or late, for
 longer than its marker delay (30 minutes by default), CretFlow puts one
 all-day event on today in the flow's Google calendar, titled
 `[!] CretFlow: Contoso mirror stopped` with the flow's name. Its description
@@ -208,6 +209,45 @@ free, so it does not make you busy; and tagged as this flow's marker.
 Switch the marker off, or change its delay (5 to 1,440 minutes), in the
 flow's settings under **Google calendar**.
 
+## When a connection or the calendar is gone
+
+Before every run CretFlow gets access for both connections. When either one
+must be signed in again, the flow pauses ("Paused: connection needs
+re-authorization") without a request to Microsoft 365 or Google, and the
+connection's attention item is the only one, however many flows use it.
+While it waits, CretFlow sends no token request for that connection and
+runs none of its flows; the flows keep their position in the calendar, their
+mirrors and the appointments still to try again. Within seconds of the
+re-authorization the flows run again and continue where they stopped,
+without a second mirror of any event. When the provider only fails to answer
+for a while, the run fails, nothing pauses, and the next run tries again.
+
+When the target calendar is deleted in Google, the flow pauses with one
+attention item that names the calendar and the Google connection, and writes
+nowhere else. Resuming closes the item and tries again; a run that still
+misses the calendar pauses the flow again and opens the same item again,
+with the time it was first seen.
+
+A Microsoft 365 or Google answer that keeps refusing access although the
+connection holds a valid sign-in (a repeated `401` or a `403`) fails each
+run without pausing: the activity shows each failed run, and the flow shows
+as late after three intervals. Each such run
+costs one or two requests to the provider and, for a repeated `401`, one
+token request, and it is kept in the activity like any other run. Check in
+Microsoft 365 or Google that the signed-in account can still read the
+calendar (for the source) or write to it (for the target), then
+re-authorize the connection on **Connections**. Disable the flow if the
+access stays refused for a while; it then makes no requests at all.
+
+When both connections of a flow must be signed in again, the flow names the
+Microsoft 365 connection first. Once that one is signed in again, the flow
+names the Google connection until it is signed in again too.
+
+A flow that you disable while it is paused for a missing calendar, a
+definition that cannot run or the usage limit keeps its attention item, and
+you can still answer it: resuming closes the item and leaves the flow
+disabled, and the next run after you enable it tries again.
+
 ## Deleting a flow
 
 **Delete** on the flow page asks first what happens to the flow's events on
@@ -221,7 +261,6 @@ flow's attention item like a removal of its events. A flow whose Google
 connection must be signed in again cannot remove its marker; deleted with
 **Keep**, it leaves the marker on the calendar, and you delete that event in
 Google Calendar yourself.
-
 ## When an appointment fails
 
 An appointment that could not be read or written is tried again at a later

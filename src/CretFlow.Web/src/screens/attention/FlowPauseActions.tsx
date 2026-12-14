@@ -20,7 +20,8 @@ type Props = {
 };
 
 // The actions of a paused flow's notice on the flow page, the same as the attention list's (S-051): "Remove them" and
-// "Keep them" for held removals, with the same confirmation, and "Resume" after Google's usage limit; "Try again" for a
+// "Keep them" for held removals, with the same confirmation, and "Resume" after Google's usage limit or settings that
+// could not run (S-046); "Try again" for a
 // missing target calendar once another is chosen. Other pauses have no action here.
 export function FlowPauseActions({ flowId, flowName, reason, busy, disabled, onAct, onGone, onSessionEnded }: Props) {
   const [dialog, setDialog] = useState<{ choice: HeldChoice; opener: HTMLElement | null } | null>(null);
@@ -59,11 +60,12 @@ export function FlowPauseActions({ flowId, flowName, reason, busy, disabled, onA
         </div>
       );
     case 'googleQuota':
+    case 'definitionNotRunnable':
     case 'targetCalendarMissing':
       return (
         <button type="button" className="btn sm primary" disabled={disabled} onClick={() => onAct('resumeFlow', null)}>
-          {spin('resumeFlow') ?? <Icon name={reason === 'googleQuota' ? 'play' : 'refresh'} size="xs" />}
-          {t(reason === 'googleQuota' ? 'attention.action.resumeFlow' : 'flows.pause.tryAgain')}
+          {spin('resumeFlow') ?? <Icon name={reason === 'targetCalendarMissing' ? 'refresh' : 'play'} size="xs" />}
+          {t(reason === 'targetCalendarMissing' ? 'flows.pause.tryAgain' : 'attention.action.resumeFlow')}
         </button>
       );
     default:

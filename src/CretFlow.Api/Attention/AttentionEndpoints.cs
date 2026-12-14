@@ -59,6 +59,7 @@ internal static class AttentionEndpoints
             Actions = [.. (details.Actions ?? (details.Action is { } only ? [only] : [])).Select(action => Action(item, action))],
             FailedItems = described.Description?.FailedItems?.Select(failed => new ListAttentionItemsResponse.FailedItem(failed.ErrorCode, failed.EventStartUtc)).ToList(),
             HeldRemovals = described.Description?.HeldRemovals,
+            TargetCalendar = described.Description?.TargetCalendar,
         };
     }
 
@@ -99,6 +100,9 @@ internal sealed record ListAttentionItemsResponse(IReadOnlyList<ListAttentionIte
 
         // For flow.removalsHeld while it is open: the held links by series, with their starts and recorded titles.
         public IReadOnlyList<HeldRemovalGroup>? HeldRemovals { get; init; }
+
+        // For flow.targetCalendarMissing while it is open: the calendar's name and the Google connection.
+        public TargetCalendar? TargetCalendar { get; init; }
     }
 
     internal sealed record Subject(string Kind, Guid Id, string? Label);

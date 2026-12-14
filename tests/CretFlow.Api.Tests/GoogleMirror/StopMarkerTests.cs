@@ -47,6 +47,21 @@ public sealed class StopMarkerTests
         Assert.All(world.Google.Requests.Where(request => request.Method != HttpMethod.Get), request => Assert.Contains("sendUpdates=none", request.Address.Query, StringComparison.Ordinal));
     }
 
+    // A flow paused because its definition cannot run is stopped too (S-046), and says so.
+    [Fact]
+    public async Task Check_FlowPausedForADefinitionThatCannotRun_MarkerSaysItsSettingsCannotRun()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.DefinitionNotRunnable);
+
+        // Act
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+
+        // Assert
+        Assert.Contains("settings can no longer run", Assert.Single(world.VisibleMarkers()).Description, StringComparison.Ordinal);
+    }
+
     // The flow's reminder option does not reach the marker.
     [Fact]
     public async Task Check_FlowWithCalendarDefaultReminders_MarkerStillHasNoReminder()
@@ -166,8 +181,9 @@ public sealed class StopMarkerTests
         await world.World.ChangeFlowAsync(otherFlow, flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
         await FlowManagementSeed.RequireReauthorizationAsync(world.World.Application, world.SourceId);
         await FlowManagementSeed.RequireReauthorizationAsync(world.World.Application, otherSource);
-        await world.PauseAsync(PauseReason.SourceReauthorization);
-        await world.PauseAsync(PauseReason.SourceReauthorization, otherFlow);
+        await world.RunExpectingAsync(RunOutcome.Paused);
+        Assert.Equal(RunOutcome.Paused, Assert.IsType<RunExecution.Finished>(await world.World.RunAsync(otherFlow)).Outcome);
+        Assert.Equal(PauseReason.SourceReauthorization, (await world.World.FlowAsync(otherFlow)).PauseReason);
 
         // Act
         await world.CheckAfterAsync(TimeSpan.FromMinutes(31));

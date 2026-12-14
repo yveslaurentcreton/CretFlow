@@ -93,7 +93,7 @@ public sealed class RunRecordTests : IDisposable
     }
 
     [Fact]
-    public async Task Execute_DefinitionWithANodeTypeThatIsGone_RecordsAFailedRunAndReadsNothing()
+    public async Task Execute_DefinitionWithANodeTypeThatIsGone_RecordsAFailedRunReadsNothingAndPausesTheFlow()
     {
         // Arrange
         var definition = RunWorld.Definition();
@@ -108,7 +108,8 @@ public sealed class RunRecordTests : IDisposable
         Assert.Equal(RunOutcome.Failed, result.Outcome);
         Assert.Equal(RunNotes.DefinitionNotRunnable, Assert.Single(await _world.RunsAsync(flowId)).Note);
         Assert.Empty(_world.Source.Reads);
-        Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.DefinitionNotRunnable), (flow.State, flow.PauseReason));
     }
 
     [Fact]
