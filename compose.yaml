@@ -9,7 +9,8 @@ name: cretflow
 
 services:
   cretflow:
-    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0
+    # Release Please sets this tag to the version of each release.
+    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0 # x-release-please-version
     # A fixed name, so `docker logs cretflow` shows the setup code of the first start.
     container_name: cretflow
     restart: unless-stopped

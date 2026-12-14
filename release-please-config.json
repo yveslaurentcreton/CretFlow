@@ -8,7 +8,8 @@
   "include-v-in-tag": true,
   "packages": {
     ".": {
-      "package-name": "cretflow"
+      "package-name": "cretflow",
+      "extra-files": ["compose.yaml", "docs/installation.md"]
     }
   }
 }

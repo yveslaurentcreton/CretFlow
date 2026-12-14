@@ -8,8 +8,8 @@ setup code from the container log.
 
 - Docker Engine with the Compose plugin (`docker compose`). These steps were
   run with Docker 29.9 and Docker Compose 5.6.
-- While no image is published: Git and the Buildx plugin (`docker buildx`),
-  to build the image yourself; see [The image](#the-image).
+- Only to build the image yourself: Git and the Buildx plugin
+  (`docker buildx`); see [Build the image yourself](#build-the-image-yourself).
 - A Linux machine on `amd64` (x86-64) or `arm64`. On Windows and macOS, run
   CretFlow in Docker Desktop or another runtime for Linux containers.
 - A local disk for the data; see [Keep the data on a local disk](#keep-the-data-on-a-local-disk).
@@ -18,13 +18,16 @@ setup code from the container log.
 
 The image is `ghcr.io/yveslaurentcreton/cretflow`, tagged with the version,
 for example `ghcr.io/yveslaurentcreton/cretflow:0.1.0`. One tag serves both
-`amd64` and `arm64`.
-
-The image is not published yet. It will be available with the first
-pre-release. Until then, build it yourself from the repository, as below.
+`amd64` and `arm64`, and pulling it needs no login. Each release publishes
+its version; the
+[releases](https://github.com/yveslaurentcreton/CretFlow/releases) list them
+with what changed. No tag such as `latest` is published: `compose.yaml` names
+the version, and you move to a newer one when you choose to
+([Upgrade](upgrade.md)).
 
 ### Build the image yourself
 
+To run code that is not released yet, build the image from the repository.
 These commands put the code in the directory `CretFlow` in your home
 directory and build the image `cretflow:local` from it:
 
@@ -43,7 +46,7 @@ Then follow [Start CretFlow](#start-cretflow). Its step 2 replaces this line
 of `compose.yaml`
 
 ```yaml
-    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0
+    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0 # x-release-please-version
 ```
 
 with
@@ -81,9 +84,19 @@ code has upgraded
 
 ## Start CretFlow
 
-1. Create a directory for CretFlow, copy [`compose.yaml`](../compose.yaml)
-   from the repository into it, and go there. With the clone from
-   [Build the image yourself](#build-the-image-yourself):
+1. Create a directory for CretFlow, put [`compose.yaml`](../compose.yaml)
+   of the version you install into it, and go there. The `compose.yaml` of a
+   release names that release's image; these commands download the one of
+   the release this page belongs to:
+
+   ```sh
+   mkdir ~/cretflow-run
+   cd ~/cretflow-run
+   curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.1.0/compose.yaml # x-release-please-version
+   ```
+
+   With the clone from [Build the image yourself](#build-the-image-yourself),
+   copy it from there instead:
 
    ```sh
    mkdir ~/cretflow-run
@@ -102,9 +115,10 @@ code has upgraded
    docker compose up -d --wait
    ```
 
-   The command returns once CretFlow answers its health check. The first
-   start creates the database in the volume `cretflow_cretflow-data` and the
-   key ring in the volume `cretflow_cretflow-keys`.
+   The command pulls the image the first time and returns once CretFlow
+   answers its health check. The first start creates the database in the
+   volume `cretflow_cretflow-data` and the key ring in the volume
+   `cretflow_cretflow-keys`.
 4. Read the setup code from the container log:
 
    ```sh
@@ -194,7 +208,8 @@ curl http://localhost:8080/readyz
 `Healthy` while the process runs. `/readyz` answers
 `{"status":"Healthy","failedChecks":[]}` when the database is reachable, its
 schema is up to date and this container holds the instance lease; otherwise it
-answers with status 503 and names the failed checks.
+answers with status 503 and names the failed checks. **Settings** in CretFlow
+shows the version, the same as the image's tag.
 
 CretFlow writes its logs as JSON lines to standard output:
 

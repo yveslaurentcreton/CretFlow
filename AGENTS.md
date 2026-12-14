@@ -114,7 +114,22 @@ the checks run once per commit, and releases only after they pass.
   creates the tag `v<version>` and the GitHub release, and the archive that was
   checked is copied unchanged to `ghcr.io/yveslaurentcreton/cretflow:<version>`.
   The job summary records its digest. Only the version tag is published; no
-  `latest` tag.
+  `latest` tag. The publish job then pulls the image's manifest without a
+  login and fails while the package is private: only the owner can make it
+  public, in the package settings on GitHub.
+- Running the jobs of a release commit again is safe: the Release Please job
+  accepts the release that an earlier attempt created at that commit, and the
+  publish job leaves an image alone that has the same digest, and refuses to
+  move a tag that has another.
+- Release Please also sets the version in the lines marked
+  `x-release-please-version` in `compose.yaml` and `docs/installation.md`
+  (`extra-files` in `release-please-config.json`). For a YAML file it also
+  sets a top-level `version` key and then writes the whole file anew, without
+  its comments: `compose.yaml` has no such key, keep it so.
+- The image build sets the title, description, source, licence and version
+  as annotations of the image index too, because the registry reads a
+  multi-platform image's description from there; keep them equal to the
+  Dockerfile's labels.
 - Every action is pinned to a full commit SHA with its version in a comment;
   jobs use the token GitHub provides with the least permissions, and no other
   secret.
