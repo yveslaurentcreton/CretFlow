@@ -35,10 +35,14 @@ internal sealed record FlowConnections(Guid? SourceConnectionId, Guid? TargetCon
     public const string Target = "targetConnection";
     public const string Calendar = "targetCalendar";
 
-    public static FlowConnections Of(FlowDefinition definition, NodeTypeCatalogue catalogue)
+    // The stored definition is read with the saved one as its counterpart: a stored trigger or action whose node type is
+    // gone (a definition that cannot run, S-046) is found by the id of the counterpart's node of that kind, so that the
+    // owner can correct the definition while its connections stay fixed. Only a node of an unknown type is taken that
+    // way; one of a known type is never matched by id.
+    public static FlowConnections Of(FlowDefinition definition, NodeTypeCatalogue catalogue, FlowDefinition? counterpart = null)
     {
-        var trigger = definition.Nodes.FirstOrDefault(node => catalogue.Find(node.Type)?.Kind is NodeKind.Trigger);
-        var action = definition.Nodes.FirstOrDefault(node => catalogue.Find(node.Type)?.Kind is NodeKind.Action);
+        var trigger = NodeOf(definition, catalogue, NodeKind.Trigger, counterpart);
+        var action = NodeOf(definition, catalogue, NodeKind.Action, counterpart);
         var calendar = action?.Settings is { ValueKind: System.Text.Json.JsonValueKind.Object } settings
             && settings.TryGetProperty(GoogleCalendarMirrorSettings.CalendarIdName, out var value)
             && value.ValueKind is System.Text.Json.JsonValueKind.String
@@ -46,6 +50,12 @@ internal sealed record FlowConnections(Guid? SourceConnectionId, Guid? TargetCon
                 : null;
         return new FlowConnections(trigger?.ConnectionId, action?.ConnectionId, calendar);
     }
+
+    private static FlowNode? NodeOf(FlowDefinition definition, NodeTypeCatalogue catalogue, NodeKind kind, FlowDefinition? counterpart) =>
+        definition.Nodes.FirstOrDefault(node => catalogue.Find(node.Type)?.Kind == kind)
+        ?? (counterpart?.Nodes.FirstOrDefault(node => catalogue.Find(node.Type)?.Kind == kind) is { } match
+            ? definition.Nodes.FirstOrDefault(node => node.Id == match.Id && catalogue.Find(node.Type) is null)
+            : null);
 
     // What differs in other, by the names the 409 answer gives; empty when nothing does.
     public IReadOnlyList<string> Changed(FlowConnections other)

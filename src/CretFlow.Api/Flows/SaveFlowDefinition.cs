@@ -106,7 +106,7 @@ internal sealed partial class SaveFlowDefinition(
             return new SaveFlowDefinitionOutcome.VersionChanged(flow.DefinitionVersion);
         }
 
-        var changed = FlowConnections.Of(flow.Definition, _catalogue).Changed(FlowConnections.Of(definition, _catalogue));
+        var changed = FlowConnections.Of(flow.Definition, _catalogue, counterpart: definition).Changed(FlowConnections.Of(definition, _catalogue));
         if (changed.Count > 0)
         {
             if (!_progress.TryStart(id))

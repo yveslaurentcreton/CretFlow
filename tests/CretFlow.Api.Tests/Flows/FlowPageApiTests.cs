@@ -358,6 +358,42 @@ public sealed class FlowPageApiTests : IDisposable
         Assert.True(JsonNode.DeepEquals(definition, JsonNode.Parse(flow.GetProperty("definition").GetRawText())));
     }
 
+    // A flow whose stored trigger or action is of a node type that is gone (paused because its definition cannot run,
+    // S-046) can still be corrected with the same connections and calendar; its connections stay fixed.
+    [Theory]
+    [InlineData("microsoft365.calendar.changes", "nothing", HttpStatusCode.OK)]
+    [InlineData("google.calendar.mirror", "nothing", HttpStatusCode.OK)]
+    [InlineData("google.calendar.mirror", "targetConnection", HttpStatusCode.Conflict)]
+    [InlineData("microsoft365.calendar.changes", "sourceConnection", HttpStatusCode.Conflict)]
+    public async Task Save_StoredNodeTypeGone_CorrectsTheDefinitionButKeepsTheConnectionsFixed(string goneType, string change, HttpStatusCode expected)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, definition) = await FlowSeed.MirrorAsync(application);
+        await MirrorAsync(application, flowId, "activeLink");
+        await using (var scope = application.Services.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<CretFlowDbContext>();
+            var flow = await database.Flows.SingleAsync(candidate => candidate.Id == flowId, TestContext.Current.CancellationToken);
+            var entry = database.Entry(flow).Property(candidate => candidate.DefinitionJson);
+            entry.CurrentValue = entry.CurrentValue.Replace($"\"{goneType}\"", "\"retired.node.type\"", StringComparison.Ordinal);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await ChangeAsync(application, definition, change);
+
+        // Act
+        using var response = await FlowDefinitionEndpointsTests.SaveAsync(browser, flowId, definition, expectedVersion: 1);
+
+        // Assert
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.Conflict)
+        {
+            Assert.Equal([change], (await FlowManagementSeed.JsonAsync(response)).GetProperty("changed").EnumerateArray().Select(name => name.GetString()));
+        }
+    }
+
     // A run in progress may be writing its first mirror: a change of the connections waits for it to end. A save of
     // the other settings does not.
     [Fact]
