@@ -94,6 +94,13 @@ const deletion = item({
   actions: [flowAction('retryDeletion', oldFlow), flowAction('keepRemaining', oldFlow)],
 });
 
+const late = item({
+  id: '00000000-0000-0000-0000-0000000000a7',
+  kind: 'flow.late',
+  subject: { kind: 'flow', id: northwindFlow, label: 'Northwind Traders to Clients' },
+  details: noDetails,
+});
+
 const reauthorization = item({
   id: '00000000-0000-0000-0000-0000000000a5',
   kind: 'connection.reauthorizationRequired',
@@ -340,6 +347,21 @@ describe('Attention list', () => {
     expect(button(row(page, /client secret/), 'Update secret').getAttribute('href')).toBe(`/connections/${contosoId}?secret=1`);
     expect(row(page, /re-authorization/).querySelector('.attention-meta code')?.textContent).toBe('AADSTS700082');
     expect([...row(page, /re-authorization/).querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent)).toContain('The authorization expired or was revoked.');
+  });
+
+  it('render_LateFlow_SaysSoInItsOwnWordsAndOffersOnlyItsFlow', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(late) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const lateRow = row(page, /no successful run for over an hour/);
+    expect(lateRow.textContent).toContain('Northwind Traders to Clients');
+    expect(lateRow.textContent).toContain('closes by itself after the next successful run');
+    expect(lateRow.querySelector('.attention-meta code')).toBeNull();
+    expect(buttons(lateRow)).toEqual(['Open flow']);
   });
 
   it('render_UnknownKind_ShowsItsKindAsAReference', async () => {

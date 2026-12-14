@@ -27,6 +27,7 @@ export const flowKinds = {
   itemFailed: 'flow.itemFailed',
   googleUsageLimit: 'flow.googleUsageLimit',
   deletionIncomplete: 'flow.deletionIncomplete',
+  late: 'flow.late',
 } as const;
 
 const reasons: Record<string, MessageKey> = {
@@ -127,9 +128,25 @@ export function describeItem(item: AttentionItem): Described {
         tone: 'warn',
         icon: 'trash',
         title: title(item, 'attention.flow.deletionIncomplete.title'),
-        body: [count === 1 ? t('attention.flow.deletionIncomplete.bodyOne') : t('attention.flow.deletionIncomplete.body', { count: count ?? 0 })],
+        body: [
+          count === 0
+            ? t('attention.flow.deletionIncomplete.bodyMarker')
+            : count === 1
+              ? t('attention.flow.deletionIncomplete.bodyOne')
+              : t('attention.flow.deletionIncomplete.body', { count: count ?? 0 }),
+        ],
         next: t('attention.flow.deletionIncomplete.next'),
         code: item.details.reason,
+        known: true,
+      };
+    case flowKinds.late:
+      return {
+        tone: 'danger',
+        icon: 'clock',
+        title: title(item, 'attention.flow.late.title'),
+        body: [t('attention.flow.late.body')],
+        next: t('attention.flow.late.next'),
+        code: null,
         known: true,
       };
     case 'connection.reauthorizationRequired':
