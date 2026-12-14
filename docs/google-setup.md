@@ -384,6 +384,8 @@ a dialog:
   **Create another calendar**: "The new calendar replaces the current target."
 
 A deleted calendar stays in that list until CretFlow notices that it is gone.
+A new target applies to flows created afterwards; a flow keeps the calendar it
+was created with.
 
 ## Re-authorization
 

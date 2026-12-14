@@ -319,7 +319,7 @@ describe('runs', () => {
     ['sourceReauthorization', 'The Microsoft 365 connection must be signed in again. The flow is paused until then: open Connections.'],
     ['targetReauthorization', 'The Google connection must be signed in again. The flow is paused until then: open Connections.'],
     ['googleQuota', 'Google Calendar’s usage limit was reached. The flow is paused and does not resume by itself: open the flow to see what to do.'],
-    ['targetCalendarMissing', 'The Google calendar this flow writes to no longer exists. The flow is paused: open the flow to choose a calendar.'],
+    ['targetCalendarMissing', 'The Google calendar this flow writes to no longer exists. The flow is paused: restore the calendar in Google and resume the flow, or delete the flow and create a new one for another calendar.'],
     [null, 'The run paused the flow. Open the flow to see why.'],
   ])('runExplanation_RunPausedWithTheNote%s_SaysWhyAndWhatToDo', (note, expected) => {
     // Act

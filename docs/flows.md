@@ -88,8 +88,9 @@ otherwise.
   already, CretFlow says so; try again a minute later.
 - A paused flow shows the reason and, where CretFlow can resolve it from
   here, the action: **Re-authorize** for a connection that must be signed in
-  again; **Choose a calendar** and then **Try again** for a missing target
-  calendar; **Remove them** and **Keep them** for removals held by the
+  again; **Try again** for a missing target calendar, once you have restored
+  it in Google (to mirror into another calendar, delete the flow and create a
+  new one); **Remove them** and **Keep them** for removals held by the
   mass-deletion guard, with the same confirmation as on the Overview; and
   **Resume** after Google's usage limit or after settings that could not run.
 - A flow paused because one of its connections must be signed in again
@@ -120,13 +121,18 @@ is read again every 30 seconds.
 
 | Item | What you can do |
 | --- | --- |
-| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. When the held events changed while the dialog was open, it shows the new ones and asks again. While the flow is not paused for them (for example disabled), neither is offered. |
+| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. When the held events changed while the dialog was open, it shows the new ones and asks again. |
 | Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
 | Events left on Google | The daily check found more events tagged as this flow's mirrors without a link than the guard allows, and removed none. There is no button: delete the ones you do not need in Google Calendar, and the next check that finds no more than the limit removes the rest and closes the item. |
 | Connection needs re-authorization | **Re-authorize** opens the connection's sign-in. |
 | Client secret expires | **Update secret** opens the connection's secret. |
+
+An open item can always be answered, also while its flow is disabled or paused
+for another reason: the item says so, your answer is taken at once and applied
+when the flow runs again, and the flow stays disabled or paused. The flow page
+shows such an item with the same buttons.
 
 An item of a kind this version does not describe is shown with its subject,
 its times and its code, and a link to its flow or connection. An item you
