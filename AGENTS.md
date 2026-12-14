@@ -279,7 +279,13 @@ CRETFLOW_TEST_DIR=/dev/shm dotnet test
 A test that searches the bytes on disk (the database, its `-wal` file and
 the rest of the data directory) reads them with `DataFiles.Read`, which holds
 a read transaction while it lists and reads, so no checkpoint deletes or
-empties a listed file in between.
+empties a listed file in between. Between two searches nothing holds the
+files: `TestDirectory.Dispose` in any parallel test clears every connection
+pool, and the close of the last connection checkpoints the log. A test that
+needs a reader's hold searches while the reader still holds its snapshot, and
+a test that proves its own checkpoint keeps a connection of its own open that
+has read the database, so that no close checkpoints in its place
+(`ActivityRetentionTests`).
 
 ## Access
 

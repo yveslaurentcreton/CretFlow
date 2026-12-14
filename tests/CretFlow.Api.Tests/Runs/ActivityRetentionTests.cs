@@ -5,6 +5,7 @@ using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Api.Tests.Flows;
 using CretFlow.Connectors.Flows;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -475,12 +476,13 @@ public sealed class ActivityRetentionTests : IDisposable
     }
 
     // The same while the application keeps running: the job ends with a checkpoint that empties the write-ahead log, so
-    // neither the database file nor the log keeps an earlier copy of a page.
+    // neither the database file nor the log keeps an earlier copy of a page. The guard makes that checkpoint the only one.
     [Fact]
     public async Task Retention_WhileTheApplicationRuns_LeavesNoClearedOrDeletedTextInTheDatabaseOrItsLog()
     {
         // Arrange
         await StoreRemovedClearedAndKeptRunsAsync();
+        using var guard = NoCheckpointOnClose();
 
         // Act
         await ShapedFlow.ApplyRetentionAsync(_world);
@@ -491,28 +493,34 @@ public sealed class ActivityRetentionTests : IDisposable
     }
 
     // A reader that holds an old snapshot keeps the checkpoint from emptying the log: the job neither fails nor waits for
-    // it, and its next run empties the log.
+    // it, and its next run empties the log. Two things make the reader's hold certain rather than likely: its snapshot
+    // is shown to hold the removed text, so it began before the job deleted anything; and the files are searched while it
+    // still holds that snapshot, because once it has closed, the close of the last connection checkpoints the log in the
+    // job's place (a parallel test's pool clear closes this application's idle connections at any moment).
     [Fact]
     public async Task Retention_ReaderHoldingAnOldSnapshot_DoesNotFailOrBlockTheJobAndTheNextRunEmptiesTheLog()
     {
         // Arrange
         await StoreRemovedClearedAndKeptRunsAsync();
-        var reader = SqliteFile.Open(_world.Directory.DatabasePath);
-        SqliteFile.Execute(reader, "BEGIN; SELECT COUNT(*) FROM RunItems;");
+        using var guard = NoCheckpointOnClose();
+        using var reader = SqliteFile.Open(_world.Directory.DatabasePath);
+        using var snapshot = reader.BeginTransaction(deferred: true);
+        var removedInTheSnapshot = CountTitles(reader, snapshot, Removable("Removed", 1));
 
         // Act
         var job = ShapedFlow.ApplyRetentionAsync(_world);
         var finished = await Task.WhenAny(job, Task.Delay(Eventually.Timeout, TestContext.Current.CancellationToken)) == job;
-        SqliteFile.Execute(reader, "COMMIT;");
+        var whileTheReaderHeld = finished && DataFiles.Read(_world.Directory).Any(file => StoredContent.Contains(file, Removable("Removed", 1)));
+        snapshot.Commit();
         reader.Dispose();
         await job;
-        var afterTheReader = DataFiles.Read(_world.Directory).Any(file => StoredContent.Contains(file, Removable("Removed", 1)));
         await ShapedFlow.ApplyRetentionAsync(_world);
 
         // Assert
+        Assert.True(removedInTheSnapshot == 1, "The reader's snapshot did not hold the removed run, so the test proves nothing.");
         Assert.True(finished, "The job waited for the reader.");
         Assert.Empty(await _world.ItemsAsync(_removed));
-        Assert.True(afterTheReader, "The reader did not hold the log, so the test proves nothing.");
+        Assert.True(whileTheReaderHeld, "The reader did not hold the log, so the test proves nothing.");
         Assert.Contains(_world.Application.Logs.Entries, entry => entry.Message.Contains("a reader kept the write-ahead log", StringComparison.Ordinal));
         AssertNoRemovedText(DataFiles.Read(_world.Directory));
     }
@@ -536,6 +544,26 @@ public sealed class ActivityRetentionTests : IDisposable
     }
 
     private static string Removable(string kind, int number) => $"{kind} {number:D2} {Subject}";
+
+    // A connection of the test's own, outside the pool, that has read the database. While it is open no other connection
+    // is the last one, so none checkpoints the write-ahead log when it closes, as one does when TestDirectory.Dispose in a
+    // parallel test clears every pool. It holds no read transaction and so no read mark: the job's checkpoint can still
+    // empty the log, and only that checkpoint can.
+    private SqliteConnection NoCheckpointOnClose()
+    {
+        var connection = SqliteFile.Open(_world.Directory.DatabasePath);
+        SqliteFile.Execute(connection, "SELECT COUNT(*) FROM sqlite_master;");
+        return connection;
+    }
+
+    private static long CountTitles(SqliteConnection connection, SqliteTransaction transaction, string title)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM RunItems WHERE Title = $title";
+        command.Parameters.AddWithValue("$title", title);
+        return (long)command.ExecuteScalar()!;
+    }
 
     // Three runs of RemovableEvents events each: one past the run retention, one past the title retention, one kept; then a
     // checkpoint, as after days of running, so the texts are in the database file itself and not only in the log.
