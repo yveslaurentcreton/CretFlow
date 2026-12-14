@@ -1,8 +1,7 @@
 # Security policy
 
-CretFlow is in early development and has no release yet. Security reports are
-welcome and handled with care, within the limits of a single-maintainer
-project.
+CretFlow is in early development. Security reports are welcome and handled
+with care, within the limits of a single-maintainer project.
 
 ## Reporting a vulnerability
 

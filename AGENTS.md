@@ -123,7 +123,9 @@ the checks run once per commit, and releases only after they pass.
   move a tag that has another.
 - Release Please also sets the version in the lines marked
   `x-release-please-version` in `compose.yaml` and `docs/installation.md`
-  (`extra-files` in `release-please-config.json`).
+  (`extra-files` in `release-please-config.json`). For a YAML file it also
+  sets a top-level `version` key and then writes the whole file anew, without
+  its comments: `compose.yaml` has no such key, keep it so.
 - The image build sets the title, description, source, licence and version
   as annotations of the image index too, because the registry reads a
   multi-platform image's description from there; keep them equal to the

@@ -116,8 +116,9 @@ code has upgraded
    ```
 
    The command pulls the image the first time and returns once CretFlow
-   answers its health check. The first start creates the database in the volume `cretflow_cretflow-data` and the
-   key ring in the volume `cretflow_cretflow-keys`.
+   answers its health check. The first start creates the database in the
+   volume `cretflow_cretflow-data` and the key ring in the volume
+   `cretflow_cretflow-keys`.
 4. Read the setup code from the container log:
 
    ```sh
