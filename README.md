@@ -7,9 +7,11 @@ between the systems a freelance consultant works in. Its first flow mirrors
 a Microsoft 365 calendar into a Google calendar, so that the appointments of
 every client show up in one place.
 
-CretFlow is in early development. There is no release yet, and no published
-image: [Installation](docs/installation.md#the-image) builds the image from
-this repository. The current version runs as a container with its owner
+CretFlow is in early development. Each release publishes the image
+`ghcr.io/yveslaurentcreton/cretflow:<version>` for `amd64` and `arm64`; the
+[releases](https://github.com/yveslaurentcreton/CretFlow/releases) list the
+versions and what changed, and [Installation](docs/installation.md) starts
+CretFlow with Docker Compose. The current version runs as a container with its owner
 account, sign-in, connections to Microsoft 365 and Google, and flows that
 mirror a Microsoft 365 calendar into a Google calendar. The **Activity** page
 shows every run and what it changed in Google.

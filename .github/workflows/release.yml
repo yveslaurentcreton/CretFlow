@@ -10,11 +10,14 @@
 #    v<version> and the GitHub release for it. Then, for every commit, it
 #    opens or updates the release pull request from the Conventional Commits
 #    since the last release. That pull request is opened with the built-in
-#    token, so it runs no workflow itself; its merge is checked here.
+#    token, so it runs no workflow itself; its merge is checked here. When an
+#    earlier attempt of this commit created the release already, the job
+#    accepts that release, so that running the jobs again publishes the image.
 # 3. publish: after a release, copies the image archive that the checks used,
 #    both platforms and unchanged, to ghcr.io/yveslaurentcreton/cretflow:<version>,
 #    and records its digest in the job summary. Only the exact version tag is
-#    published; no tag such as `latest` moves.
+#    published; no tag such as `latest` moves. Then it checks that the image
+#    can be pulled without a login, which fails while the package is private.
 #
 # Each job holds only the permissions it needs, from the token GitHub
 # provides; no other secret is used. Actions are pinned to full commit SHAs.
@@ -55,36 +58,56 @@ jobs:
       pull-requests: write # the release pull request
       issues: write # the labels of the release pull request
     outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      version: ${{ steps.release.outputs.version }}
-      tag: ${{ steps.release.outputs.tag_name }}
+      created: ${{ steps.check.outputs.created }}
+      version: ${{ steps.check.outputs.version }}
     steps:
       # Only the merge of a release pull request creates a release, so a
-      # release always belongs to a commit whose checks passed above.
+      # release always belongs to a commit whose checks passed above. The
+      # outputs of the root package (".") carry no prefix: release_created,
+      # version, sha.
       - name: Create the release
         id: release
         if: needs.ci.outputs.release == 'true'
+        # When an earlier attempt created the release already, this step
+        # fails on the existing tag or creates nothing; the next step then
+        # finds that release.
+        continue-on-error: true
         uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           skip-github-pull-request: true
+      # A run again of this commit (all jobs, or this job) finds the release
+      # of an earlier attempt and publishes the image for it, so a release is
+      # never left without its image.
       - name: Check the release
+        id: check
         if: needs.ci.outputs.release == 'true'
         env:
           CREATED: ${{ steps.release.outputs.release_created }}
           RELEASED: ${{ steps.release.outputs.version }}
           RELEASED_SHA: ${{ steps.release.outputs.sha }}
           BUILT: ${{ needs.ci.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "$CREATED" != true ]; then
-            echo "::error::This commit changes the version to $BUILT, but Release Please created no release."
-            exit 1
+          if [ "$CREATED" = true ]; then
+            if [ "$RELEASED" != "$BUILT" ] || [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
+              echo "::error::Release Please released $RELEASED at $RELEASED_SHA; the image was built as $BUILT at $GITHUB_SHA."
+              exit 1
+            fi
+            echo "Released v$RELEASED at $GITHUB_SHA."
+          else
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$BUILT" --jq .sha 2>/dev/null || true)
+            released=$(gh release view "v$BUILT" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft --jq 'select(.isDraft | not) | .tagName' 2>/dev/null || true)
+            if [ "$tagged" != "$GITHUB_SHA" ] || [ "$released" != "v$BUILT" ]; then
+              echo "::error::This commit changes the version to $BUILT, but Release Please created no release, and no release v$BUILT exists at $GITHUB_SHA."
+              exit 1
+            fi
+            echo "::notice::v$BUILT was released at $GITHUB_SHA by an earlier attempt; its image is published now."
           fi
-          if [ "$RELEASED" != "$BUILT" ] || [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
-            echo "::error::Release Please released $RELEASED at $RELEASED_SHA; the image was built as $BUILT at $GITHUB_SHA."
-            exit 1
-          fi
-          echo "Released v$RELEASED at $GITHUB_SHA."
+          {
+            echo "created=true"
+            echo "version=$BUILT"
+          } >> "$GITHUB_OUTPUT"
       - name: Update the release pull request
         uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
         with:
@@ -161,3 +184,31 @@ jobs:
             echo "- Pull by digest: \`$IMAGE@$published\`"
             echo "- Platforms: linux/amd64, linux/arm64"
           } >> "$GITHUB_STEP_SUMMARY"
+      # The first publication creates the package, and a new package of a
+      # personal account is private: then nobody but the owner can pull it.
+      # Only the owner can make it public, in the package settings on GitHub;
+      # no API changes the visibility of a package.
+      - name: Check that anyone can pull it
+        env:
+          SETTINGS: https://github.com/users/yveslaurentcreton/packages/container/cretflow/settings
+        run: |
+          for _ in 1 2 3; do
+            if skopeo inspect --no-creds --raw "docker://$IMAGE:$VERSION" > anonymous.json; then
+              anonymous="sha256:$(sha256sum < anonymous.json | cut -d' ' -f1)"
+              if [ "$anonymous" != "$DIGEST" ]; then
+                echo "::error::Without a login, $IMAGE:$VERSION has digest $anonymous instead of $DIGEST."
+                exit 1
+              fi
+              echo "Anyone can pull $IMAGE:$VERSION."
+              echo "- Pull without a login: works" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$IMAGE:$VERSION is published, but it cannot be pulled without a login: the package is private. The owner opens $SETTINGS, chooses Change visibility under Danger Zone and makes it Public, then runs the failed jobs of this run again."
+          {
+            echo "- Pull without a login: **fails**. The package is private."
+            echo "  Make it public at $SETTINGS (Danger Zone, Change visibility),"
+            echo "  then run the failed jobs of this run again; the image is not published twice."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
