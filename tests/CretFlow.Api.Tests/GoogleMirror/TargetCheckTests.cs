@@ -691,22 +691,52 @@ public sealed class TargetCheckTests
     }
 
     [Fact]
-    public async Task Rebaseline_TargetCalendarDeleted_PausesTheFlowAndKeepsEveryLink()
+    // With S-046: the check's 404 pauses the flow as any other missing calendar does, with its own item.
+    public async Task Rebaseline_TargetCalendarDeleted_PausesTheFlowRaisesItsItemAndKeepsEveryLink()
     {
         // Arrange
         using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
         var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
         await world.RunExpectingAsync();
         world.Google.Delete(MirrorWorld.CalendarId);
         await NextRebaselineAsync(world);
 
         // Act
-        await world.RunExpectingAsync(RunOutcome.Paused);
+        var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync(RunOutcome.Paused));
 
-        // Assert
+        // Assert: the list was the only Google request.
+        Assert.Equal(["GET"], MirrorWorld.Methods(requests));
+        Assert.EndsWith("/events", requests[0].Address.AbsolutePath, StringComparison.Ordinal);
         var flow = await world.World.FlowAsync(world.FlowId);
         Assert.Equal((FlowState.Paused, PauseReason.TargetCalendarMissing), (flow.State, flow.PauseReason));
         Assert.Equal(0, (await world.LinkAsync(id)).Generation);
+        var item = Assert.Single(await OpenFlowItemsAsync(browser));
+        Assert.Equal((AttentionKinds.FlowTargetCalendarMissing, "resumeFlow"), (item.GetProperty("kind").GetString(), item.GetProperty("actions")[0].GetProperty("kind").GetString()));
+    }
+
+    // With S-046: the check's list goes through the same refused-token refresh and rate-limit wait as every request.
+    [Theory]
+    [InlineData(GoogleFault.Unauthorized)]
+    [InlineData(GoogleFault.RateLimited)]
+    public async Task Rebaseline_ListRefusedOnceForItsTokenOrItsRate_RefreshesOrWaitsAndChecks(GoogleFault fault)
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        var id = world.Graph.Add("Contoso review", NextWeek, TimeSpan.FromHours(1));
+        await world.RunExpectingAsync();
+        var mapped = world.MirrorOf(id)!.Title;
+        world.Google.EditByHand(world.MirrorOf(id)!.Id, "Renamed by hand");
+        await NextRebaselineAsync(world);
+        world.Google.FailNext(fault, HttpMethod.Get, retryAfter: fault == GoogleFault.RateLimited ? TimeSpan.FromSeconds(2) : null);
+
+        // Act
+        var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
+
+        // Assert: the same list request twice, then the write.
+        Assert.Equal(["GET", "GET", "PUT"], MirrorWorld.Methods(requests));
+        Assert.Equal(requests[0].Address, requests[1].Address);
+        Assert.Equal(mapped, world.MirrorOf(id)!.Title);
     }
 
     // A mirror of another flow, as that flow's tags and id make it.

@@ -9,12 +9,14 @@ internal interface IRunStep
 }
 
 // The steps of a run, in order. A later story adds a step with its class and one line here: the retries after the read
-// (S-026), the reconcile after the shape (S-025), the target check after the apply (S-048).
+// (S-026), the reconcile after the shape (S-025), the target check after the apply (S-048), the connections' tokens
+// before the read (S-046).
 internal static class RunSteps
 {
     public static readonly IReadOnlyList<Type> InOrder =
     [
         typeof(LoadFlowStep),
+        typeof(ConnectionsStep),
         typeof(ReadStep),
         typeof(RetryStep),
         typeof(ShapeStep),

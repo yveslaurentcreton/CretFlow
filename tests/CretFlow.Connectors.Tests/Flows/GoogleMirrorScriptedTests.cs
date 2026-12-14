@@ -338,6 +338,78 @@ public sealed class GoogleMirrorScriptedTests
         Assert.Equal([(CalendarId, CalendarAccess.Created)], calendars.Reads);
     }
 
+    // S-046: the calendar read goes through the token refresh and the throttling of every other request. A 401 there
+    // gets one fresh token and the calendar is read again with it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Apply_CalendarReadUnauthorizedOnce_AsksForAFreshTokenAndReadsTheCalendarAgain(bool calendarGone)
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars
+        {
+            Answer = calendarGone ? new GoogleCalendarAnswer.NotFound() : new GoogleCalendarAnswer.Calendar(new GoogleCalendar(CalendarId, "Clients", false)),
+        };
+        calendars.First(new GoogleCalendarAnswer.Refused(401, null));
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, Link(generation: 0)), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(calendarGone ? new ApplyOutcome.Stop(StopReason.TargetCalendarMissing) : new ApplyOutcome.Removed(), outcome);
+        Assert.Equal(["synthetic-access-token", "synthetic-fresh-token"], calendars.Tokens);
+    }
+
+    [Fact]
+    public async Task Apply_CalendarReadUnauthorizedWithAFreshToken_FailsTheItemWithTheCodeOf401()
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars { Answer = new GoogleCalendarAnswer.Refused(401, null) };
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, Link(generation: 0)), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ApplyOutcome.Failed("google.401"), outcome);
+        Assert.Equal(2, calendars.Reads.Count);
+    }
+
+    // A rate limit on the calendar read waits as one on an event request does, at least a second, and reads again.
+    [Fact]
+    public async Task Apply_CalendarReadRateLimited_WaitsAndReadsTheCalendarAgain()
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars();
+        calendars.First(new GoogleCalendarAnswer.Unavailable("HTTP 429", RateLimited: true), new GoogleCalendarAnswer.Unavailable("HTTP 403 rateLimitExceeded", RateLimited: true));
+        var context = new CountingContext();
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, Link(generation: 0)), context, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ApplyOutcome.Stop(StopReason.TargetCalendarMissing), outcome);
+        Assert.Equal(3, calendars.Reads.Count);
+        Assert.Equal(2, context.Waits.Count);
+        Assert.All(context.Waits, wait => Assert.True(wait >= TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
+    public async Task Apply_CalendarReadRateLimitedWithoutEnd_StopsWhenTheBudgetIsSpent()
+    {
+        // Arrange
+        var events = new ScriptedGoogleEvents { Always = new GoogleEventAnswer.NotFound() };
+        var calendars = new ScriptedCalendars { Answer = new GoogleCalendarAnswer.Unavailable("HTTP 429", RateLimited: true) };
+
+        // Act
+        var outcome = await Action(events, calendars).ApplyAsync(Request(null, Link(generation: 0)), new CountingContext(), TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Equal(new ApplyOutcome.Stop(StopReason.ThrottleBudgetSpent), outcome);
+    }
+
     [Fact]
     public async Task Apply_RemovalAnsweredNotFoundAndTheCalendarCannotBeRead_FailsTheItemAndKeepsTheLink()
     {
@@ -548,11 +620,24 @@ public sealed class GoogleMirrorScriptedTests
         public Task<CalendarAccess?> FindCalendarAccessAsync(Guid connectionId, CancellationToken cancellationToken) => Task.FromResult<CalendarAccess?>(CalendarAccess.Created);
     }
 
+    // Answers the reads scripted first, in order, and then Answer; it records every read and the token it carried.
     private sealed class ScriptedCalendars : IGoogleCalendarListClient
     {
+        private readonly Queue<GoogleCalendarAnswer> _first = new();
+
         public GoogleCalendarAnswer Answer { get; init; } = new GoogleCalendarAnswer.NotFound();
 
         public List<(string CalendarId, CalendarAccess Access)> Reads { get; } = [];
+
+        public List<string> Tokens { get; } = [];
+
+        public void First(params GoogleCalendarAnswer[] answers)
+        {
+            foreach (var answer in answers)
+            {
+                _first.Enqueue(answer);
+            }
+        }
 
         public Task<GoogleCalendarAnswer> ListOwnedCalendarsAsync(string accessToken, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The action lists no calendars.");
@@ -563,7 +648,13 @@ public sealed class GoogleMirrorScriptedTests
         public Task<GoogleCalendarAnswer> GetCalendarAsync(string accessToken, string calendarId, CalendarAccess calendarAccess, CancellationToken cancellationToken)
         {
             Reads.Add((calendarId, calendarAccess));
-            return Task.FromResult(Answer);
+            Tokens.Add(accessToken);
+            if (Reads.Count > 10_000)
+            {
+                throw new InvalidOperationException("The action read the calendar again without end.");
+            }
+
+            return Task.FromResult(_first.TryDequeue(out var first) ? first : Answer);
         }
     }
 

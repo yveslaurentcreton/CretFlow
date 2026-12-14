@@ -45,7 +45,11 @@ export type AttentionItem = {
   actions?: AttentionAction[];
   failedItems?: FailedItem[] | null;
   heldRemovals?: HeldRemovalGroup[] | null;
+  // For an open flow.targetCalendarMissing: the calendar's name and its Google connection (S-046).
+  targetCalendar?: TargetCalendar | null;
 };
+
+export type TargetCalendar = { name: string | null; connectionId: string | null; connectionLabel: string | null };
 
 export function listOpenAttentionItems(): Promise<ApiAnswer<AttentionItem[]>> {
   return call(

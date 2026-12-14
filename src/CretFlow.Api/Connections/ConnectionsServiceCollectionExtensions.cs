@@ -11,6 +11,7 @@ internal static class ConnectionsServiceCollectionExtensions
         services.AddSingleton<AuthorizationProfiles>();
         services.AddSingleton<ConnectionUseGate>();
         services.AddScoped<IConnectionRepository, ConnectionRepository>();
+        services.AddScoped<IConnectionStates, ConnectionStates>();
         services.AddScoped<IPendingAuthorizationRepository, PendingAuthorizationRepository>();
         services.AddScoped<ListConnections>();
         services.AddScoped<GetConnection>();

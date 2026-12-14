@@ -10,6 +10,7 @@ export const pauseReasons: Record<PauseReason, MessageKey> = {
   sourceReauthorization: 'flows.pause.sourceReauthorization',
   targetReauthorization: 'flows.pause.targetReauthorization',
   targetCalendarMissing: 'flows.pause.targetCalendarMissing',
+  definitionNotRunnable: 'flows.pause.definitionNotRunnable',
 };
 
 type BadgeTone = 'ok' | 'warn' | 'neutral' | 'accent' | 'danger';

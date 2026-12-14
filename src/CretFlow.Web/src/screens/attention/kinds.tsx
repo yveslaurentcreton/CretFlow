@@ -27,8 +27,13 @@ export const flowKinds = {
   itemFailed: 'flow.itemFailed',
   googleUsageLimit: 'flow.googleUsageLimit',
   deletionIncomplete: 'flow.deletionIncomplete',
+  targetCalendarMissing: 'flow.targetCalendarMissing',
+  definitionNotRunnable: 'flow.definitionNotRunnable',
   orphansKept: 'flow.orphansKept',
 } as const;
+
+// The kinds whose cause the owner corrects on the flow's page, so the list links to it beside the item's action.
+export const correctedOnTheFlow: ReadonlySet<string> = new Set<string>([flowKinds.targetCalendarMissing, flowKinds.definitionNotRunnable]);
 
 const reasons: Record<string, MessageKey> = {
   grantRejected: 'attention.reason.grantRejected',
@@ -121,6 +126,33 @@ export function describeItem(item: AttentionItem): Described {
         body: [t('attention.flow.googleUsageLimit.body')],
         next: t('attention.flow.googleUsageLimit.next'),
         code: item.details.providerCode,
+        known: true,
+      };
+    case flowKinds.targetCalendarMissing: {
+      const calendar = item.targetCalendar ?? null;
+      const named = calendar !== null && calendar.name !== null && calendar.connectionLabel !== null;
+      return {
+        tone: 'warn',
+        icon: 'calendar',
+        title: title(item, 'attention.flow.targetCalendarMissing.title'),
+        body: [
+          named
+            ? t('attention.flow.targetCalendarMissing.body', { calendar: calendar.name ?? '', connection: calendar.connectionLabel ?? '' })
+            : t('attention.flow.targetCalendarMissing.bodyUnnamed'),
+        ],
+        next: t('attention.flow.targetCalendarMissing.next'),
+        code: null,
+        known: true,
+      };
+    }
+    case flowKinds.definitionNotRunnable:
+      return {
+        tone: 'warn',
+        icon: 'alert',
+        title: title(item, 'attention.flow.definitionNotRunnable.title'),
+        body: [t('attention.flow.definitionNotRunnable.body')],
+        next: t('attention.flow.definitionNotRunnable.next'),
+        code: null,
         known: true,
       };
     case flowKinds.deletionIncomplete:

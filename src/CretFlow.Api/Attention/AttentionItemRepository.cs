@@ -10,6 +10,9 @@ internal interface IAttentionItemRepository
 
     Task<IReadOnlyList<AttentionItem>> ListOpenForSubjectAsync(AttentionSubject subject, CancellationToken cancellationToken);
 
+    // The item of this kind for this subject resolved last, if any is still kept.
+    Task<AttentionItem?> FindLastResolvedAsync(string kind, AttentionSubject subject, CancellationToken cancellationToken);
+
     // Open items, the latest seen first.
     Task<IReadOnlyList<AttentionItem>> ListOpenAsync(CancellationToken cancellationToken);
 
@@ -37,6 +40,12 @@ internal sealed class AttentionItemRepository(CretFlowDbContext database) : IAtt
         await _database.AttentionItems
             .Where(item => item.ResolvedAt == null && item.SubjectKind == subject.Kind && item.SubjectId == subject.Id)
             .ToListAsync(cancellationToken);
+
+    public Task<AttentionItem?> FindLastResolvedAsync(string kind, AttentionSubject subject, CancellationToken cancellationToken) =>
+        _database.AttentionItems
+            .Where(item => item.ResolvedAt != null && item.Kind == kind && item.SubjectKind == subject.Kind && item.SubjectId == subject.Id)
+            .OrderByDescending(item => item.ResolvedAt)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AttentionItem>> ListOpenAsync(CancellationToken cancellationToken) =>
         await _database.AttentionItems.Where(item => item.ResolvedAt == null).OrderByDescending(item => item.LastSeenAt).ToListAsync(cancellationToken);

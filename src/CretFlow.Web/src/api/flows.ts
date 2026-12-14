@@ -7,7 +7,13 @@ import { sendJson } from './http';
 
 export type FlowState = 'disabled' | 'active' | 'paused' | 'deleting';
 
-export type PauseReason = 'removalsHeld' | 'googleQuota' | 'sourceReauthorization' | 'targetReauthorization' | 'targetCalendarMissing';
+export type PauseReason =
+  | 'removalsHeld'
+  | 'googleQuota'
+  | 'sourceReauthorization'
+  | 'targetReauthorization'
+  | 'targetCalendarMissing'
+  | 'definitionNotRunnable';
 
 export type DetailLevel = 'busyOnly' | 'titleTimeLocation' | 'full';
 
