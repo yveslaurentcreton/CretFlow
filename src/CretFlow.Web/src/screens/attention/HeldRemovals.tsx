@@ -3,7 +3,8 @@ import { listOpenAttentionItems, type AttentionItem, type HeldRemovalGroup } fro
 import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
-import { t } from '../../messages/messages';
+import { t, type MessageKey } from '../../messages/messages';
+import type { Later } from './actions';
 import { FailedNotice, LoadingLine } from '../flows/parts';
 
 // The removals the mass-deletion guard holds (REQ-028): the events grouped by series as the API gives them, and the
@@ -70,6 +71,9 @@ type Read = { kind: 'loading' } | { kind: 'ready'; item: AttentionItem } | { kin
 
 type DialogProps = {
   flowId: string;
+  // The flow does not run for its held removals (disabled, or paused for another reason): the choice is applied when it
+  // runs again, and the dialog says so.
+  later?: Later;
   flowName: string;
   choice: HeldChoice;
   opener: HTMLElement | null;
@@ -95,7 +99,7 @@ function heldIds(item: AttentionItem): string {
 // is the number of listed events, the links the request acts on. Right before it sends, the dialog reads the item once
 // more: when the held events changed meanwhile (another run held a different set), it shows the new ones and sends
 // nothing until the owner confirms again; when the item is gone, it says so.
-export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, onConfirm, onGone, onSessionEnded }: DialogProps) {
+export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, opener, onClose, onConfirm, onGone, onSessionEnded }: DialogProps) {
   const [read, setRead] = useState<Read>({ kind: 'loading' });
   const [checked, setChecked] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -223,7 +227,7 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
                   <div className={remove ? 'banner danger held-does' : 'banner info held-does'}>
                     <Icon name={remove ? 'trash' : 'shield'} />
                     <div className="grow">
-                      <p>{t(remove ? 'attention.held.remove.does' : 'attention.held.keep.does', { count })}</p>
+                      <p>{t(doesText(remove, later), { count })}</p>
                       <p className="muted">{t(remove ? 'attention.held.remove.other' : 'attention.held.keep.other')}</p>
                     </div>
                   </div>
@@ -285,6 +289,18 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, opener, onClose, 
       )}
     </Dialog>
   );
+}
+
+function doesText(remove: boolean, later: Later): MessageKey {
+  if (later === null) {
+    return remove ? 'attention.held.remove.does' : 'attention.held.keep.does';
+  }
+
+  if (later === 'disabled') {
+    return remove ? 'attention.held.remove.doesDisabled' : 'attention.held.keep.doesDisabled';
+  }
+
+  return remove ? 'attention.held.remove.doesPaused' : 'attention.held.keep.doesPaused';
 }
 
 function actionTitle(choice: HeldChoice) {
