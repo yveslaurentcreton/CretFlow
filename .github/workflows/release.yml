@@ -96,7 +96,8 @@ jobs:
             fi
             echo "Released v$RELEASED at $GITHUB_SHA."
           else
-            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$BUILT" --jq .sha 2>/dev/null || true)
+            # refs/tags/: a branch of the same name must not stand in for the tag.
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/v$BUILT" --jq .sha 2>/dev/null || true)
             released=$(gh release view "v$BUILT" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft --jq 'select(.isDraft | not) | .tagName' 2>/dev/null || true)
             if [ "$tagged" != "$GITHUB_SHA" ] || [ "$released" != "v$BUILT" ]; then
               echo "::error::This commit changes the version to $BUILT, but Release Please created no release, and no release v$BUILT exists at $GITHUB_SHA."
@@ -205,10 +206,11 @@ jobs:
             fi
             sleep 10
           done
-          echo "::error::$IMAGE:$VERSION is published, but it cannot be pulled without a login: the package is private. The owner opens $SETTINGS, chooses Change visibility under Danger Zone and makes it Public, then runs the failed jobs of this run again."
+          echo "::error::$IMAGE:$VERSION is published, but it cannot be pulled without a login (the registry's answer is above). While the package is private, which a new package is, the owner opens $SETTINGS, chooses Change visibility under Danger Zone and makes it Public, then runs the failed jobs of this run again."
           {
-            echo "- Pull without a login: **fails**. The package is private."
-            echo "  Make it public at $SETTINGS (Danger Zone, Change visibility),"
-            echo "  then run the failed jobs of this run again; the image is not published twice."
+            echo "- Pull without a login: **fails**; the registry's answer is in the log."
+            echo "  While the package is private, make it public at $SETTINGS"
+            echo "  (Danger Zone, Change visibility), then run the failed jobs of this run again;"
+            echo "  the image is not published twice."
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
