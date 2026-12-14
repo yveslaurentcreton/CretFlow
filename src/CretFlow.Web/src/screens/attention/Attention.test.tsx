@@ -1,0 +1,1081 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AttentionItem } from '../../api/attention';
+import { App } from '../../app/App';
+
+// The attention list on the overview, the sidebar's count, the top bar's state and the actions on the flow page's pause
+// notice (S-051), against a fake API: fetch answers per "METHOD /path", as in the other screen tests.
+
+type Answer = { status: number; body?: unknown };
+type Route = Answer | (() => Answer);
+
+const owner = { userName: 'alex', displayName: 'Alex Example' };
+const contosoFlow = '00000000-0000-0000-0000-000000000041';
+const fabrikamFlow = '00000000-0000-0000-0000-000000000042';
+const northwindFlow = '00000000-0000-0000-0000-000000000043';
+const oldFlow = '00000000-0000-0000-0000-000000000044';
+const contosoId = '00000000-0000-0000-0000-000000000011';
+const googleId = '00000000-0000-0000-0000-000000000021';
+
+const noDetails = { reason: null, providerCode: null, providerError: null, stage: null, scope: null, testingHint: false, secretExpiresOn: null, count: null, threshold: null };
+
+function item(overrides: Partial<AttentionItem> & Pick<AttentionItem, 'id' | 'kind'>): AttentionItem {
+  return {
+    subject: { kind: 'flow', id: contosoFlow, label: 'Contoso to Clients' },
+    firstSeenAt: '2026-12-09T08:00:00Z',
+    lastSeenAt: '2026-12-10T09:30:00Z',
+    resolvedAt: null,
+    details: noDetails,
+    explanation: null,
+    action: null,
+    actions: [],
+    failedItems: null,
+    heldRemovals: null,
+    ...overrides,
+  };
+}
+
+const flowAction = (kind: string, flowId: string) => ({ kind, connectionId: null, flowId });
+
+const held = item({
+  id: '00000000-0000-0000-0000-0000000000a1',
+  kind: 'flow.removalsHeld',
+  details: { ...noDetails, reason: 'removalsHeld', count: 5, threshold: 3 },
+  action: flowAction('removeHeld', contosoFlow),
+  actions: [flowAction('removeHeld', contosoFlow), flowAction('keepHeld', contosoFlow)],
+  heldRemovals: [
+    {
+      seriesId: 'series-1',
+      events: [
+        { linkId: '00000000-0000-0000-0000-0000000000c1', startUtc: '2026-12-14T09:00:00Z', title: 'Weekly sync' },
+        { linkId: '00000000-0000-0000-0000-0000000000c2', startUtc: '2026-12-21T09:00:00Z', title: 'Weekly sync' },
+        { linkId: '00000000-0000-0000-0000-0000000000c3', startUtc: '2026-12-28T09:00:00Z', title: null },
+      ],
+    },
+    {
+      seriesId: null,
+      events: [
+        { linkId: '00000000-0000-0000-0000-0000000000c4', startUtc: '2026-12-15T13:00:00Z', title: 'Quarterly planning' },
+        { linkId: '00000000-0000-0000-0000-0000000000c5', startUtc: '2026-12-16T10:00:00Z', title: null },
+      ],
+    },
+  ],
+});
+
+const failed = item({
+  id: '00000000-0000-0000-0000-0000000000a2',
+  kind: 'flow.itemFailed',
+  subject: { kind: 'flow', id: fabrikamFlow, label: 'Fabrikam to Clients' },
+  details: { ...noDetails, count: 2 },
+  action: flowAction('retryItems', fabrikamFlow),
+  actions: [flowAction('retryItems', fabrikamFlow)],
+  failedItems: [
+    { errorCode: 'google.403.rateLimitExceeded', eventStartUtc: '2026-12-17T10:00:00Z' },
+    { errorCode: 'apply.HttpRequestException', eventStartUtc: null },
+  ],
+});
+
+const quota = item({
+  id: '00000000-0000-0000-0000-0000000000a3',
+  kind: 'flow.googleUsageLimit',
+  subject: { kind: 'flow', id: northwindFlow, label: 'Northwind Traders to Clients' },
+  details: { ...noDetails, reason: 'googleQuota', providerCode: 'quotaExceeded' },
+  action: flowAction('resumeFlow', northwindFlow),
+  actions: [flowAction('resumeFlow', northwindFlow)],
+});
+
+const deletion = item({
+  id: '00000000-0000-0000-0000-0000000000a4',
+  kind: 'flow.deletionIncomplete',
+  subject: { kind: 'flow', id: oldFlow, label: 'Old flow' },
+  details: { ...noDetails, reason: 'google.unavailable', count: 7 },
+  action: flowAction('retryDeletion', oldFlow),
+  actions: [flowAction('retryDeletion', oldFlow), flowAction('keepRemaining', oldFlow)],
+});
+
+const reauthorization = item({
+  id: '00000000-0000-0000-0000-0000000000a5',
+  kind: 'connection.reauthorizationRequired',
+  subject: { kind: 'connection', id: contosoId, label: 'Contoso' },
+  details: { ...noDetails, reason: 'grantRejected', providerCode: 'AADSTS700082', providerError: 'invalid_grant', stage: 'refresh' },
+  explanation: { text: 'The authorization expired or was revoked.', action: null, guideSection: null },
+  action: { kind: 'reauthorize', connectionId: contosoId, flowId: null },
+  actions: [{ kind: 'reauthorize', connectionId: contosoId, flowId: null }],
+});
+
+const secret = item({
+  id: '00000000-0000-0000-0000-0000000000a6',
+  kind: 'connection.secretExpiresSoon',
+  subject: { kind: 'connection', id: contosoId, label: 'Contoso' },
+  details: { ...noDetails, reason: 'secretExpiresSoon', secretExpiresOn: '2026-12-29' },
+  action: { kind: 'updateSecret', connectionId: contosoId, flowId: null },
+  actions: [{ kind: 'updateSecret', connectionId: contosoId, flowId: null }],
+});
+
+// A kind a later story adds, with an action this screen knows and one it does not.
+const unknown = item({
+  id: '00000000-0000-0000-0000-0000000000a7',
+  kind: 'flow.sourceUnusable',
+  subject: { kind: 'flow', id: fabrikamFlow, label: 'Fabrikam to Clients' },
+  actions: [flowAction('somethingNew', fabrikamFlow)],
+});
+
+function flowLine(overrides: Record<string, unknown> = {}) {
+  return {
+    id: contosoFlow,
+    name: 'Contoso to Clients',
+    state: 'active',
+    pauseReason: null,
+    pausedAt: null,
+    sourceConnectionId: contosoId,
+    sourceConnectionLabel: 'Contoso',
+    targetConnectionId: googleId,
+    targetConnectionLabel: 'Personal Google',
+    targetCalendarName: 'Clients',
+    lastRunAt: '2026-12-10T09:58:00Z',
+    lastSuccessAt: '2026-12-10T09:58:00Z',
+    lastChangeAt: '2026-12-10T09:40:00Z',
+    mirroredCount: 184,
+    unansweredCount: 2,
+    linkCount: 186,
+    deletionStuck: false,
+    late: false,
+    lastRebaselineAt: '2026-12-10T03:00:00Z',
+    running: false,
+    progress: null,
+    ...overrides,
+  };
+}
+
+let root: Root | undefined;
+let container: HTMLElement | undefined;
+let routes: Record<string, Route>;
+let fetchMock: ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>;
+
+function server(extra: Record<string, Route>) {
+  routes = {
+    'GET /api/session': { status: 200, body: owner },
+    'GET /api/flows': { status: 200, body: { flows: [] } },
+    'GET /api/settings/public-url': { status: 200, body: { publicUrl: 'https://cretflow.example.com/', redirectUri: 'https://cretflow.example.com/oauth/callback' } },
+    ...extra,
+  };
+  fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const route = routes[`${init?.method ?? 'GET'} ${String(input)}`];
+    const answer = typeof route === 'function' ? route() : (route ?? { status: 404 });
+    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+function open(...items: AttentionItem[]): Answer {
+  return { status: 200, body: { items } };
+}
+
+function calls(key: string): number {
+  return fetchMock.mock.calls.filter(([input, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${String(input)}` === key).length;
+}
+
+async function settle() {
+  for (let round = 0; round < 8; round++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function renderAt(address: string): Promise<HTMLElement> {
+  window.history.replaceState(null, '', address);
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root?.render(<App />));
+  await settle();
+  return container;
+}
+
+async function click(element: Element, detail = 1) {
+  await act(async () => (element as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail })));
+  await settle();
+}
+
+function button(scope: ParentNode, text: string): HTMLElement {
+  const found = [...scope.querySelectorAll<HTMLElement>('button, a.btn')].find((candidate) => candidate.textContent?.trim() === text);
+  if (found === undefined) {
+    throw new Error(`No button "${text}".`);
+  }
+
+  return found;
+}
+
+function buttons(scope: ParentNode): string[] {
+  return [...scope.querySelectorAll('.attention-actions button, .attention-actions a.btn')].map((candidate) => candidate.textContent?.trim() ?? '');
+}
+
+function row(page: HTMLElement, title: RegExp): HTMLElement {
+  const found = [...page.querySelectorAll<HTMLElement>('.attention-item')].find((candidate) => title.test(candidate.querySelector('.attention-title')?.textContent ?? ''));
+  if (found === undefined) {
+    throw new Error(`No item ${String(title)}.`);
+  }
+
+  return found;
+}
+
+function dialog(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[role="dialog"]');
+  if (found === null) {
+    throw new Error('No dialog.');
+  }
+
+  return found;
+}
+
+const navCount = (page: HTMLElement) => page.querySelector('.nav a[href="/"] .nav-count')?.textContent ?? null;
+
+beforeEach(() => {
+  document.cookie = 'XSRF-TOKEN=example-token';
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  document.body.innerHTML = '';
+  document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+});
+
+describe('Attention list', () => {
+  it.each([
+    {
+      name: 'render_RemovalsHeld_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: held,
+      title: 'Contoso to Clients: 5 removals held',
+      body: 'A run would remove 5 mirrored events from Google, more than the guard’s limit of 3. CretFlow removed nothing and paused the flow.',
+      next: 'Check the events, then remove them from Google or keep them there. The flow resumes after your choice.',
+      actions: ['Remove them', 'Keep them'],
+      href: `/flows/${contosoFlow}`,
+    },
+    {
+      name: 'render_ItemFailed_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: failed,
+      title: 'Fabrikam to Clients: 2 events could not be mirrored',
+      body: 'CretFlow tried each of them 8 times and then stopped trying. The flow’s other events are not affected.',
+      next: 'Retry now to try them again at the flow’s next run, for example once the cause below is resolved.',
+      actions: ['Retry now'],
+      href: `/flows/${fabrikamFlow}`,
+    },
+    {
+      name: 'render_GoogleUsageLimit_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: quota,
+      title: 'Northwind Traders to Clients: Google usage limit reached',
+      body: 'Google refused further changes to the calendar because its usage limit was reached. CretFlow paused the flow: nothing is written to Google until you resume it.',
+      next: 'Resume when Google accepts changes again. If the limit is still reached, the flow pauses again and this item comes back.',
+      actions: ['Resume'],
+      href: `/flows/${northwindFlow}`,
+    },
+    {
+      name: 'render_DeletionIncomplete_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: deletion,
+      title: 'Old flow: deletion incomplete',
+      body: '7 events of this flow are still on Google. CretFlow stopped removing them and keeps the flow until you decide.',
+      next: 'Retry to remove them again, for example once the Google connection is signed in again, or keep the rest: the flow is deleted and those events stay on Google.',
+      actions: ['Retry', 'Keep the rest'],
+      href: `/flows/${oldFlow}`,
+    },
+    {
+      name: 'render_ReauthorizationRequired_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: reauthorization,
+      title: 'Contoso needs re-authorization',
+      body: 'The provider refused the authorization. Sign in again to re-authorize the connection.',
+      next: null,
+      actions: ['Re-authorize'],
+      href: `/connections/${contosoId}`,
+    },
+    {
+      name: 'render_SecretExpiresSoon_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: secret,
+      title: 'Contoso: client secret expires on 29 Dec 2026',
+      body: 'The client secret expires on 29 Dec 2026. Create a new secret and update it in CretFlow.',
+      next: null,
+      actions: ['Update secret'],
+      href: `/connections/${contosoId}`,
+    },
+    {
+      name: 'render_UnknownKind_ShowsTitleBodyFirstAndLastSeenAndActions',
+      item: unknown,
+      title: 'Fabrikam to Clients needs your attention',
+      body: 'CretFlow raised an item that this screen does not describe yet.',
+      next: 'Open the flow to see its state.',
+      actions: ['Open flow'],
+      href: `/flows/${fabrikamFlow}`,
+    },
+  ])('$name', async ({ item: shown, title, body, next, actions, href }) => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(shown) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const found = row(page, /./);
+    expect(found.querySelector('.attention-title')?.textContent).toBe(title);
+    expect(found.querySelector('.attention-subject')?.getAttribute('href')).toBe(href);
+    expect(found.querySelector('.attention-body')?.textContent).toBe(body);
+    expect(found.querySelector('.attention-next')?.textContent ?? null).toBe(next);
+    expect([...found.querySelectorAll('.attention-meta time')].map((time) => time.getAttribute('datetime'))).toEqual(['2026-12-09T08:00:00Z', '2026-12-10T09:30:00Z']);
+    expect(buttons(found)).toEqual(actions);
+    expect([...found.querySelectorAll('.attention-actions button')].every((candidate) => candidate.getAttribute('type') === 'button')).toBe(true);
+  });
+
+  it('render_ConnectionKinds_LinkToTheirDialogsAndShowTheCode', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(reauthorization, secret) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    expect(button(row(page, /re-authorization/), 'Re-authorize').getAttribute('href')).toBe(`/connections/${contosoId}?reauthorize=1`);
+    expect(button(row(page, /client secret/), 'Update secret').getAttribute('href')).toBe(`/connections/${contosoId}?secret=1`);
+    expect(row(page, /re-authorization/).querySelector('.attention-meta code')?.textContent).toBe('AADSTS700082');
+    expect([...row(page, /re-authorization/).querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent)).toContain('The authorization expired or was revoked.');
+  });
+
+  it('render_UnknownKind_ShowsItsKindAsAReference', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(unknown) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    expect(row(page, /needs your attention/).querySelector('.attention-meta code')?.textContent).toBe('flow.sourceUnusable');
+  });
+
+  it('render_HeldRemovals_ListsTheEventsBySeriesOnRequest', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(held) });
+    const page = await renderAt('/');
+    const toggle = button(row(page, /removals held/), 'Show the 5 events');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Act
+    await click(toggle);
+
+    // Assert
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const groups = [...page.querySelectorAll('.held-group')];
+    expect(groups.map((group) => group.querySelector('.held-group-head')?.textContent)).toEqual(['Weekly syncSeries · 3 events', 'Single events']);
+    expect(groups[0].querySelectorAll('time')).toHaveLength(3);
+    expect(groups[1].textContent).toContain('Quarterly planning');
+    expect(groups[1].textContent).toContain('Title not kept');
+  });
+
+  it('render_FailedItems_ShowsEachWithItsDateReasonAndCode', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(failed) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const lines = [...row(page, /could not be mirrored/).querySelectorAll('.attention-failed li')];
+    expect(lines).toHaveLength(2);
+    expect(lines[0].querySelector('.attention-failed-when')?.textContent).toMatch(/^Event on /);
+    expect(lines[0].querySelector('.attention-failed-why')?.textContent).toBe('Google Calendar asked CretFlow to slow down');
+    expect(lines[0].querySelector('code')?.textContent).toBe('google.403.rateLimitExceeded');
+    expect(lines[1].querySelector('.attention-failed-when')?.textContent).toBe('Event of unknown date');
+  });
+
+  it('render_DataWithMarkup_ShowsItAsText', async () => {
+    // Arrange
+    const markup = '<img src=x onerror=alert(1)>';
+    server({
+      'GET /api/attention?state=open': open({
+        ...held,
+        subject: { kind: 'flow', id: contosoFlow, label: markup },
+        heldRemovals: [{ seriesId: null, events: [{ linkId: '00000000-0000-0000-0000-0000000000c9', startUtc: '2026-12-15T13:00:00Z', title: markup }] }],
+      }),
+    });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(page, 'Show the 1 events'));
+
+    // Assert
+    expect(page.querySelector('.attention img')).toBeNull();
+    expect(page.querySelector('.attention-subject')?.textContent).toBe(markup);
+    expect(page.querySelector('.held-title')?.textContent).toBe(markup);
+  });
+
+  it('render_LoadFails_SaysSoAndTryAgainShowsTheItems', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': { status: 500 } });
+    const page = await renderAt('/');
+    expect(page.querySelector('.attention [role="alert"]')?.textContent).toContain('Could not load the attention items.');
+    routes['GET /api/attention?state=open'] = open(quota);
+
+    // Act
+    await click(button(page.querySelector('.attention') as HTMLElement, 'Try again'));
+
+    // Assert
+    expect(page.querySelectorAll('.attention-item')).toHaveLength(1);
+    expect(page.querySelector('.attention [role="alert"]')).toBeNull();
+  });
+
+  it('render_NoItems_ShowsNothing', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open() });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    expect(page.querySelector('.attention')).toBeNull();
+    expect(navCount(page)).toBeNull();
+  });
+});
+
+describe('Attention actions', () => {
+  it('removeHeld_Confirmed_PostsRemoveAndListsTheItemAsResolvedAndTheCountDrops', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    expect(navCount(page)).toBe('1');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+    const box = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => box?.click());
+    await click(button(dialog(), 'Remove 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const resolved = page.querySelector('.attention-item.resolved');
+    expect(resolved?.querySelector('.attention-body')?.textContent).toBe('The flow resumed and runs now: it removes the 5 events from Google.');
+    expect(resolved?.querySelector('.badge')?.textContent).toBe('Resolved');
+    expect(document.activeElement).toBe(resolved);
+    expect(page.querySelector('.attention .section-head .muted')?.textContent).toBe('0 open');
+    expect(navCount(page)).toBeNull();
+  });
+
+  it('removeHeld_Dialog_NamesTheCountAndEventsAndWhatEachChoiceDoes', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(held) });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Assert
+    const shown = dialog();
+    expect(shown.querySelector('h2')?.textContent).toBe('Remove 5 events from Google?');
+    expect(shown.querySelectorAll('.held-group')).toHaveLength(2);
+    expect(shown.querySelectorAll('time')).toHaveLength(5);
+    expect(shown.textContent).toContain('deletes these 5 events from your Google calendar');
+    expect(shown.textContent).toContain('If they should stay on Google, cancel and choose Keep them.');
+    expect(document.activeElement?.textContent).toBe('Cancel');
+  });
+
+  it('removeHeld_ConfirmWithoutTheBoxOrByADoubleClick_SendsNothing', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(held) });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+    const missing = dialog().querySelector('[role="alert"]')?.textContent;
+    const box = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => box?.click());
+    await click(button(dialog(), 'Remove 5 events'), 2);
+
+    // Assert
+    expect(missing).toBe('Tick the box to confirm the removal.');
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(0);
+    expect(dialog()).toBeDefined();
+  });
+
+  it('keepHeld_Confirmed_PostsKeep', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    expect(dialog().querySelector('h2')?.textContent).toBe('Keep 5 events on Google?');
+    expect(dialog().textContent).toContain('CretFlow no longer changes or removes them');
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(1);
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(0);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toContain('The 5 events stay on Google');
+  });
+
+  it('keepHeld_Cancelled_SendsNothingAndReturnsTheFocus', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(held) });
+    const page = await renderAt('/');
+    const opener = button(row(page, /removals held/), 'Keep them');
+    await click(opener);
+
+    // Act
+    await click(button(dialog(), 'Cancel'));
+
+    // Assert
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(0);
+  });
+
+  it.each([
+    { name: 'retryItems_Clicked_PostsAtOnce', shown: failed, label: 'Retry now', path: `POST /api/flows/${fabrikamFlow}/retry-items/retry`, status: 204, done: 'CretFlow tries the events again at the flow’s next run.' },
+    { name: 'resumeFlow_Clicked_PostsAtOnce', shown: quota, label: 'Resume', path: `POST /api/flows/${northwindFlow}/resume`, status: 204, done: 'The flow resumed and runs now.' },
+    { name: 'retryDeletion_Clicked_PostsAtOnce', shown: deletion, label: 'Retry', path: `POST /api/flows/${oldFlow}/deletion/retry`, status: 202, done: 'CretFlow is removing the remaining events again.' },
+  ])('$name', async ({ shown, label, path, status, done }) => {
+    // Arrange
+    let items = [shown];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [path]: () => {
+        items = [];
+        return { status, body: status === 202 ? { remaining: 7 } : undefined };
+      },
+    });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(page.querySelector('.attention-item') as HTMLElement, label));
+
+    // Assert
+    expect(calls(path)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe(done);
+  });
+
+  it('retryItems_ClickedTwiceAtOnce_PostsOnce', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(failed),
+      [`POST /api/flows/${fabrikamFlow}/retry-items/retry`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    const retry = button(row(page, /could not be mirrored/), 'Retry now');
+
+    // Act
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+    await settle();
+
+    // Assert
+    expect(calls(`POST /api/flows/${fabrikamFlow}/retry-items/retry`)).toBe(1);
+  });
+
+  it('render_UnknownKindWithAKnownAction_OffersTheActionAndTheLinkToItsFlow', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open({ ...unknown, actions: [flowAction('resumeFlow', fabrikamFlow)], action: flowAction('resumeFlow', fabrikamFlow) }) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const found = row(page, /needs your attention/);
+    expect(buttons(found)).toEqual(['Resume', 'Open flow']);
+    expect(found.querySelector('.attention-code')?.textContent).toBe('Code flow.sourceUnusable');
+  });
+
+  it('keepRemaining_Confirmed_PostsDeletionKeep', async () => {
+    // Arrange
+    let items = [deletion];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${oldFlow}/deletion/keep`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /deletion incomplete/), 'Keep the rest'));
+    expect(dialog().textContent).toContain('Its 7 events that were not removed stay on Google');
+
+    // Act
+    await click(button(dialog(), 'Keep the rest and delete'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${oldFlow}/deletion/keep`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
+  });
+
+  it('action_Inactive_SaysSoInsideTheItemAndKeepsTheList', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(failed, quota),
+      [`POST /api/flows/${northwindFlow}/resume`]: { status: 503, body: { title: 'This CretFlow instance is not active.', reason: 'instanceNotActive' } },
+    });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /usage limit/), 'Resume'));
+
+    // Assert
+    expect(row(page, /usage limit/).querySelector('.attention-notice')?.textContent).toBe('This instance is not active. Another instance holds the lease.');
+    expect(page.querySelectorAll('.attention-item:not(.resolved)')).toHaveLength(2);
+  });
+
+  it('action_Failed_SaysCouldNotAndTryAgain', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(failed), [`POST /api/flows/${fabrikamFlow}/retry-items/retry`]: { status: 500 } });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(page, 'Retry now'));
+
+    // Assert
+    expect(row(page, /could not be mirrored/).querySelector('[role="alert"]')?.textContent).toBe('Could not retry the events. Try again.');
+  });
+
+  it('action_SignedOut_EndsTheSession', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(quota), [`POST /api/flows/${northwindFlow}/resume`]: { status: 401 } });
+    const page = await renderAt('/');
+    routes['GET /api/session'] = { status: 401 };
+    routes['GET /api/setup'] = { status: 404 };
+
+    // Act
+    await click(button(page, 'Resume'));
+
+    // Assert
+    expect(page.querySelector('.sidebar')).toBeNull();
+    expect(page.querySelector('input[type="password"]')).not.toBeNull();
+  });
+
+  it('action_NotFound_ListsTheItemAsAlreadyResolved', async () => {
+    // Arrange
+    let items = [quota];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${northwindFlow}/resume`]: () => {
+        items = [];
+        return { status: 404 };
+      },
+    });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(page, 'Resume'));
+
+    // Assert
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('This item was already resolved.');
+  });
+
+  it('action_ConflictAndTheItemIsGone_ListsItAsAlreadyResolved', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        items = [];
+        return { status: 409, body: { reason: 'nothingHeld' } };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(page, 'Keep them'));
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('This item was already resolved.');
+  });
+
+  it('render_HeldRemovalsOfADisabledFlow_OffersNoDecisionAndSaysWhy', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(held),
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'disabled' })] } },
+    });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const found = row(page, /removals held/);
+    expect(buttons(found)).toEqual(['Open flow']);
+    expect(found.querySelector('.attention-notice')?.textContent).toBe(
+      'The flow is disabled and not waiting for this decision, so Remove them and Keep them are not offered. Enable the flow: its next run checks the removals again and asks you here if they are still above the limit.',
+    );
+  });
+
+  it('action_NothingHeldAndTheItemStaysOpen_SaysNothingChangedAndKeepsTheItem', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(held),
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'paused', pauseReason: 'removalsHeld' })] } },
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: { status: 409, body: { reason: 'nothingHeld' } },
+    });
+    const page = await renderAt('/');
+    await click(button(page, 'Keep them'));
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(row(page, /removals held/).querySelector('.attention-notice')?.textContent).toBe('The flow is no longer waiting for this decision, so nothing was changed.');
+    expect(page.querySelector('.attention-item.resolved')).toBeNull();
+  });
+
+  it('action_NotPaused_SaysTheStateAndKeepsTheItem', async () => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(quota),
+      [`POST /api/flows/${northwindFlow}/resume`]: { status: 409, body: { reason: 'notPaused', state: 'disabled', pauseReason: null } },
+    });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(page, 'Resume'));
+
+    // Assert
+    expect(row(page, /usage limit/).querySelector('.attention-notice')?.textContent).toBe('The flow is disabled, not paused for this reason, so there is nothing to resume.');
+  });
+
+  it('removeHeld_HeldEventsChangedBeforeTheConfirmation_ShowsTheNewEventsAndSendsNothingUntilConfirmedAgain', async () => {
+    // Arrange: a run held another set while the dialog was open.
+    const extra = { linkId: '00000000-0000-0000-0000-0000000000c6', startUtc: '2026-12-17T08:00:00Z', title: 'Board review' };
+    const changedHeld = { ...held, details: { ...held.details, count: 6 }, heldRemovals: [...(held.heldRemovals ?? []), { seriesId: null, events: [extra] }] };
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    items = [changedHeld];
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+    const sentFirst = calls(`POST /api/flows/${contosoFlow}/held-removals/remove`);
+    const shown = dialog();
+    const title = shown.querySelector('h2')?.textContent;
+    const notice = shown.querySelector('[role="alert"]')?.textContent;
+    const ticked = shown.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked;
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 6 events'));
+
+    // Assert
+    expect(sentFirst).toBe(0);
+    expect(title).toBe('Remove 6 events from Google?');
+    expect(notice).toBe('The held events changed since this dialog opened. Check them again before you confirm.');
+    expect(ticked).toBe(false);
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+  });
+
+  it('keepHeld_ResolvedBeforeTheConfirmation_SaysSoAndSendsNothing', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    items = [];
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(0);
+    expect(dialog().textContent).toContain('This item was already resolved.');
+  });
+
+  it('removeHeld_CountDiffersFromTheListedEvents_NamesTheEventsTheRequestApproves', async () => {
+    // Arrange: the item's count was taken at the run; the held links are what "Remove them" approves.
+    server({ 'GET /api/attention?state=open': open({ ...held, details: { ...held.details, count: 7 } }) });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Assert
+    expect(dialog().querySelector('h2')?.textContent).toBe('Remove 5 events from Google?');
+    expect(button(dialog(), 'Remove 5 events')).toBeDefined();
+  });
+
+  it('removeHeld_NoEventsListed_OffersNoConfirmation', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open({ ...held, heldRemovals: [] }) });
+    const page = await renderAt('/');
+
+    // Act
+    await click(button(row(page, /removals held/), 'Remove them'));
+
+    // Assert
+    expect(dialog().textContent).toContain('CretFlow could not list the events');
+    expect(dialog().querySelector('input[type="checkbox"]')).toBeNull();
+    expect([...dialog().querySelectorAll('footer button')].map((candidate) => candidate.textContent)).toEqual(['Cancel']);
+  });
+
+  it('dialog_ItemResolvedMeanwhile_SaysSoAndSendsNothing', async () => {
+    // Arrange
+    let items = [held];
+    server({ 'GET /api/attention?state=open': () => open(...items) });
+    const page = await renderAt('/');
+    items = [];
+
+    // Act
+    await click(button(page, 'Remove them'));
+
+    // Assert
+    expect(dialog().textContent).toContain('This item was already resolved.');
+    expect(dialog().textContent).not.toContain('Remove 5 events');
+  });
+});
+
+describe('Top bar and sidebar', () => {
+  it('render_OpenItemsAndFlows_CountsEachThingOnceAndLinksToTheOverview', async () => {
+    // Arrange: an item about a healthy-looking flow, a flow paused with its item, a flow waiting for its connection's
+    // re-authorization item, and a late flow without an item.
+    server({
+      'GET /api/attention?state=open': open(held, failed, reauthorization),
+      'GET /api/flows': {
+        status: 200,
+        body: {
+          flows: [
+            flowLine({ state: 'paused', pauseReason: 'removalsHeld' }),
+            flowLine({ id: fabrikamFlow, name: 'Fabrikam to Clients' }),
+            flowLine({ id: northwindFlow, name: 'Northwind Traders to Clients', state: 'paused', pauseReason: 'sourceReauthorization' }),
+            flowLine({ id: oldFlow, name: 'Old flow', late: true }),
+            flowLine({ id: '00000000-0000-0000-0000-000000000045', name: 'Robin Sample to Clients' }),
+          ],
+        },
+      },
+    });
+
+    // Act
+    const page = await renderAt('/flows');
+
+    // Assert
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['3 open items', '1 flow needs attention', '1 healthy']);
+    expect(page.querySelector('.health')?.getAttribute('href')).toBe('/');
+    expect(navCount(page)).toBe('3');
+  });
+
+  it('render_ItemsWithoutFlows_CountsTheItems', async () => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(secret) });
+
+    // Act
+    const page = await renderAt('/settings');
+
+    // Assert
+    expect([...page.querySelectorAll('.health .health-part')].map((part) => part.textContent)).toEqual(['1 open item', 'No flows yet']);
+  });
+});
+
+describe('Flow page pause notice', () => {
+  const flowServer = (pauseReason: string, extra: Record<string, Route> = {}) =>
+    server({
+      [`GET /api/flows/${contosoFlow}`]: {
+        status: 200,
+        body: {
+          id: contosoFlow,
+          name: 'Contoso to Clients',
+          state: 'paused',
+          pauseReason,
+          pausedAt: '2026-12-10T09:00:00Z',
+          version: 3,
+          definition: {
+            nodes: [
+              { id: 'source', type: 'microsoft365.calendar.changes', connectionId: contosoId, settings: { daysBack: 7, daysAhead: 120, intervalMinutes: 2 }, position: { x: 0, y: 0 } },
+              { id: 'shape', type: 'calendar.shape', connectionId: null, settings: { detailLevel: 'titleTimeLocation', marks: { unanswered: '[?]', tentative: '[~]', declined: '[x]' } }, position: { x: 1, y: 0 } },
+              { id: 'target', type: 'google.calendar.mirror', connectionId: googleId, settings: { calendarId: 'clients', calendarName: 'Clients' }, position: { x: 2, y: 0 } },
+            ],
+            edges: [],
+            settings: { guard: { minimum: 3, percent: 25 } },
+          },
+          definitionSavedAt: '2026-12-09T08:00:00Z',
+          createdAt: '2026-12-01T08:00:00Z',
+          lastRunAt: null,
+          lastSuccessAt: null,
+          nextDueAt: null,
+          lastRebaselineAt: null,
+          nextRebaselineAt: null,
+        },
+      },
+      'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'paused', pauseReason })] } },
+      'GET /api/connections': { status: 200, body: { connections: [] } },
+      'GET /api/node-types': { status: 200, body: { nodeTypes: [], flowSettings: { settingsSchema: {}, defaultSettings: {} } } },
+      ...extra,
+    });
+
+  it('render_RemovalsHeld_OffersRemoveAndKeepAndNamesThem', async () => {
+    // Arrange
+    flowServer('removalsHeld');
+
+    // Act
+    const page = await renderAt(`/flows/${contosoFlow}`);
+
+    // Assert
+    const notice = page.querySelector('.flow-pause') as HTMLElement;
+    expect([...notice.querySelectorAll('button')].map((candidate) => candidate.textContent)).toEqual(['Remove them', 'Keep them']);
+    expect(notice.textContent).toContain('choose Remove them or Keep them');
+  });
+
+  it('removeHeld_FromTheFlowPage_ConfirmsWithTheEventsAndPosts', async () => {
+    // Arrange
+    let paused = true;
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': () => open(...(paused ? [held] : [])),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        paused = false;
+        routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Remove them'));
+    expect(dialog().querySelectorAll('.held-dialog time')).toHaveLength(5);
+    const box = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+    // Act
+    await act(async () => box?.click());
+    await click(button(dialog(), 'Remove 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+    expect(page.querySelector('.flow-pause')).toBeNull();
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow resumed and runs now: it removes the 5 events from Google.');
+    expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
+  });
+
+  it('keepHeld_FromTheFlowPageRefused_SaysWhyOnThePage', async () => {
+    // Arrange
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: { status: 409, body: { reason: 'nothingHeld' } },
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Keep them'));
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow is no longer waiting for this decision, so nothing was changed.');
+    expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
+  });
+
+  it.each([
+    { name: 'resume_GoogleQuota_PostsResumeAtOnce', reason: 'googleQuota', label: 'Resume' },
+    { name: 'resume_TargetCalendarMissing_PostsResumeAtOnce', reason: 'targetCalendarMissing', label: 'Try again' },
+  ])('$name', async ({ reason, label }) => {
+    // Arrange
+    flowServer(reason, { [`POST /api/flows/${contosoFlow}/resume`]: { status: 204 } });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+
+    // Act
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, label));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/resume`)).toBe(1);
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow resumed and runs now.');
+  });
+
+  it('render_PausedForReauthorization_OffersOnlyTheReauthorization', async () => {
+    // Arrange
+    flowServer('sourceReauthorization');
+
+    // Act
+    const page = await renderAt(`/flows/${contosoFlow}`);
+
+    // Assert
+    const notice = page.querySelector('.flow-pause') as HTMLElement;
+    expect(notice.querySelectorAll('button')).toHaveLength(0);
+    expect([...notice.querySelectorAll('a.btn')].map((candidate) => candidate.textContent)).toEqual(['Re-authorize']);
+  });
+});
+
+function contosoConnection(overrides: Record<string, unknown> = {}) {
+  return {
+    id: contosoId,
+    provider: 'microsoft365',
+    label: 'Contoso',
+    providerSettings: { clientId: '00000000-0000-0000-0000-0000000000b1', tenantId: '00000000-0000-0000-0000-0000000000a1', shape: 'web', calendarAccess: null, redirectChoice: 'public' },
+    accountName: 'mirror@contoso.example.com',
+    state: 'connected',
+    reason: null,
+    providerCode: null,
+    secretSet: true,
+    secretExpiresOn: '2026-12-29',
+    warning: 'secretExpiresSoon',
+    secretExpiry: null,
+    grantedScopes: [],
+    requiredScopes: [],
+    consentedAt: '2026-12-01T09:00:00Z',
+    lastRefreshAt: '2026-12-10T09:00:00Z',
+    grantExpiresAt: null,
+    targetCalendarId: null,
+    targetCalendarName: null,
+    usedBy: [],
+    ...overrides,
+  };
+}
+
+// Every request that is not a read.
+const changes = () => fetchMock.mock.calls.filter(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') !== 'GET');
+
+describe('Connections address', () => {
+  it('render_SecretInTheAddress_OpensTheSecretDialogAndSendsNothing', async () => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [contosoConnection()] } } });
+
+    // Act
+    await renderAt(`/connections/${contosoId}?secret=1`);
+
+    // Assert
+    expect(dialog().querySelector('h2')?.textContent).toContain('secret');
+    expect(window.location.search).toBe('');
+    expect(changes()).toEqual([]);
+  });
+
+  it.each([
+    { name: 'render_SecretNotOne_OpensNothing', address: `/connections/${contosoId}?secret=yes`, connection: contosoConnection() },
+    {
+      name: 'render_SecretForAGoogleConnection_OpensNothing',
+      address: `/connections/${googleId}?secret=1`,
+      connection: contosoConnection({ id: googleId, provider: 'google', label: 'Personal Google', secretSet: false, warning: null, secretExpiresOn: null }),
+    },
+  ])('$name', async ({ address, connection }) => {
+    // Arrange
+    Element.prototype.scrollIntoView = vi.fn();
+    server({ 'GET /api/connections': { status: 200, body: { connections: [connection] } } });
+
+    // Act
+    await renderAt(address);
+
+    // Assert
+    expect(window.location.search).toBe('');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(changes()).toEqual([]);
+  });
+});
