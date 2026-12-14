@@ -170,8 +170,23 @@ with the time it was first seen.
 
 A Microsoft 365 or Google answer that keeps refusing access although the
 connection holds a valid sign-in (a repeated `401` or a `403`) fails each
-run without pausing: the activity shows the failures and the flow shows as
-late.
+run without pausing: the activity shows each failed run, and a flow that has
+run successfully before shows as late after three intervals. Each such run
+costs one or two requests to the provider and, for a repeated `401`, one
+token request, and it is kept in the activity like any other run. Check in
+Microsoft 365 or Google that the signed-in account can still read the
+calendar (for the source) or write to it (for the target), then
+re-authorize the connection on **Connections**. Disable the flow if the
+access stays refused for a while; it then makes no requests at all.
+
+When both connections of a flow must be signed in again, the flow names the
+Microsoft 365 connection first. Once that one is signed in again, the flow
+names the Google connection until it is signed in again too.
+
+A flow that you disable while it is paused for a missing calendar, a
+definition that cannot run or the usage limit keeps its attention item, and
+you can still answer it: resuming closes the item and leaves the flow
+disabled, and the next run after you enable it tries again.
 
 ## When an appointment fails
 

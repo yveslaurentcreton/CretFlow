@@ -95,10 +95,27 @@ internal sealed class FlowFailureAttention(IAttentionItemRepository items, Atten
         }
     }
 
+    // The kinds of the pauses that the owner's resume answers.
+    public static readonly IReadOnlyList<string> ResumeKinds = [AttentionKinds.FlowGoogleUsageLimit, AttentionKinds.FlowTargetCalendarMissing, AttentionKinds.FlowDefinitionNotRunnable];
+
+    // Whether the flow has an open item that the owner's resume answers.
+    public async Task<bool> AwaitsResumeAsync(Guid flowId, CancellationToken cancellationToken)
+    {
+        foreach (var kind in ResumeKinds)
+        {
+            if (await _attention.IsOpenAsync(kind, AttentionSubject.Flow(flowId), cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The owner resumed the flow: its pause's item is resolved; a run that finds the cause still there reopens it.
     public async Task ResumedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken)
     {
-        foreach (var kind in new[] { AttentionKinds.FlowGoogleUsageLimit, AttentionKinds.FlowTargetCalendarMissing, AttentionKinds.FlowDefinitionNotRunnable })
+        foreach (var kind in ResumeKinds)
         {
             await _attention.ResolveAsync(kind, AttentionSubject.Flow(flowId), now, cancellationToken);
         }

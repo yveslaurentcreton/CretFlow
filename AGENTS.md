@@ -713,10 +713,12 @@ catalogue and the endpoints.
   threw past the executor is held back from the schedule for one default
   interval with jitter ("Run now" is not held back). Each check first runs
   `ResumeFlowsForConnections`: a flow paused for `sourceReauthorization` or
-  `targetReauthorization` whose connections are all `Connected` again (read
-  through `IConnectionStates`) is resumed and made due now, so the same check
-  starts it; one whose connection still needs the owner costs no token
-  request.
+  `targetReauthorization` whose connection on that side (the trigger's or the
+  action's) is `Connected` again (read through `IConnectionStates`) is
+  resumed and made due now, so the same check starts it; when the other side
+  still needs the owner, that run pauses for it without a provider request,
+  so the pause names the connection that waits. One whose connection still
+  needs the owner costs no token request.
 - A flow in `Deleting` with the choice `remove` and a due time is started by
   the scheduler as a `DeletionRun` (`RunSlots.TryStartDeletion`), which takes
   one of the four slots like a run, since it writes to Google and the host
@@ -848,7 +850,11 @@ catalogue and the endpoints.
   connection's id and label, from the definition as it is now.
   `POST /api/flows/{id}/resume` resumes a flow paused for `googleQuota`,
   `targetCalendarMissing` or `definitionNotRunnable`, resolves its pause's item and makes the
-  flow due now (`204`). Any other flow answers `409` `notPaused` with its
+  flow due now (`204`). A flow in another state but `deleting` that still has
+  one of those three items open (an open item of a flow can always be
+  answered) gets `204` as well: the item is resolved, a disabled flow stays
+  disabled, a flow paused for another reason stays paused, and an active
+  one is due now. Any other flow answers `409` `notPaused` with its
   `state` and `pauseReason`, an unknown one `404`. A source or target that
   keeps answering `401` with a token the vault holds as valid, or `403`,
   fails run after run and does not pause: nothing the owner can do resolves
