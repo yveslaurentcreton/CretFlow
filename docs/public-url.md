@@ -5,8 +5,9 @@ for example `http://localhost:8080` or `https://cretflow.example.com`. CretFlow
 uses it for links it builds and as the base of the address Microsoft and
 Google send your browser back to after you sign in there:
 `<public URL>/oauth/callback`, or a `localhost` address when the public URL
-does not allow it ([below](#what-google-and-microsoft-accept)). **Settings**
-will show both.
+does not allow it ([below](#what-google-and-microsoft-accept)). The wizard
+for a new connection shows the redirect URI to register, and the
+**Connections** page shows the public URL below its list.
 
 The value must be an absolute `http` or `https` URL without a query or a
 fragment. A path is allowed when CretFlow is served below one, for example

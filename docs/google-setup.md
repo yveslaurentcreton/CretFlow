@@ -41,7 +41,7 @@ connection every week ([Consent screen](#consent-screen)).
 You can do the steps below in the console first and then run the wizard, or
 open the wizard first: its step **App details** shows the redirect URI and the
 scopes for your instance, with a **Copy** button. The wizard is under
-**Connections** > **Add connection** > **Google Calendar** > **Continue**.
+**Connections** > **Add connection** > **Google** > **Continue**.
 
 ## Project
 
@@ -129,9 +129,10 @@ CretFlow then shows **Re-authorization required** every week
 production, asks for sensitive scopes and is not verified by Google makes
 Google show a warning that it has not verified the app, before the consent
 screen. Expect it for CretFlow's Calendar scopes, although Google's pages do
-not say how they are classified. That is expected for an app only you use: continue past it. Google limits such an
-app to 100 new users in total, which one owner never reaches. This page does
-not quote that screen's labels, because Google's help pages do not.
+not say how they are classified. That is expected for an app only you use:
+continue past it. Google limits such an app to 100 new users in total,
+which one owner never reaches. This page does not quote that screen's labels,
+because Google's help pages do not.
 
 Do not choose **Internal**. It admits only accounts of a Google Workspace
 organization, and refuses any other with `org_internal`.
@@ -321,8 +322,8 @@ have to delete or keep such a calendar by hand in Google Calendar.
 With the project and the client done:
 
 1. In CretFlow, open **Connections** and select **Add connection**.
-2. In step **Provider**, choose **Google Calendar** ("Your own Google account.
-   Used as a target: write to a calendar.") and select **Continue**.
+2. In step **Provider**, choose **Google** ("Your own Google account. Used as
+   a target: write to a calendar.") and select **Continue**.
 3. In step **App details**, the banner **Consent screen first.** comes first.
    Enter:
    - **Connection name**: a name you will recognize in flows and activity,
@@ -357,9 +358,9 @@ With the project and the client done:
      account and makes it the target in the same step; the step then says
      "CretFlow writes mirrored events to the calendar Clients." There is
      nothing more to confirm. When CretFlow already created calendars in this
-     account, for example for an earlier connection, the step lists them under **Calendars CretFlow created** instead:
-     pick one and select **Use this calendar**, or select **Create another
-     calendar** to name a new one.
+     account, for example for an earlier connection, the step lists them under
+     **Calendars CretFlow created** instead: pick one and select **Use this
+     calendar**, or select **Create another calendar** to name a new one.
    - **Use a calendar I already own**: under **Calendars you own**, pick one
      and select **Use this calendar**.
    - **Skip for now** leaves the connection without a target. Its row then

@@ -353,7 +353,7 @@ describe('Flows list', () => {
     const page = await renderAt('/flows');
 
     // Assert
-    expect(page.querySelector('.empty p')?.textContent).toBe('No flows yet. Create one from the template.');
+    expect(page.querySelector('.empty p')?.textContent).toBe('No flows yet. Add a Microsoft 365 and a Google connection, then create a flow from the template.');
     expect(button(page, 'New flow').getAttribute('href')).toBe('/flows/new');
   });
 
