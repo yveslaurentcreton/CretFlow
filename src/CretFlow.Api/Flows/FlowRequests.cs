@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace CretFlow.Api.Flows;
 
-internal sealed record SaveFlowDefinitionRequest(SaveFlowDefinitionRequest.DefinitionBody? Definition, long? ExpectedVersion)
+// Name, when given, renames the flow in the same save (S-054); without it the name stays as it is.
+internal sealed record SaveFlowDefinitionRequest(SaveFlowDefinitionRequest.DefinitionBody? Definition, long? ExpectedVersion, string? Name = null)
 {
     public sealed record DefinitionBody(IReadOnlyList<NodeBody>? Nodes, IReadOnlyList<EdgeBody>? Edges, JsonElement Settings);
 

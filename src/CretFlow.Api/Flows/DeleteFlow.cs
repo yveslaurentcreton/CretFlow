@@ -101,8 +101,11 @@ internal sealed partial class DeleteFlow(
             return new FlowDeletionOutcome.NotFound();
         }
 
+        // The flow's items ask for decisions about a flow that goes away: none of their actions is open to a flow being
+        // deleted, so they close with the start of the removal (S-054); the removal raises its own item if it stops.
         flow.StartDeleting(DeletionChoice.Remove);
         flow.DeletionDue(Now);
+        await _attention.ResolveAllAsync(AttentionSubject.Flow(id), Now, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         var remaining = await RemainingAsync(id, cancellationToken);
         LogRemovalStarted(_logger, id, remaining);

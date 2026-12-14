@@ -15,6 +15,9 @@ type FormProps = {
   // The flow being changed: its own connections stay choosable whatever their state, and "Used by" names other flows.
   flowId: string | null;
   withName: boolean;
+  // The flow has mirrors (S-054): its connections and its calendar are shown, not offered, with the way to mirror
+  // another calendar.
+  fixed?: { calendarName: string; sourceConnectionId: string; targetConnectionId: string } | null;
 };
 
 export function fieldId(idPrefix: string, field: Field): string {
@@ -31,7 +34,7 @@ export function fieldToFocus(idPrefix: string, field: Field): HTMLElement | null
 
 // The settings of the calendar mirror template, in the sections of the concept's node settings: connections, window
 // and schedule, what a mirror shows, the Google calendar, and safety. The template form and the flow page share it.
-export function FlowForm({ idPrefix, values, onChange, errors, connections, flowId, withName }: FormProps) {
+export function FlowForm({ idPrefix, values, onChange, errors, connections, flowId, withName, fixed = null }: FormProps) {
   const id = (field: Field) => fieldId(idPrefix, field);
   const errorId = (field: Field) => `${id(field)}-error`;
   const described = (field: Field, hint?: string) => [errors[field] === undefined ? null : errorId(field), hint ?? null].filter((part) => part !== null).join(' ') || undefined;
@@ -61,30 +64,42 @@ export function FlowForm({ idPrefix, values, onChange, errors, connections, flow
             </span>
           </div>
         ) : null}
-        <div className="flow-connections">
-          <ConnectionChoice
-            idPrefix={idPrefix}
-            field="sourceConnectionId"
-            legend="flows.form.source"
-            provider="microsoft365"
-            choices={microsoft}
-            value={values.sourceConnectionId}
-            flowId={flowId}
-            error={errors.sourceConnectionId}
-            onChange={(value) => onChange({ sourceConnectionId: value })}
-          />
-          <ConnectionChoice
-            idPrefix={idPrefix}
-            field="targetConnectionId"
-            legend="flows.form.target"
-            provider="google"
-            choices={google}
-            value={values.targetConnectionId}
-            flowId={flowId}
-            error={errors.targetConnectionId}
-            onChange={(value) => onChange({ targetConnectionId: value })}
-          />
-        </div>
+        {fixed !== null ? (
+          <>
+            <dl className="flow-connections flow-fixed" aria-describedby={`${idPrefix}-fixed`}>
+              <FixedConnection provider="microsoft365" legend="flows.form.source" connections={connections} id={fixed.sourceConnectionId} />
+              <FixedConnection provider="google" legend="flows.form.target" connections={connections} id={fixed.targetConnectionId} calendarName={fixed.calendarName} />
+            </dl>
+            <p className="hint flow-hint" id={`${idPrefix}-fixed`}>
+              {t('flows.form.connections.fixed')}
+            </p>
+          </>
+        ) : (
+          <div className="flow-connections">
+            <ConnectionChoice
+              idPrefix={idPrefix}
+              field="sourceConnectionId"
+              legend="flows.form.source"
+              provider="microsoft365"
+              choices={microsoft}
+              value={values.sourceConnectionId}
+              flowId={flowId}
+              error={errors.sourceConnectionId}
+              onChange={(value) => onChange({ sourceConnectionId: value })}
+            />
+            <ConnectionChoice
+              idPrefix={idPrefix}
+              field="targetConnectionId"
+              legend="flows.form.target"
+              provider="google"
+              choices={google}
+              value={values.targetConnectionId}
+              flowId={flowId}
+              error={errors.targetConnectionId}
+              onChange={(value) => onChange({ targetConnectionId: value })}
+            />
+          </div>
+        )}
       </section>
 
       <section className="flow-section" aria-labelledby={`${idPrefix}-window`}>
@@ -285,6 +300,27 @@ function MarkField(props: { idPrefix: string; field: Field; labelKey: MessageKey
         onChange={(event) => onChange({ [field]: event.target.value } as Partial<FormValues>)}
       />
       <FieldError id={`${id}-error`} message={error} />
+    </div>
+  );
+}
+
+// A connection the flow keeps (S-054): its name and what it reads or writes, as text.
+function FixedConnection(props: { provider: 'microsoft365' | 'google'; legend: MessageKey; connections: Connection[]; id: string; calendarName?: string }) {
+  const { provider, legend, connections, id, calendarName } = props;
+  const connection = connections.find((candidate) => candidate.id === id);
+  const detail = calendarName === undefined ? (connection?.accountName ?? '') : t('flows.form.connection.calendar', { calendar: calendarName });
+  return (
+    <div className="field flow-fixed-connection">
+      <dt className="field-label">
+        <span className="prov">
+          <Icon name={provider === 'google' ? 'google' : 'ms'} />
+        </span>
+        {t(legend)}
+      </dt>
+      <dd>
+        <b className="flow-choice-label">{connection?.label ?? t('flows.route.unknown')}</b>
+        {detail === '' ? null : <small>{detail}</small>}
+      </dd>
     </div>
   );
 }

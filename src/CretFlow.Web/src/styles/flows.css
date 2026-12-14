@@ -97,6 +97,13 @@
 .choice.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .choice.columns.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .flow-connections .field + .field { margin-top: 0; }
+/* Connections a flow with mirrors keeps (S-054): shown as text in the frame of a choice, not offered. */
+.flow-fixed { margin: 0; }
+.flow-fixed-connection dt { display: flex; align-items: center; gap: var(--cf-space-2); }
+.flow-fixed-connection dt .prov { width: 20px; height: 20px; }
+.flow-fixed-connection dd { margin: 0; display: grid; gap: 2px; padding: 10px var(--cf-space-3); border: 1px solid var(--cf-line); border-radius: var(--cf-radius-md); background: var(--cf-surface-2); }
+.flow-fixed-connection b { font-weight: 600; font-size: var(--cf-text-md); color: var(--cf-text); }
+.flow-fixed-connection small { font-size: var(--cf-text-xs); color: var(--cf-text-muted); overflow-wrap: anywhere; }
 .flow-empty-choice { font-size: var(--cf-text-sm); padding: 10px var(--cf-space-3); border: 1px dashed var(--cf-line-strong); border-radius: var(--cf-radius-md); }
 .flow-grid { display: grid; gap: var(--cf-space-4); align-items: start; }
 .flow-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 720px; }

@@ -168,10 +168,14 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   `flows`, `problems`). Every refusal has its own text in `en.json`
   (`flows.*`); a field problem is shown at its field in the form's own words
   (`errorsOfProblem` maps `settings.<name>` and
-  `definition.nodes[i].settings.<name>` to the field). The list and the flow
-  page read `GET /api/flows` again every 5 seconds while a run is under way
-  and every 30 seconds otherwise, only while the page is visible
-  (`usePolling`, one read at a time). The form's ranges come from the node
+  `definition.nodes[i].settings.<name>` to the field). The list reads
+  `GET /api/flows` and the flow page only `GET /api/flows/{id}` again every 5
+  seconds while a run is under way and every 30 seconds otherwise, only while
+  the page is visible (`usePolling`, one read at a time); a poll changes what
+  the page shows, never the settings the form saves. The flow page renames the
+  flow with its save (the name is sent only when the owner changed it), and
+  shows the connections as text, with the way to mirror another calendar,
+  when the flow answers `connectionsFixed`. The form's ranges come from the node
   types' declared settings (`GET /api/node-types`, `limitsOf`); no range is
   copied into the frontend; the guard's come from `flowSettings` of the same
   answer, which `listNodeTypes` adds as one more entry. The overview and the
@@ -668,7 +672,21 @@ catalogue and the endpoints.
   code, message, node id), `409` with `reason` `versionChanged`,
   `reauthorizationRequired` (with `connectionId` and `scopes`), `sourceInUse`
   (a trigger moved onto a source that another flow reads, with `flowId` and
-  `flowName`), `flowChanged` or `illegalTransition`.
+  `flowName`), `connectionsFixed` (with `changed`), `runInProgress`,
+  `flowChanged` or `illegalTransition`.
+- `PUT /api/flows/{id}/definition` takes an optional `name`, which renames the
+  flow by the rule of creation (`Flow.Rename`; `400` at `name`). The name is
+  not part of the definition: a rename alone keeps the version and adds no
+  earlier version, but is checked against `expectedVersion` like any save; a
+  run keeps the name it ran under. The answer is `{ version, name }`.
+- A flow with mirrors keeps its source connection, target connection and
+  target calendar (`calendarId` of the action): `FlowMirrors` counts a link
+  (active or retired), a retry item, a run without an outcome and the stop
+  marker, whatever the flow's state. A save that changes one of them claims
+  the flow in `RunProgress` first (`409 runInProgress` while a run holds it),
+  then checks, so no run writes a mirror between the check and the save;
+  with mirrors it answers `409 connectionsFixed` with `changed`
+  (`sourceConnection`, `targetConnection`, `targetCalendar`).
 - `Flow`'s states change only through its methods; a transition the state
   diagram does not allow throws `FlowTransitionException`, which the flows
   group answers with `409`. `Flow.Version` is a concurrency token that the
@@ -694,6 +712,9 @@ catalogue and the endpoints.
   overview's cards: counts of active links in the trigger's window around now,
   `late` for an active flow whose last success is older than three intervals,
   `lastChangeAt` from the last applied run item, and `RunProgress`.
+  `GET /api/flows/{id}` (`GetFlow`) answers the same fields for one flow from
+  the same read model (`ListFlows.FindAsync`), with its definition, version
+  and `connectionsFixed`.
   `POST /api/flows/{id}/enable` checks the stored definition with the
   validator first; `.../disable` answers `204` too.
 - `GET` and `PUT /api/settings/flow-defaults` read and replace every default
@@ -855,8 +876,11 @@ catalogue and the endpoints.
   releases every hold, resolves the item and clears a waiver it used.
   `POST /api/flows/{id}/held-removals/remove` (waives the guard for the held
   removals until a run moved the cursor) and `.../keep` (retires the held
-  links) resume the flow, resolve the item and make the flow due now: `204`, `404`, or `409` `nothingHeld` when
-  the flow is not paused for held removals. The attention list adds
+  links) resolve the item: `204`, `404`, or `409` `nothingHeld` when the
+  flow is neither paused for held removals nor has an open item for them, or
+  is being deleted. A flow paused for them is resumed and due now, an active
+  one due now; a disabled flow, or one paused for another reason, stays as it
+  is and applies the decision at its next run. The attention list adds
   `heldRemovals` to an open item: the held links grouped by series id (single
   events last, under `seriesId: null`), each with its start and the title its
   run items last recorded within the title retention; the item stores no
@@ -926,7 +950,10 @@ catalogue and the endpoints.
   `state` and `pauseReason`, an unknown one `404`. A source or target that
   keeps answering `401` with a token the vault holds as valid, or `403`,
   fails run after run and does not pause: nothing the owner can do resolves
-  it from CretFlow, and the flow shows as late. Both endpoints are on the
+  it from CretFlow, and the flow shows as late. The rule behind both
+  (S-054): an open attention item of a flow can always be answered, or it is
+  closed; `DELETE` with `remove` resolves the flow's open items when the
+  removal starts. Both endpoints are on the
   flows group (`RetrySetEndpoints`). The flow is read again,
   fresh, at the end, so a disable during the run is kept and not paused.
 - Nothing of an event's content is stored outside run items: links hold ids,

@@ -947,35 +947,34 @@ describe('Top bar and sidebar', () => {
 });
 
 describe('Flow page pause notice', () => {
+  // The flow page reads only its own flow (S-054), which answers its list line's fields as well.
+  const flowDetail = (line: Record<string, unknown>) => ({
+    status: 200,
+    body: {
+      ...line,
+      connectionsFixed: true,
+      version: 3,
+      definition: {
+        nodes: [
+          { id: 'source', type: 'microsoft365.calendar.changes', connectionId: contosoId, settings: { daysBack: 7, daysAhead: 120, intervalMinutes: 2 }, position: { x: 0, y: 0 } },
+          { id: 'shape', type: 'calendar.shape', connectionId: null, settings: { detailLevel: 'titleTimeLocation', marks: { unanswered: '[?]', tentative: '[~]', declined: '[x]' } }, position: { x: 1, y: 0 } },
+          { id: 'target', type: 'google.calendar.mirror', connectionId: googleId, settings: { calendarId: 'clients', calendarName: 'Clients' }, position: { x: 2, y: 0 } },
+        ],
+        edges: [],
+        settings: { guard: { minimum: 3, percent: 25 } },
+      },
+      definitionSavedAt: '2026-12-09T08:00:00Z',
+      createdAt: '2026-12-01T08:00:00Z',
+      lastRunAt: null,
+      lastSuccessAt: null,
+      nextDueAt: null,
+      lastRebaselineAt: null,
+      nextRebaselineAt: null,
+    },
+  });
   const flowServer = (pauseReason: string, extra: Record<string, Route> = {}) =>
     server({
-      [`GET /api/flows/${contosoFlow}`]: {
-        status: 200,
-        body: {
-          id: contosoFlow,
-          name: 'Contoso to Clients',
-          state: 'paused',
-          pauseReason,
-          pausedAt: '2026-12-10T09:00:00Z',
-          version: 3,
-          definition: {
-            nodes: [
-              { id: 'source', type: 'microsoft365.calendar.changes', connectionId: contosoId, settings: { daysBack: 7, daysAhead: 120, intervalMinutes: 2 }, position: { x: 0, y: 0 } },
-              { id: 'shape', type: 'calendar.shape', connectionId: null, settings: { detailLevel: 'titleTimeLocation', marks: { unanswered: '[?]', tentative: '[~]', declined: '[x]' } }, position: { x: 1, y: 0 } },
-              { id: 'target', type: 'google.calendar.mirror', connectionId: googleId, settings: { calendarId: 'clients', calendarName: 'Clients' }, position: { x: 2, y: 0 } },
-            ],
-            edges: [],
-            settings: { guard: { minimum: 3, percent: 25 } },
-          },
-          definitionSavedAt: '2026-12-09T08:00:00Z',
-          createdAt: '2026-12-01T08:00:00Z',
-          lastRunAt: null,
-          lastSuccessAt: null,
-          nextDueAt: null,
-          lastRebaselineAt: null,
-          nextRebaselineAt: null,
-        },
-      },
+      [`GET /api/flows/${contosoFlow}`]: flowDetail(flowLine({ state: 'paused', pauseReason, pausedAt: '2026-12-10T09:00:00Z' })),
       'GET /api/flows': { status: 200, body: { flows: [flowLine({ state: 'paused', pauseReason })] } },
       'GET /api/connections': { status: 200, body: { connections: [] } },
       'GET /api/node-types': { status: 200, body: { nodeTypes: [], flowSettings: { settingsSchema: {}, defaultSettings: {} } } },
@@ -1003,6 +1002,7 @@ describe('Flow page pause notice', () => {
       [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
         paused = false;
         routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
+        routes[`GET /api/flows/${contosoFlow}`] = flowDetail(flowLine());
         return { status: 204 };
       },
     });
