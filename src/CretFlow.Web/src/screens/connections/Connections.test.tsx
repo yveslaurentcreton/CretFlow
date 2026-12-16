@@ -96,8 +96,8 @@ function failure(overrides: Partial<AuthorizationState> = {}): AuthorizationStat
     providerError: 'access_denied',
     description: 'AADSTS90094: Admin consent is required.',
     explanation: 'An administrator of the tenant has to approve the permissions.',
-    action: 'Ask the client’s IT to grant admin consent.',
-    guideSection: 'what-to-ask-the-clients-it',
+    action: 'Ask an administrator of the tenant to grant admin consent.',
+    guideSection: 'what-to-ask-the-tenants-administrator',
     detail: null,
     ...overrides,
   };
@@ -710,11 +710,26 @@ describe('Sign-in outcome', () => {
     expect(window.location.search).toBe('');
     expect(box.querySelector('.chip')?.textContent).toBe('AADSTS90094');
     expect(box.querySelector('.error-head b')?.textContent).toBe('An administrator of the tenant has to approve the permissions.');
-    expect(box.textContent).toContain('Ask the client’s IT to grant admin consent.');
+    expect(box.textContent).toContain('Ask an administrator of the tenant to grant admin consent.');
     const guide = box.querySelector<HTMLAnchorElement>('.guide-line a') as HTMLAnchorElement;
-    expect(guide.href).toBe('https://github.com/yveslaurentcreton/CretFlow/blob/v1.2.3/docs/microsoft365-setup.md#what-to-ask-the-clients-it');
+    expect(guide.textContent).toBe('What to ask the tenant’s administrator');
+    expect(guide.href).toBe('https://github.com/yveslaurentcreton/CretFlow/blob/v1.2.3/docs/microsoft365-setup.md#what-to-ask-the-tenants-administrator');
     expect(guide.rel).toContain('noopener');
     expect(box.querySelector('details.ask-it')?.hasAttribute('open')).toBe(true);
+  });
+
+  it('landing_ProviderRefused_TheAskPanelLinksToItsGuideSectionAtTheTagOfTheRunningVersion', async () => {
+    // Arrange
+    serverWith(failure());
+
+    // Act
+    await renderAt(landing);
+
+    // Assert
+    const panel = dialog().querySelector('details.ask-it') as HTMLElement;
+    const readMore = [...panel.querySelectorAll<HTMLAnchorElement>('a')].find((link) => link.textContent === 'Read more in the setup guide.');
+    expect(panel.querySelector('summary')?.textContent).toBe('What to ask the tenant’s administrator');
+    expect(readMore?.href).toBe('https://github.com/yveslaurentcreton/CretFlow/blob/v1.2.3/docs/microsoft365-setup.md#what-to-ask-the-tenants-administrator');
   });
 
   it('landing_UnknownCode_ShowsWhatMicrosoftSaid', async () => {
@@ -737,12 +752,37 @@ describe('Sign-in outcome', () => {
     await renderAt(landing);
 
     // Act
-    await click(button(dialog(), 'Copy for IT'));
+    await click(button(dialog(), 'Copy for the administrator'));
 
     // Assert
     expect(writeText).toHaveBeenCalledWith(
-      'AADSTS90094: An administrator of the tenant has to approve the permissions. Ask the client’s IT to grant admin consent. Permissions: Calendars.ReadBasic, offline_access, openid, profile.',
+      'AADSTS90094: An administrator of the tenant has to approve the permissions. Ask an administrator of the tenant to grant admin consent. Permissions: Calendars.ReadBasic, offline_access, openid, profile.',
     );
+  });
+
+  // S-058: "Copied" is shorter than the button's label. The button keeps the width it had until its label is back, so a
+  // row of buttons that wrapped at a narrow width does not move under the owner's eyes.
+  it('copyForIt_WhileItSaysCopied_TheButtonKeepsItsWidth', async () => {
+    // Arrange
+    serverWith(failure());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+    await renderAt(landing);
+    const copy = button(dialog(), 'Copy for the administrator');
+    vi.spyOn(copy, 'getBoundingClientRect').mockReturnValue({ width: 205, height: 28 } as DOMRect);
+    const before = copy.style.minWidth;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    // Act
+    await click(copy);
+    const whileCopied = { label: copy.textContent, minWidth: copy.style.minWidth };
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    // Assert
+    expect(before).toBe('');
+    expect(whileCopied).toEqual({ label: 'Copied', minWidth: '205px' });
+    expect({ label: copy.textContent, minWidth: copy.style.minWidth }).toEqual({ label: 'Copy for the administrator', minWidth: '' });
   });
 
   it('landing_AccountMismatch_ShowsTheServerTextAndTheRowKeepsTheOldAccount', async () => {

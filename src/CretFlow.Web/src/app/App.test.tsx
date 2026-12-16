@@ -352,6 +352,9 @@ describe('App', () => {
 
     // Assert
     expect(page.querySelector('h1')?.textContent).toBe('Create the owner account');
+    expect(page.querySelector('h1 + p')?.textContent).toBe(
+      'This instance has no owner yet. CretFlow holds access to the accounts you connect, so only the person who runs it can create the owner: enter the setup code first.',
+    );
     expect(page.querySelector('.badge')?.textContent).toBe('First start');
     expect(page.querySelector('.sidebar')).toBeNull();
   });
