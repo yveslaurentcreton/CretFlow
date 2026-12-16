@@ -221,7 +221,8 @@ public sealed class DatabaseBackupTests : IDisposable
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("The backup could not be written.", problem.GetProperty("title").GetString());
         Assert.Empty(Directory.GetFiles(_directory.BackupsDirectory));
-        Assert.Single(application.Logs.Entries, entry => entry.Level == LogLevel.Error && entry.Exception is IOException && entry.Message == "The database backup on demand failed");
+        // Which of the two the move throws for a directory in its way depends on the operating system.
+        Assert.Single(application.Logs.Entries, entry => entry.Level == LogLevel.Error && entry.Exception is IOException or UnauthorizedAccessException && entry.Message == "The database backup on demand failed");
     }
 
     [Fact]

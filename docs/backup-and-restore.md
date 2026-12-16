@@ -30,8 +30,8 @@ checks every hour, so on a new installation the first daily backup is written
 within an hour after you create the owner account, and every daily backup
 holds that account. Until then, **Back up now** gives you a backup at once.
 
-Version 0.1.0 wrote daily backups from the first start on, also before the
-owner account existed. Restoring one of those brings back the first-start
+Version 0.1.0 wrote its first daily backup right after the first start, before
+the owner account existed. Restoring that backup brings back the first-start
 screen.
 
 ### Back up now
