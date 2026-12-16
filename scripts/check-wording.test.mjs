@@ -137,4 +137,17 @@ describe("the program", () => {
       rmSync(empty, { recursive: true, force: true });
     }
   });
+
+  test("fails with status 2 when the repository tracks no file, instead of passing on nothing", () => {
+    const untracked = mkdtempSync(join(tmpdir(), "check-wording-untracked-"));
+    try {
+      execFileSync("git", ["-C", untracked, "init", "--quiet"]);
+      writeFileSync(join(untracked, "notes.txt"), "a freelance consultant\n");
+      const result = run("--root", untracked);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /^check-wording: .* tracks no file/m);
+    } finally {
+      rmSync(untracked, { recursive: true, force: true });
+    }
+  });
 });

@@ -21,7 +21,8 @@
 //
 // Prints one line per place, `path:line: "<found>" is wording that REQ-082
 // refuses`, and one summary line. Exit status: 0 when no file holds the
-// wording, 1 when one does, 2 when the check could not run.
+// wording, 1 when one does, 2 when the check could not run, as in a directory
+// that is no repository or one that tracks no file.
 
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
@@ -61,6 +62,10 @@ function main(argv) {
     const tracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
       .split("\0")
       .filter((path) => path !== "" && !MAY_NAME_THEM.has(path));
+    // Nothing to read is a wrong directory, not a pass.
+    if (tracked.length === 0) {
+      throw new Error(`the repository at ${root} tracks no file, so there is nothing to check`);
+    }
     let places = 0;
     for (const path of tracked) {
       for (const { line, found } of findWording(textOf(join(root, path)) ?? "")) {
