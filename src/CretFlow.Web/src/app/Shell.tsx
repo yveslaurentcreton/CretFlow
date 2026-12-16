@@ -59,7 +59,7 @@ function ScreenContent({ screen, owner, onSessionEnded }: { screen: Screen; owne
     case 'activity':
       return <Activity onSessionEnded={onSessionEnded} />;
     case 'settings':
-      return <Settings />;
+      return <Settings onSessionEnded={onSessionEnded} />;
     case 'account':
       return <Account owner={owner} onSessionEnded={onSessionEnded} />;
     case 'not-found':

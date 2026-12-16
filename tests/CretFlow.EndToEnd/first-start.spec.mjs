@@ -44,7 +44,7 @@ test('first start, sign out, sign in and a reload on a deep route', async ({ pag
   await expect(page.getByText(owner.userName)).toBeVisible();
 });
 
-test('the version in Settings is the image version', async ({ page }) => {
+test('Settings shows the image version, and "Back up now" writes a backup', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('User name').fill(owner.userName);
   await page.getByLabel('Password').fill(owner.password);
@@ -53,6 +53,13 @@ test('the version in Settings is the image version', async ({ page }) => {
 
   await page.goto('/settings');
   await expect(page.getByRole('definition')).toHaveText(imageVersion());
+
+  // In the same session, since each sign-in counts against the attempts allowed per minute. The backup is written
+  // by the image's own user into its data volume, and the page names the file.
+  const backups = page.getByRole('region', { name: 'Backups' });
+  await backups.getByRole('button', { name: 'Back up now' }).click();
+  await expect(backups.getByRole('status')).toHaveText(/^Backup cretflow-manual-\d{8}T\d{9}Z\.db written at \d\d:\d\d\.$/);
+  await expect(backups.getByRole('alert')).toHaveCount(0);
 });
 
 test('the connections screen adds a Microsoft 365 and a Google connection up to the sign-in', async ({ page }) => {
