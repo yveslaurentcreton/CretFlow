@@ -217,7 +217,7 @@ describe('Settings, Backups', () => {
     await click(button);
 
     // Assert
-    expect(alert(page)?.textContent).toBe('CretFlow did not confirm the backup. Try again in a moment.');
+    expect(alert(page)?.textContent).toBe('CretFlow did not confirm the backup. Try again in a moment; if it happens again, reload the page.');
     expect(status(page)?.textContent).toBe('');
     expect(button.getAttribute('aria-disabled')).toBe('false');
     await click(button);

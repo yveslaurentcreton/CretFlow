@@ -390,7 +390,7 @@
   "settings.backups.writing": "Writing the backup…",
   "settings.backups.written": "Backup {file} written at {time}.",
   "settings.backups.failed": "The backup could not be written. The container log says why; try again when that is solved.",
-  "settings.backups.unconfirmed": "CretFlow did not confirm the backup. Try again in a moment.",
+  "settings.backups.unconfirmed": "CretFlow did not confirm the backup. Try again in a moment; if it happens again, reload the page.",
   "screen.notFound.title": "Page not found",
   "screen.notFound.intro": "There is no page at this address.",
   "empty.title": "Nothing here yet",
