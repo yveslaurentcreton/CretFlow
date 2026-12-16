@@ -46,6 +46,25 @@
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: var(--cf-space-2) var(--cf-space-4); margin: 0; font-size: var(--cf-text-sm); }
 .kv dt { color: var(--cf-text-muted); }
 .kv dd { margin: 0; color: var(--cf-text); }
+/* A row of a settings section, after the UI concept: its name beside what it shows or does. Below 760 px the name
+   stands above. */
+.set-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--cf-space-2) var(--cf-space-6); align-items: start; padding: var(--cf-space-4) 0; border-top: 1px solid var(--cf-line); }
+.set-row:first-of-type { border-top: 0; padding-top: 0; }
+.set-row:last-of-type { padding-bottom: 0; }
+.set-row .lbl { font-size: var(--cf-text-md); font-weight: 600; color: var(--cf-text); }
+.set-row .ctl { min-width: 0; max-width: 460px; }
+.set-row .hint { margin-top: var(--cf-space-2); }
+.set-row .form-error { margin-top: var(--cf-space-3); }
+.set-value { font-size: var(--cf-text-sm); color: var(--cf-text); }
+.set-value code { padding: 1px 5px; border-radius: var(--cf-radius-sm); background: var(--cf-surface-sunken); color: var(--cf-text-2); overflow-wrap: anywhere; }
+/* The result of "Back up now": a status region that is empty until a backup is asked for. While empty it takes no
+   room but is never hidden: assistive technology announces what changes inside a live region it already knows, and
+   display: none would take the region out of what it knows. The end-to-end test asks for the empty region. */
+.backup-result { margin-top: var(--cf-space-3); font-size: var(--cf-text-sm); }
+.backup-result:empty { margin-top: 0; }
+.backup-result .form-done { margin-top: 0; align-items: flex-start; }
+.backup-result .form-done .ic { margin-top: 3px; }
+.backup-file { overflow-wrap: anywhere; }
 .account-form { max-width: 460px; }
 .account-submit { margin-top: var(--cf-space-6); }
 
@@ -105,6 +124,7 @@
 .held-confirm .check { font-size: var(--cf-text-sm); font-weight: 550; }
 
 @media (max-width: 760px) {
+  .set-row { grid-template-columns: minmax(0, 1fr); }
   .attention-item { grid-template-columns: 32px minmax(0, 1fr); padding: var(--cf-space-4); gap: var(--cf-space-3); }
   .attention-actions { grid-column: 2; justify-content: flex-start; }
 }

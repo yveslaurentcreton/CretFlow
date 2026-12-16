@@ -16,6 +16,12 @@ export default defineConfig({
     proxy: {
       '/api': apiDevelopmentUrl,
     },
+    // Tests compare the screens with pages of docs/, which they import with `?raw`. A file outside this folder is
+    // otherwise readable only through the analysis of the test that imports it, and Vitest's module cache skips that
+    // analysis for an unchanged test: after a change of the page the test stopped with "Denied ID".
+    fs: {
+      allow: ['.', '../../docs'],
+    },
   },
   test: {
     environment: 'jsdom',

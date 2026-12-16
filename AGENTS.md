@@ -77,7 +77,10 @@ the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
 the frontend's `npm test`. It starts an image with the compose example on
 fresh volumes (project and container `cretflow-e2e`, port 18080) and drives
 Chromium through first start (with the setup code read from the container
-log, after a wrong code), sign-out, sign-in and a reload on a deep route:
+log, after a wrong code), sign-out, sign-in and a reload on a deep route, the
+version and **Back up now** on the Settings page (a backup written into the
+image's data volume), and the connection wizard of both providers up to their
+sign-in links:
 
 ```sh
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
@@ -374,6 +377,23 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   with the same actions (`FlowOpenItems`).
   `/connections/{id}?secret=1` opens a Microsoft 365 connection's secret dialog
   (nothing is sent until the owner saves; any other value or provider opens nothing).
+- The Settings page (`src/screens/Settings.tsx`) has the sections **Backups**
+  and **About**. A row of a section is a `set-row`: its name (`lbl`) beside
+  what it shows or does (`ctl`), and below 760 px above it. "Back up now"
+  calls `backUpNow` (`src/api/settings.ts`). Its result stands in a
+  `role="status"` region that is on the page from the start and is never
+  hidden while empty (no `display: none`), so that it is announced; a failure
+  is a `role="alert"`. The unit tests apply no style sheet, so the end-to-end
+  test asks for the empty region. While a backup is written the
+  button is `aria-disabled` and ignores a click, so the focus stays on it. A
+  500 means that CretFlow could not write the backup and logged why; any other
+  answer without a backup, or none, that the backup is not confirmed. The body
+  of an answer without a backup is read without waiting for it: a browser
+  keeps a request unfinished while the body of its answer is unread. The link
+  to "Backup and restore" is the wizard's `GuideLink`, so it leads to the
+  page of the running version (`src/app/docs.ts`). The section has no `dl`:
+  the end-to-end test reads the version as the page's only definition, and
+  then chooses "Back up now" once against the image.
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
@@ -400,6 +420,40 @@ file in a temporary directory per test (`CretFlowApplication`). Such an
 application stops only when its test disposes it: it does not listen to the
 process's stop signals, so a kill of a test run ends the whole run instead of
 failing the requests that happen to be in flight.
+
+`DatabaseBackup` writes every backup with SQLite's online backup, as
+`cretflow-{pre-migration|daily|manual}-<UTC time>.db` in `backups/`; a backup
+that fails leaves no unfinished file behind.
+
+- A backup from before a migration is never removed.
+- `DailyBackupService` makes the check of the daily backup (`BackUpDaily`) at
+  the start and then every hour, while this instance holds the instance lease.
+  The check writes nothing while no owner account exists, and says so once per
+  start in the log; otherwise it writes a backup when the newest daily one is
+  a day old, and keeps the seven newest.
+- "Back up now" on the Settings page is `POST /api/settings/backups`
+  (`BackUpNow`). It answers `fileName` and `createdAt` and keeps the seven
+  newest backups made on demand; when the backup cannot be written it answers
+  500 and logs the reason. The `/api/settings` group has the body limit of
+  the flows group. It does not need the instance lease: a second container on
+  the same data can make a backup on demand, and the seven kept count those of
+  both containers, never a daily backup or one from before a migration. Only
+  the holder of the lease writes daily backups (`DailyBackupTests`).
+- The backup just written is never the one removed, also when a clock that was
+  set back gives it an earlier name than the others. A file in `backups/` that
+  CretFlow did not name is neither counted nor removed.
+- [`docs/backup-and-restore.md`](docs/backup-and-restore.md) and the Settings
+  page state the file names, the directory, the schedule and both numbers;
+  `BackupDocumentationTests` compares them with the product.
+- A test that moves a fake clock by hours or days runs without the periodic
+  services (`WithoutPeriodicServices`), or keeps only those it tests: moving
+  the clock fires every timer for the time passed, the scheduler's every 5
+  seconds among them, and with all of them one day takes many seconds.
+- A file name holds the moment of its backup to the millisecond, the real
+  clock counts finer. A test of a rule that compares a moment with one read
+  back from a file name, or from any text, also runs with a clock that has
+  ticks below a millisecond: a fake clock set to a whole second hides the
+  difference.
 
 Every connection to the database is opened through `DatabaseConnection`:
 `UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a

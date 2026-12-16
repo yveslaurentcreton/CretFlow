@@ -17,6 +17,7 @@ internal static class DataServiceCollectionExtensions
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CretFlowDbContext>());
 
         services.AddSingleton<DatabaseBackup>();
+        services.AddSingleton<BackUpDaily>();
         services.AddSingleton<DatabaseMigrator>();
         services.AddSingleton<InstanceLeaseHolder>();
         services.AddSingleton<MigrateCommand>();

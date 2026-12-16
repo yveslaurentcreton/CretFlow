@@ -344,8 +344,10 @@ not only from the tables: CretFlow overwrites deleted data. A
 [backup](backup-and-restore.md) still holds what the database held when the
 backup was taken. A backup taken after the job holds nothing that the job
 removed. A backup taken before it keeps the subjects and locations it held
-until that backup is removed: a daily backup after seven days, a backup from
-before a schema upgrade, or a copy you made elsewhere, only when you remove it.
+until that backup is removed: a daily backup after seven days; a backup made
+with **Back up now** once you have made seven newer ones that way, which may
+be never; a backup from before a schema upgrade, or a copy you made elsewhere,
+only when you remove it.
 
 ## Seeing what CretFlow did
 
