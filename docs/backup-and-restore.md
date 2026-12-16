@@ -43,7 +43,10 @@ when your connections and flows are set up, and before an upgrade; then
 
 CretFlow keeps the seven newest backups made this way. It removes an older one
 only after it has written a new one, and it leaves the daily backups and the
-backups from before a schema upgrade as they are.
+backups from before a schema upgrade as they are. Like every backup, it holds
+what the database held at that moment, the subjects and locations in the
+activity history among it, for as long as the backup is kept
+([What CretFlow keeps](mirror.md#what-cretflow-keeps)).
 
 ## Copy a backup off the machine
 

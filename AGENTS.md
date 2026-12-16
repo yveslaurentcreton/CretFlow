@@ -74,7 +74,10 @@ the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
 the frontend's `npm test`. It starts an image with the compose example on
 fresh volumes (project and container `cretflow-e2e`, port 18080) and drives
 Chromium through first start (with the setup code read from the container
-log, after a wrong code), sign-out, sign-in and a reload on a deep route:
+log, after a wrong code), sign-out, sign-in and a reload on a deep route, the
+version and **Back up now** on the Settings page (a backup written into the
+image's data volume), and the connection wizard of both providers up to their
+sign-in links:
 
 ```sh
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
@@ -310,7 +313,10 @@ that fails leaves no unfinished file behind.
   (`BackUpNow`). It answers `fileName` and `createdAt` and keeps the seven
   newest backups made on demand; when the backup cannot be written it answers
   500 and logs the reason. The `/api/settings` group has the body limit of
-  the flows group.
+  the flows group. It does not need the instance lease: a second container on
+  the same data can make a backup on demand, and the seven kept count those of
+  both containers, never a daily backup or one from before a migration. Only
+  the holder of the lease writes daily backups (`DailyBackupTests`).
 - The backup just written is never the one removed, also when a clock that was
   set back gives it an earlier name than the others. A file in `backups/` that
   CretFlow did not name is neither counted nor removed.

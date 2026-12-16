@@ -62,6 +62,20 @@ public sealed partial class BackupDocumentationTests
         Assert.Contains($"CretFlow keeps the {Numbers[DatabaseBackup.ManualBackupsKept]} newest backups made this way", page, StringComparison.Ordinal);
     }
 
+    // What CretFlow keeps: how long a backup keeps the subjects and locations it holds, by kind.
+    [Fact]
+    public void MirrorPage_HowLongABackupKeepsWhatItHolds_IsTheProducts()
+    {
+        // Act
+        var page = Page("mirror.md");
+
+        // Assert: a daily backup a day apart from the next, the seven newest kept.
+        Assert.Equal(TimeSpan.FromDays(1), DatabaseBackup.DailyInterval);
+        Assert.Contains($"a daily backup after {Numbers[DatabaseBackup.DailyBackupsKept]} days;", page, StringComparison.Ordinal);
+        Assert.Contains($"a backup made with **Back up now** once you have made {Numbers[DatabaseBackup.ManualBackupsKept]} newer ones that way, which may be never;", page, StringComparison.Ordinal);
+        Assert.Contains("a backup from before a schema upgrade, or a copy you made elsewhere, only when you remove it.", page, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void BackupPage_DirectoryAndSchedule_AreTheProducts()
     {
@@ -86,11 +100,17 @@ public sealed partial class BackupDocumentationTests
         // Act
         var backupPage = Page("backup-and-restore.md");
         var installation = Page("installation.md");
+        var upgrade = Page("upgrade.md");
+        var configuration = Page("configuration.md");
+        var mirror = Page("mirror.md");
 
         // Assert
         Assert.Contains($"On the **{settings}** page, under **{backups}**, choose **{backUpNow}**.", backupPage, StringComparison.Ordinal);
         Assert.Contains($"when you choose **{backUpNow}** (", backupPage, StringComparison.Ordinal);
         Assert.Contains($"choose **{backUpNow}** under **{backups}** on the **{settings}** page", installation, StringComparison.Ordinal);
+        Assert.Contains($"Choose **{backUpNow}** under **{backups}** on the **{settings}** page", upgrade, StringComparison.Ordinal);
+        Assert.Contains($"The **{settings}** page shows the version, and under **{backups}** it writes a backup of the database when you choose **{backUpNow}**", configuration, StringComparison.Ordinal);
+        Assert.Contains($"a backup made with **{backUpNow}**", mirror, StringComparison.Ordinal);
     }
 
     [Fact]

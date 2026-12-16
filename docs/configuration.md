@@ -2,7 +2,9 @@
 
 CretFlow reads a few environment variables when it starts. What you change
 while it runs, such as connections and flows, lives in its database. The
-**Settings** page shows only the version so far.
+**Settings** page shows the version, and under **Backups** it writes a backup
+of the database when you choose **Back up now**
+([Backup and restore](backup-and-restore.md#back-up-now)).
 
 CretFlow checks the variables at start. A missing or invalid value stops the
 start: the container exits with code 1 and logs `CretFlow did not start:`
