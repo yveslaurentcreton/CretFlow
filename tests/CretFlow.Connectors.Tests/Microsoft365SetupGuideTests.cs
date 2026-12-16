@@ -28,6 +28,22 @@ public sealed partial class Microsoft365SetupGuideTests
         Assert.Contains(section, anchors);
     }
 
+    // S-058: the guide has one section about what to ask, named for the administrator of the tenant, and every link
+    // inside the guide to such a section leads to it. Nothing is left of an earlier name: no heading and no link.
+    [Fact]
+    public void Guide_TheSectionForTheTenantsAdministrator_IsTheOnlySectionAboutWhatToAskAndEveryLinkLeadsToIt()
+    {
+        // Act
+        var anchors = HeadingAnchors(Guide.Value).Where(anchor => anchor.StartsWith("what-to-ask", StringComparison.Ordinal)).ToList();
+        var linked = WhatToAskLink().Matches(Guide.Value).Select(match => match.Groups[1].Value).ToList();
+
+        // Assert
+        Assert.Equal(["what-to-ask-the-tenants-administrator"], anchors);
+        Assert.Contains("\n## What to ask the tenant's administrator\n", Guide.Value.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.NotEmpty(linked);
+        Assert.All(linked, target => Assert.Equal("what-to-ask-the-tenants-administrator", target));
+    }
+
     [Theory]
     [MemberData(nameof(EntryNames))]
     public void TroubleshootingTable_EveryCatalogueEntry_HasARowWithItsCodesExplanationActionAndSection(string entryName)
@@ -162,4 +178,8 @@ public sealed partial class Microsoft365SetupGuideTests
 
     [GeneratedRegex(@"`([^`]+)`")]
     private static partial Regex CodeInBackticks();
+
+    // The target of a link to a section about what to ask, such as "(#what-to-ask-...)".
+    [GeneratedRegex(@"\(#(what-to-ask[^)\s]*)\)")]
+    private static partial Regex WhatToAskLink();
 }

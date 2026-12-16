@@ -88,8 +88,8 @@ export function guideSectionName(section: string): string {
   return key === undefined ? section : t(key);
 }
 
-// What to ask the client's IT when the tenant does not let the owner do it himself. The permissions come from the
-// server's setup facts.
+// What to ask the tenant's administrator when the tenant does not let the owner do it himself. The permissions come
+// from the server's setup facts.
 export function AskIt({ open, permissions }: { open: boolean; permissions: string[] }) {
   return (
     <details className="more ask-it" open={open}>

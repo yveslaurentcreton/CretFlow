@@ -9,10 +9,10 @@ public static class Microsoft365GuideSections
     public const string Shapes = "shapes";
     public const string Secret = "secret";
     public const string Permissions = "permissions";
-    public const string WhatToAskTheClientsIt = "what-to-ask-the-clients-it";
+    public const string WhatToAskTheTenantsAdministrator = "what-to-ask-the-tenants-administrator";
     public const string Reauthorization = "re-authorization";
     public const string Troubleshooting = "troubleshooting";
 
     public static IReadOnlyList<string> All { get; } =
-        [Registration, RedirectUri, Shapes, Secret, Permissions, WhatToAskTheClientsIt, Reauthorization, Troubleshooting];
+        [Registration, RedirectUri, Shapes, Secret, Permissions, WhatToAskTheTenantsAdministrator, Reauthorization, Troubleshooting];
 }

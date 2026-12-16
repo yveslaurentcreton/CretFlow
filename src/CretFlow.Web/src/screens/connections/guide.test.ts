@@ -64,8 +64,17 @@ describe('the Microsoft 365 setup guide', () => {
   });
 
   it('is read with the anchors GitHub gives its headings', () => {
-    expect(anchors).toContain('what-to-ask-the-clients-it');
+    expect(anchors).toContain('what-to-ask-the-tenants-administrator');
     expect(anchors).toContain('re-authorization');
+  });
+
+  it('has one section about what to ask, named for the administrator of the tenant, and the screen names only that one', () => {
+    const aboutWhatToAsk = (names: Iterable<string>) => [...names].filter((name) => name.startsWith('what-to-ask'));
+
+    expect(whatToAskSection).toBe('what-to-ask-the-tenants-administrator');
+    expect(aboutWhatToAsk(anchors)).toEqual([whatToAskSection]);
+    expect(aboutWhatToAsk(Object.keys(guideSectionNames))).toEqual([whatToAskSection]);
+    expect(guideSectionNames[whatToAskSection]).toBe('guide.section.whatToAsk');
   });
 });
 

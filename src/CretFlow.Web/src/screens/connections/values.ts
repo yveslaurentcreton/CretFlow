@@ -38,7 +38,7 @@ export const guideSectionNames: Record<string, MessageKey> = {
   shapes: 'guide.section.shapes',
   secret: 'guide.section.secret',
   permissions: 'guide.section.permissions',
-  'what-to-ask-the-clients-it': 'guide.section.whatToAsk',
+  'what-to-ask-the-tenants-administrator': 'guide.section.whatToAsk',
   're-authorization': 'guide.section.reauthorization',
   troubleshooting: 'guide.section.troubleshooting',
   project: 'guide.section.project',
@@ -47,7 +47,7 @@ export const guideSectionNames: Record<string, MessageKey> = {
   'calendar-access': 'guide.section.calendarAccess',
 };
 
-export const whatToAskSection = 'what-to-ask-the-clients-it';
+export const whatToAskSection = 'what-to-ask-the-tenants-administrator';
 
 // The sections of the Microsoft 365 setup guide (docs/microsoft365-setup.md) that the screen names or links to. The
 // guide has a heading for each (guide.test.ts); the server's side of the same list is Microsoft365GuideSections.

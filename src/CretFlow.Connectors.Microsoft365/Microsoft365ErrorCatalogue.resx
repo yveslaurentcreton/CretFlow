@@ -40,7 +40,7 @@
     <value>An administrator of the tenant must approve the permissions CretFlow asks for.</value>
   </data>
   <data name="AdminApprovalRequired.Action" xml:space="preserve">
-    <value>Ask the tenant's IT to grant consent for the app registration, then sign in again.</value>
+    <value>Ask an administrator of the tenant to grant consent for the app registration, then sign in again.</value>
   </data>
   <data name="ConsentDeclined.Explanation" xml:space="preserve">
     <value>The permissions were not accepted at the sign-in.</value>
@@ -52,19 +52,19 @@
     <value>A Conditional Access policy of the tenant blocked the sign-in, for example from a device the tenant does not manage.</value>
   </data>
   <data name="ConditionalAccessBlocked.Action" xml:space="preserve">
-    <value>Ask the tenant's IT which policy applies and whether CretFlow can be allowed.</value>
+    <value>Ask an administrator of the tenant which policy applies and whether CretFlow can be allowed.</value>
   </data>
   <data name="AccountNotInTenant.Explanation" xml:space="preserve">
     <value>The account you signed in with is not in this tenant.</value>
   </data>
   <data name="AccountNotInTenant.Action" xml:space="preserve">
-    <value>Sign in with the account the client gave you in this tenant.</value>
+    <value>Sign in with your account in this tenant.</value>
   </data>
   <data name="AssignmentRequired.Explanation" xml:space="preserve">
     <value>The tenant requires users to be assigned to the app before they can sign in.</value>
   </data>
   <data name="AssignmentRequired.Action" xml:space="preserve">
-    <value>Ask the tenant's IT to assign your account to the app registration.</value>
+    <value>Ask an administrator of the tenant to assign your account to the app registration.</value>
   </data>
   <data name="CodeExpiredOrUsed.Explanation" xml:space="preserve">
     <value>The sign-in code expired or was already used. Codes last about a minute.</value>
