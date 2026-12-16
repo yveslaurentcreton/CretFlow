@@ -4,12 +4,14 @@ using CretFlow.Api.Tests.Flows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CretFlow.Api.Tests;
 
 // The AttentionItemVersion migration (S-055), on a database at the schema of main before it (the FlowEnabledAt
 // migration) with an open and a resolved item: both get version 0 and are otherwise as they were, and an answer to the
-// open item advances its version.
+// open item advances its version. The application runs on a clock of the test's, a day after the items' times: a
+// resolved item is listed and kept for 30 days.
 public sealed class AttentionItemVersionUpgradeTests : IDisposable
 {
     private const string PreviousMigration = "20261214043536_FlowEnabledAt";
@@ -17,6 +19,7 @@ public sealed class AttentionItemVersionUpgradeTests : IDisposable
     private const string ResolvedItem = "00000000-0000-0000-0000-000000000032";
 
     private readonly TestDirectory _directory = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero));
 
     public void Dispose() => _directory.Dispose();
 
@@ -25,7 +28,7 @@ public sealed class AttentionItemVersionUpgradeTests : IDisposable
     {
         // Arrange
         var flowId = await CreateDatabaseBeforeTheMigrationAsync();
-        using var application = new CretFlowApplication(_directory).WithSyntheticProfiles();
+        using var application = new CretFlowApplication(_directory).WithSyntheticProfiles().WithTimeProvider(_clock);
 
         // Act
         using var browser = new Browser(application);
@@ -51,7 +54,7 @@ public sealed class AttentionItemVersionUpgradeTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, retried);
         var answered = Rows();
         Assert.Equal((1L, 0L), (answered[0].Version, answered[1].Version));
-        Assert.NotNull(answered[0].ResolvedAt);
+        Assert.Equal("2026-12-11 09:00:00", answered[0].ResolvedAt);
     }
 
     private List<(string Id, long Version, string Kind, string FirstSeenAt, string LastSeenAt, string? ResolvedAt, string Details)> Rows()
@@ -73,7 +76,7 @@ public sealed class AttentionItemVersionUpgradeTests : IDisposable
     // an open item of the flow's abandoned items and a resolved item of an earlier pause.
     private async Task<string> CreateDatabaseBeforeTheMigrationAsync()
     {
-        using (var application = new CretFlowApplication(_directory).WithSyntheticProfiles())
+        using (var application = new CretFlowApplication(_directory).WithSyntheticProfiles().WithTimeProvider(_clock))
         {
             using var browser = await Browser.WithOwnerAsync(application);
             await FlowSeed.MirrorAsync(application);

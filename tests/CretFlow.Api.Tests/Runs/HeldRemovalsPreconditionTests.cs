@@ -227,22 +227,35 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         Assert.Equal(7_000, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
     }
 
-    // A body beyond the bound of these two requests is not read.
-    [Fact]
-    public async Task HeldRemovals_BodyLargerThanItsBound_IsAnsweredPayloadTooLarge()
+    // A body beyond the bound of these two requests is not taken: sent with its length, it is refused before it is
+    // read; sent without one (chunked), while it is read.
+    [Theory]
+    [InlineData("remove", true)]
+    [InlineData("keep", true)]
+    [InlineData("remove", false)]
+    [InlineData("keep", false)]
+    public async Task HeldRemovals_BodyLargerThanItsBound_IsAnsweredPayloadTooLarge(string choice, bool withLength)
     {
         // Arrange
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         var before = await StoredAsync(flowId);
-        using var content = JsonContent.Create(new { linkIds = Enumerable.Range(0, 30_000).Select(_ => Guid.NewGuid()) });
+        var body = JsonSerializer.Serialize(new { linkIds = Enumerable.Range(0, 30_000).Select(_ => Guid.NewGuid()) });
+        using HttpContent content = withLength
+            ? new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            : new StreamContent(new UnknownLengthStream(System.Text.Encoding.UTF8.GetBytes(body))) { Headers = { { "Content-Type", "application/json" } } };
+
+        var sentWithLength = content.Headers.ContentLength is not null;
 
         // Act
-        using var response = await PostAsync(browser, $"/api/flows/{flowId}/held-removals/remove", content);
+        using var response = await PostAsync(browser, $"/api/flows/{flowId}/held-removals/{choice}", content);
 
         // Assert
+        Assert.True(body.Length > HeldRemovalsEndpoints.MaximumRequestBodySize);
+        Assert.Equal(withLength, sentWithLength);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         Assert.Equal(before, await StoredAsync(flowId));
+        Assert.DoesNotContain(_world.Application.Logs.Entries, entry => entry.Exception is not null);
     }
 
     private static async Task<HttpResponseMessage> PostAsync(Browser browser, string path, HttpContent? content)
@@ -298,6 +311,12 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         public void Once(Func<Task> act) => _act = act;
 
         public Task ActAsync() => Interlocked.Exchange(ref _act, null) is { } act ? act() : Task.CompletedTask;
+    }
+
+    // A body whose length the client does not know, so that it is sent without one.
+    private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
     }
 
     private sealed class ObservedUnitOfWork(BeforeSave beforeSave, IUnitOfWork database) : IUnitOfWork

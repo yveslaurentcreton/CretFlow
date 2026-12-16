@@ -250,7 +250,9 @@ internal static class HeldRemovalsEndpoints
     }
 
     // The body is read here rather than bound, as for the delete: a request without one meets the instance lease's gate
-    // first and is then refused with the field it lacks. Anything that is not a list of ids is refused the same way.
+    // first and is then refused with the field it lacks. Anything that is not a list of ids is refused the same way. A
+    // body beyond the bound that was sent without its length fails while it is read (RequestBodyLimit); read here, that
+    // is answered here, as the binding would.
     private static async Task<Results<NoContent, ValidationProblem, NotFound, ProblemHttpResult>> ResolveAsync(Guid id, HeldRemovalsChoice choice, HttpRequest http, ResolveHeldRemovals resolve, CancellationToken cancellationToken)
     {
         HeldRemovalsRequest? request = null;
@@ -262,6 +264,12 @@ internal static class HeldRemovalsEndpoints
             }
             catch (JsonException)
             {
+            }
+            catch (BadHttpRequestException tooLarge) when (tooLarge.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                return TypedResults.Problem(
+                    title: string.Create(CultureInfo.InvariantCulture, $"The request body is larger than {MaximumRequestBodySize} bytes."),
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
             }
         }
 

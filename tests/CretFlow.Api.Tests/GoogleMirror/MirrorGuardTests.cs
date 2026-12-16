@@ -281,12 +281,15 @@ public sealed class MirrorGuardTests
         // Act
         HttpStatusCode? status = null;
         string? reason = null;
+        string? answer = null;
         RunExecution? afterwards = null;
+        var logged = world.World.Application.Logs.Entries.Count;
         var requests = await world.GoogleRequestsDuringAsync(async () =>
         {
             using var response = await HeldRemovalsApi.SendAsync(browser, world.FlowId, choice, shown);
             status = response.StatusCode;
             reason = await HeldRemovalsApi.ReasonAsync(response);
+            answer = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             afterwards = await world.RunAsync();
         });
 
@@ -304,6 +307,13 @@ public sealed class MirrorGuardTests
         Assert.Equal((100, 35), (links.Count(link => link.State == LinkState.Active), links.Count(link => link.HeldForRemovalAt is not null)));
         var item = Assert.Single(await AttentionItemsAsync(browser));
         Assert.Equal(35, item.GetProperty("details").GetProperty("count").GetInt32());
+
+        // The refusal and what was logged for it name no appointment: the held events' titles are in the list only.
+        Assert.Contains(item.GetProperty("heldRemovals").EnumerateArray().SelectMany(group => group.GetProperty("events").EnumerateArray()), held => held.GetProperty("title").GetString()?.StartsWith("Contoso review", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain("Contoso review", answer, StringComparison.Ordinal);
+        var refusal = Assert.Single(world.World.Application.Logs.Entries.Skip(logged), entry => entry.Category == typeof(ResolveHeldRemovals).FullName);
+        Assert.Contains("named 30 held links, and 35 are held now", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(world.World.Application.Logs.Entries.Skip(logged), entry => entry.Message.Contains("Contoso review", StringComparison.Ordinal) || entry.Exception is not null);
 
         // The answer for the 35 the list shows now is taken.
         Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, world.FlowId, choice));
