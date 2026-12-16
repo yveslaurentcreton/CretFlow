@@ -213,6 +213,8 @@ describe('Settings, Backups', () => {
   it.each<[string, Route]>([
     ['NoAnswer', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['AnAnswerOfAProxy', { status: 503 }],
+    ['AnOkAnswerThatNamesNoBackup', { status: 200, body: { status: 'ok' } }],
+    ['AnOkAnswerThatIsNotJson', { status: 200, body: undefined }],
     ['ARefusedRequest', { status: 400, body: { title: 'The anti-forgery token is missing or not valid.' } }],
   ])('backUpNow_%s_SaysThatTheBackupWasNotConfirmedAndCanBeChosenAgain', async (_, route) => {
     // Arrange

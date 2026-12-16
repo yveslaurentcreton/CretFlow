@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { backUpNow, getVersion, type Backup } from '../api/settings';
-import { guideUrl, useDocsBase } from '../app/docs';
 import { Icon } from '../app/Icon';
 import { formatMoment } from '../messages/format';
 import { t } from '../messages/messages';
+import { GuideLink, Rich } from './connections/parts';
 
 export function Settings({ onSessionEnded }: { onSessionEnded: () => void }) {
   const [version, setVersion] = useState<string | null>();
@@ -53,7 +53,6 @@ function Backups({ onSessionEnded }: { onSessionEnded: () => void }) {
   const writing = useRef(false);
   const mounted = useRef(true);
   const id = useId();
-  const guide = guideUrl(useDocsBase(), 'backup-and-restore.md', null);
 
   useEffect(() => {
     mounted.current = true;
@@ -101,20 +100,26 @@ function Backups({ onSessionEnded }: { onSessionEnded: () => void }) {
         <div className="lbl">{t('settings.backups.location')}</div>
         <div className="ctl">
           <p className="set-value">
-            {filled(t('settings.backups.location.value'), {
-              name: <code>{t('settings.backups.name')}</code>,
-              directory: <code>{t('settings.backups.directory')}</code>,
-              variable: <code>{t('settings.backups.variable')}</code>,
-            })}
+            <Rich
+              text={t('settings.backups.location.value')}
+              parts={{
+                name: <code>{t('settings.backups.name')}</code>,
+                directory: <code>{t('settings.backups.directory')}</code>,
+                variable: <code>{t('settings.backups.variable')}</code>,
+              }}
+            />
           </p>
           <p className="hint">
-            {filled(t('settings.backups.where'), {
-              page: (
-                <a href={guide} target="_blank" rel="noopener noreferrer">
-                  {t('settings.backups.guide')}
-                </a>
-              ),
-            })}
+            <Rich
+              text={t('settings.backups.where')}
+              parts={{
+                page: (
+                  <GuideLink page="backup-and-restore.md" section={null}>
+                    {t('settings.backups.guide')}
+                  </GuideLink>
+                ),
+              }}
+            />
           </p>
         </div>
       </div>
@@ -133,10 +138,13 @@ function Backups({ onSessionEnded }: { onSessionEnded: () => void }) {
               <p className="form-done">
                 <Icon name="check" size="xs" />
                 <span>
-                  {filled(t('settings.backups.written'), {
-                    file: <code className="backup-file">{state.backup.fileName}</code>,
-                    time: <time dateTime={state.backup.createdAt}>{formatMoment(state.backup.createdAt)}</time>,
-                  })}
+                  <Rich
+                    text={t('settings.backups.written')}
+                    parts={{
+                      file: <code className="backup-file">{state.backup.fileName}</code>,
+                      time: <time dateTime={state.backup.createdAt}>{formatMoment(state.backup.createdAt)}</time>,
+                    }}
+                  />
                 </span>
               </p>
             ) : null}
@@ -153,12 +161,4 @@ function Backups({ onSessionEnded }: { onSessionEnded: () => void }) {
       </div>
     </section>
   );
-}
-
-// A catalogue text with its {placeholders} filled by elements.
-function filled(text: string, parts: Record<string, ReactNode>): ReactNode[] {
-  return text.split(/(\{\w+\})/).map((piece, index) => {
-    const name = /^\{(\w+)\}$/.exec(piece)?.[1];
-    return <Fragment key={index}>{name !== undefined && name in parts ? parts[name] : piece}</Fragment>;
-  });
 }

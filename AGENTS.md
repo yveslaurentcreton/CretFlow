@@ -260,8 +260,8 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   answer without a backup, or none, that the backup is not confirmed. The body
   of an answer without a backup is read without waiting for it: a browser
   keeps a request unfinished while the body of its answer is unread. The link
-  to "Backup and restore" is built with `useDocsBase` and `guideUrl`
-  (`src/app/docs.ts`), like the wizard's guide links. The section has no `dl`:
+  to "Backup and restore" is the wizard's `GuideLink`, so it leads to the
+  page of the running version (`src/app/docs.ts`). The section has no `dl`:
   the end-to-end test reads the version as the page's only definition, and
   then chooses "Back up now" once against the image.
 - Below 760 px the sidebar is a bar of icons above the page.

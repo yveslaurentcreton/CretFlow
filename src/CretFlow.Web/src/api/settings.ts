@@ -42,7 +42,11 @@ export async function backUpNow(): Promise<BackUpNowOutcome> {
   try {
     const response = await sendJson('POST', '/api/settings/backups');
     if (response.ok) {
-      return { kind: 'written', backup: (await response.json()) as Backup };
+      // An answer from something in between, such as a proxy's page, is not a backup.
+      const backup = (await response.json()) as Partial<Backup> | null;
+      return typeof backup?.fileName === 'string' && typeof backup.createdAt === 'string'
+        ? { kind: 'written', backup: { fileName: backup.fileName, createdAt: backup.createdAt } }
+        : { kind: 'unconfirmed' };
     }
 
     // Only the status of such an answer is needed, but its body is read all the same, without waiting for it: while
