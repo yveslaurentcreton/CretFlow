@@ -15,12 +15,16 @@ export function isFlowAction(kind: string): kind is FlowActionKind {
 // These ask first: they delete events on Google, or stop CretFlow from changing them, or delete the flow.
 export const confirmedActions: ReadonlySet<FlowActionKind> = new Set<FlowActionKind>(['removeHeld', 'keepHeld', 'keepRemaining']);
 
-export function sendFlowAction(kind: FlowActionKind, flowId: string): Promise<ApiAnswer<unknown>> {
+// The reason of the 409 that says other links are held than the request named: nothing was changed (S-055).
+export const heldChangedReason = 'heldRemovalsChanged';
+
+// heldLinks: for "Remove them" and "Keep them", the ids of the held links the dialog listed.
+export function sendFlowAction(kind: FlowActionKind, flowId: string, heldLinks: string[] = []): Promise<ApiAnswer<unknown>> {
   switch (kind) {
     case 'removeHeld':
-      return resolveHeldRemovals(flowId, 'remove');
+      return resolveHeldRemovals(flowId, 'remove', heldLinks);
     case 'keepHeld':
-      return resolveHeldRemovals(flowId, 'keep');
+      return resolveHeldRemovals(flowId, 'keep', heldLinks);
     case 'retryItems':
       return retryFailedItems(flowId);
     case 'resumeFlow':
@@ -134,6 +138,8 @@ export function refusalText(problem: Problem, flowState: string | null): string 
   switch (problem.reason) {
     case 'nothingHeld':
       return t('attention.refused.nothingHeld');
+    case heldChangedReason:
+      return t('attention.refused.heldChanged');
     case 'notPaused':
       return t('attention.refused.notPaused', { state: stateName(problem.state ?? flowState) });
     case 'flowDeleting':

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
-import { listOpenAttentionItems, type AttentionItem, type HeldRemovalGroup } from '../../api/attention';
+import { announceAttentionChanged, heldLinkIds, listOpenAttentionItems, type AttentionItem, type HeldRemovalGroup } from '../../api/attention';
 import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
@@ -78,8 +78,11 @@ type DialogProps = {
   choice: HeldChoice;
   opener: HTMLElement | null;
   onClose: () => void;
-  // The owner confirmed: the caller sends the request and shows its answer. count is the number the dialog named.
-  onConfirm: (count: number) => void;
+  // The owner confirmed: the caller sends the request, which names the held links the dialog listed, and shows its
+  // answer. count is the number the dialog named. The answer is true when the server found other links held than the
+  // ones named and changed nothing (S-055): the dialog then stays open and shows the events as they are now. For any
+  // other answer the caller closes the dialog.
+  onConfirm: (count: number, linkIds: string[]) => Promise<boolean>;
   // The item was resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -87,8 +90,8 @@ type DialogProps = {
 
 // The held links, by id: what "Remove them" approves and what "Keep them" retires.
 function heldIds(item: AttentionItem): string {
-  return (item.heldRemovals ?? [])
-    .flatMap((group) => group.events.map((event) => event.linkId.toLowerCase()))
+  return heldLinkIds(item)
+    .map((id) => id.toLowerCase())
     .sort()
     .join(' ');
 }
@@ -98,7 +101,9 @@ function heldIds(item: AttentionItem): string {
 // starts on Cancel, the second click of a double click is ignored, and removing needs a ticked box as well. The count
 // is the number of listed events, the links the request acts on. Right before it sends, the dialog reads the item once
 // more: when the held events changed meanwhile (another run held a different set), it shows the new ones and sends
-// nothing until the owner confirms again; when the item is gone, it says so.
+// nothing until the owner confirms again; when the item is gone, it says so. The request names the listed links, and
+// the server compares them with the links held when it takes the request (S-055): when it answers that others are
+// held, the dialog reads once more and shows them the same way.
 export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, opener, onClose, onConfirm, onGone, onSessionEnded }: DialogProps) {
   const [read, setRead] = useState<Read>({ kind: 'loading' });
   const [checked, setChecked] = useState(false);
@@ -163,46 +168,81 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
 
     checkingNow.current = true;
     setChecking(true);
-    const shown = read.item;
+    try {
+      const shown = read.item;
+      const fresh = await readNow();
+      if (fresh === null) {
+        return;
+      }
+
+      if (heldIds(fresh) !== heldIds(shown)) {
+        showChanged(fresh);
+        return;
+      }
+
+      // The caller closes the dialog unless the server held other links than the ones named.
+      if ((await onConfirm(count, heldLinkIds(shown))) && mounted.current) {
+        const held = await readNow();
+        if (held !== null) {
+          showChanged(held);
+        }
+      }
+    } finally {
+      checkingNow.current = false;
+      if (mounted.current) {
+        setChecking(false);
+      }
+    }
+  };
+
+  // The flow's item as it is now; null when it is gone, the read failed or the session ended, which the dialog shows.
+  const readNow = async (): Promise<AttentionItem | null> => {
     const answer = await listOpenAttentionItems();
-    checkingNow.current = false;
     if (!mounted.current) {
-      return;
+      return null;
     }
 
-    setChecking(false);
     if (answer.kind === 'signed-out') {
       onSessionEnded();
-      return;
+      return null;
     }
 
     if (answer.kind !== 'ok') {
       setRead({ kind: 'failed' });
-      return;
+      return null;
     }
 
-    const fresh = answer.value.find((candidate) => candidate.kind === removalsHeldKind && candidate.subject.id.toLowerCase() === flowId.toLowerCase());
-    if (fresh === undefined) {
+    const item = answer.value.find((candidate) => candidate.kind === removalsHeldKind && candidate.subject.id.toLowerCase() === flowId.toLowerCase());
+    if (item === undefined) {
       setRead({ kind: 'gone' });
-      return;
+      return null;
     }
 
-    if (heldIds(fresh) !== heldIds(shown)) {
-      setRead({ kind: 'ready', item: fresh });
-      setChecked(false);
-      setMissing(false);
-      setChanged(true);
-      focusAfterRender(() => document.getElementById(`${id}-changed`));
-      return;
-    }
+    return item;
+  };
 
-    onConfirm(count);
+  // Other events are held than the dialog listed: it lists them, and nothing is sent until they are confirmed.
+  const showChanged = (item: AttentionItem) => {
+    setRead({ kind: 'ready', item });
+    setChecked(false);
+    setMissing(false);
+    setChanged(true);
+    focusAfterRender(() => document.getElementById(`${id}-changed`));
   };
 
   const title = read.kind === 'ready' && listed ? t(remove ? 'attention.held.removeTitle' : 'attention.held.keepTitle', { count }) : t(actionTitle(choice));
 
+  // Closed without an answer after it showed other events than the list behind it: the lists read again.
+  const close = () => {
+    if (changed) {
+      announceAttentionChanged();
+    }
+
+    onClose();
+  };
+
   return (
-    <Dialog title={title} size="wide" onClose={onClose} opener={opener}>
+    <Dialog title={title} size="wide" onClose={close} opener={opener}>
       {() => (
         <>
           <div className="body held-dialog">
@@ -273,7 +313,7 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
               </button>
             ) : (
               <>
-                <button type="button" className="btn ghost" onClick={onClose} data-autofocus>
+                <button type="button" className="btn ghost" onClick={close} data-autofocus>
                   {t('attention.held.cancel')}
                 </button>
                 {read.kind === 'ready' && !listed ? null : (

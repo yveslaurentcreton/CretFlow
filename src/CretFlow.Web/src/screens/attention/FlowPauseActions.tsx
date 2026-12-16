@@ -14,8 +14,10 @@ type Props = {
   // The action under way, if any.
   busy: FlowActionKind | null;
   disabled: boolean;
-  // The owner chose an action, confirmed where it asks first; the flow page sends it and shows its answer.
-  onAct: (kind: FlowActionKind, count: number | null) => void;
+  // The owner chose an action, confirmed where it asks first; the flow page sends it and shows its answer. heldLinks:
+  // for the held removals' two answers, the ids of the links the dialog listed. The answer is true when the server
+  // found other links held than those and changed nothing (S-055): the dialog stays open and shows them.
+  onAct: (kind: FlowActionKind, count: number | null, heldLinks?: string[]) => Promise<boolean>;
   // The held removals were resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -52,10 +54,13 @@ export function FlowPauseActions({ flowId, flowName, reason, later = null, busy,
               opener={dialog.opener}
               onClose={() => setDialog(null)}
               onGone={onGone}
-              onConfirm={(count) => {
-                const { choice } = dialog;
-                setDialog(null);
-                onAct(choice, count);
+              onConfirm={async (count, linkIds) => {
+                const heldChanged = await onAct(dialog.choice, count, linkIds);
+                if (!heldChanged) {
+                  setDialog(null);
+                }
+
+                return heldChanged;
               }}
               onSessionEnded={onSessionEnded}
             />
@@ -66,7 +71,7 @@ export function FlowPauseActions({ flowId, flowName, reason, later = null, busy,
     case 'definitionNotRunnable':
     case 'targetCalendarMissing':
       return (
-        <button type="button" className="btn sm primary" disabled={disabled} onClick={() => onAct('resumeFlow', null)}>
+        <button type="button" className="btn sm primary" disabled={disabled} onClick={() => void onAct('resumeFlow', null)}>
           {spin('resumeFlow') ?? <Icon name={reason === 'targetCalendarMissing' ? 'refresh' : 'play'} size="xs" />}
           {t(reason === 'targetCalendarMissing' ? 'flows.pause.tryAgain' : 'attention.action.resumeFlow')}
         </button>

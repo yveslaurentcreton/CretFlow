@@ -12,7 +12,7 @@ type Props = {
   flow: { state: string; pauseReason: string | null };
   busy: FlowActionKind | null;
   disabled: boolean;
-  onAct: (kind: FlowActionKind, count: number | null, later: Later) => void;
+  onAct: (kind: FlowActionKind, count: number | null, later: Later, heldLinks?: string[]) => Promise<boolean>;
   onGone: () => void;
   onSessionEnded: () => void;
 };
@@ -70,7 +70,7 @@ export function FlowOpenItems({ flowId, flowName, flow, busy, disabled, onAct, o
           later={later}
           busy={busy}
           disabled={disabled}
-          onAct={(kind, shown) => onAct(kind, shown, later)}
+          onAct={(kind, shown, heldLinks) => onAct(kind, shown, later, heldLinks)}
           onGone={onGone}
           onSessionEnded={onSessionEnded}
         />

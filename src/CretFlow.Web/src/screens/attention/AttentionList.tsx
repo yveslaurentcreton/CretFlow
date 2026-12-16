@@ -9,7 +9,7 @@ import { t } from '../../messages/messages';
 import { failureReason } from '../activity/describe';
 import { KeepRestDialog, type DeletionOutcome } from '../flows/FlowDeletion';
 import { FailedNotice } from '../flows/parts';
-import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type Later } from './actions';
+import { actionLabels, confirmedActions, doneText, failedText, heldChangedReason, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type Later } from './actions';
 import { formatEventStart, HeldEventList, HeldRemovalsDialog, heldCount } from './HeldRemovals';
 import { correctedOnTheFlow, describeItem, flowKinds, subjectHref, withNodes } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
@@ -75,34 +75,42 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
     announceFlowsChanged();
   };
 
-  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null) => {
+  // heldLinks: for the held removals' two answers, the ids of the links the dialog listed. The answer is true when the
+  // server found other links held than those and changed nothing (S-055): the dialog, still open, shows them.
+  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null, heldLinks: string[] = []): Promise<boolean> => {
     if (running.current) {
-      return;
+      return false;
     }
 
     running.current = true;
     setBusy({ id: item.id, kind });
     notice(item.id, null);
     try {
-      const answer = await sendFlowAction(kind, flowId);
+      const answer = await sendFlowAction(kind, flowId, heldLinks);
       if (!mounted.current) {
-        return;
+        return false;
       }
 
       switch (answer.kind) {
         case 'ok':
           markResolved(item, doneText(kind, count, later(item)));
           changed();
-          return;
+          return false;
         case 'not-found':
           markResolved(item, t('attention.alreadyResolved'));
           changed();
-          return;
+          return false;
         case 'conflict': {
+          if (answer.problem.reason === heldChangedReason) {
+            // The dialog reads what is held now and shows it; the list follows when the dialog closes. Read here, a
+            // list without the item would take the dialog away before it could say that the item is resolved.
+            return true;
+          }
+
           // The item may have been resolved meanwhile; otherwise the refusal says why nothing changed.
           const fresh = await reload();
           if (!mounted.current) {
-            return;
+            return false;
           }
 
           if (fresh.kind === 'ok' && !fresh.value.some((candidate) => candidate.id === item.id)) {
@@ -112,16 +120,17 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             notice(item.id, { tone: 'warn', text: refusalText(answer.problem, flowState(item)) });
           }
 
-          return;
+          return false;
         }
         case 'inactive':
           notice(item.id, { tone: 'danger', text: t('attention.inactive') });
-          return;
+          return false;
         case 'signed-out':
           onSessionEnded();
-          return;
+          return false;
         default:
           notice(item.id, { tone: 'danger', text: failedText(kind) });
+          return false;
       }
     } finally {
       running.current = false;
@@ -207,10 +216,14 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             markResolved(dialog.item, t('attention.alreadyResolved'));
             changed();
           }}
-          onConfirm={(count) => {
+          onConfirm={async (count, linkIds) => {
             const { item, kind } = dialog;
-            setDialog(null);
-            void run(item, kind, item.subject.id, count);
+            const heldChanged = await run(item, kind, item.subject.id, count, linkIds);
+            if (!heldChanged) {
+              setDialog(null);
+            }
+
+            return heldChanged;
           }}
           onSessionEnded={onSessionEnded}
         />

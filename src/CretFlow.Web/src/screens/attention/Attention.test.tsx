@@ -208,6 +208,29 @@ function calls(key: string): number {
   return fetchMock.mock.calls.filter(([input, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${String(input)}` === key).length;
 }
 
+// The JSON bodies of the requests of one "METHOD /path", in the order they were sent.
+function sent(key: string): unknown[] {
+  return fetchMock.mock.calls
+    .filter(([input, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${String(input)}` === key)
+    .map(([, init]) => {
+      const body = (init as RequestInit | undefined)?.body;
+      return typeof body === 'string' ? (JSON.parse(body) as unknown) : undefined;
+    });
+}
+
+// The held links an item lists, by id, as the dialog names them in its request (S-055).
+const linkIdsOf = (shown: AttentionItem) => (shown.heldRemovals ?? []).flatMap((group) => group.events.map((event) => event.linkId));
+
+// The answer of the server when other links are held than the request named.
+const heldChanged = { status: 409, body: { reason: 'heldRemovalsChanged', title: 'The held removals are no longer the ones that were shown, so nothing was changed. Check them again.' } };
+
+// One more held event than `held`: what a run holds while the dialog is open.
+const heldSix: AttentionItem = {
+  ...held,
+  details: { ...held.details, count: 6 },
+  heldRemovals: [...(held.heldRemovals ?? []), { seriesId: 'series-2', events: [{ linkId: '00000000-0000-0000-0000-0000000000c6', startUtc: '2026-12-17T08:00:00Z', title: 'Board review' }] }],
+};
+
 async function settle() {
   for (let round = 0; round < 8; round++) {
     await act(async () => {
@@ -916,6 +939,130 @@ describe('Attention actions', () => {
     expect(row(page, /usage limit/).querySelector('.attention-notice')?.textContent).toBe('The flow is disabled, not paused for this reason, so there is nothing to resume.');
   });
 
+  it.each([
+    { name: 'removeHeld_Confirmed_SendsTheLinksTheDialogListed', label: 'Remove them', confirm: 'Remove 5 events', path: 'remove', tick: true },
+    { name: 'keepHeld_Confirmed_SendsTheLinksTheDialogListed', label: 'Keep them', confirm: 'Keep 5 events', path: 'keep', tick: false },
+  ])('$name', async ({ label, confirm, path, tick }) => {
+    // Arrange
+    server({
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/${path}`]: { status: 204 },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), label));
+    if (tick) {
+      await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    }
+
+    // Act
+    await click(button(dialog(), confirm));
+
+    // Assert
+    expect(sent(`POST /api/flows/${contosoFlow}/held-removals/${path}`)).toEqual([{ linkIds: linkIdsOf(held) }]);
+    expect(linkIdsOf(held)).toHaveLength(5);
+  });
+
+  it('removeHeld_ServerAnswersThatOtherEventsAreHeld_ShowsThemInTheDialogAndSendsAgainOnlyWhenConfirmed', async () => {
+    // Arrange: a run holds another set after the dialog's last read and before the server takes the request (S-055).
+    let items = [held];
+    let posts = 0;
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        posts += 1;
+        if (posts === 1) {
+          items = [heldSix];
+          return heldChanged;
+        }
+
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+    const shown = dialog();
+    const afterTheRefusal = {
+      title: shown.querySelector('h2')?.textContent,
+      notice: shown.querySelector('[role="alert"]')?.textContent,
+      noticeHasTheFocus: document.activeElement === shown.querySelector('[role="alert"]'),
+      ticked: shown.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
+      events: shown.querySelectorAll('time').length,
+      inTheItem: row(page, /removals held/).querySelector('.attention-notice')?.textContent ?? null,
+      resolved: page.querySelector('.attention-item.resolved') !== null,
+    };
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 6 events'));
+
+    // Assert
+    expect(afterTheRefusal).toEqual({
+      title: 'Remove 6 events from Google?',
+      notice: 'The held events changed since this dialog opened. Check them again before you confirm.',
+      noticeHasTheFocus: true,
+      ticked: false,
+      events: 6,
+      inTheItem: null,
+      resolved: false,
+    });
+    expect(sent(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toEqual([{ linkIds: linkIdsOf(held) }, { linkIds: linkIdsOf(heldSix) }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow resumed and runs now: it removes the 6 events from Google.');
+  });
+
+  it('removeHeld_CancelledAfterTheServerAnsweredThatOtherEventsAreHeld_TheListShowsWhatIsHeldNow', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        items = [heldSix];
+        return heldChanged;
+      },
+    });
+    const page = await renderAt('/');
+    const opener = button(row(page, /removals held/), 'Remove them');
+    await click(opener);
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 5 events'));
+    const titleBehindTheDialog = row(page, /removals held/).querySelector('.attention-title')?.textContent;
+
+    // Act
+    await click(button(dialog(), 'Cancel'));
+
+    // Assert
+    expect(titleBehindTheDialog).toBe('Contoso to Clients: 5 removals held');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(row(page, /removals held/).querySelector('.attention-title')?.textContent).toBe('Contoso to Clients: 6 removals held');
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved')).toBeNull();
+  });
+
+  it('keepHeld_ServerAnswersThatOtherEventsAreHeldAndTheItemIsResolvedSince_SaysSoInTheDialog', async () => {
+    // Arrange
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        items = [];
+        return heldChanged;
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(1);
+    expect(dialog().textContent).toContain('This item was already resolved.');
+    expect([...dialog().querySelectorAll('footer button')].map((candidate) => candidate.textContent)).toEqual(['Close']);
+  });
+
   it('removeHeld_HeldEventsChangedBeforeTheConfirmation_ShowsTheNewEventsAndSendsNothingUntilConfirmedAgain', async () => {
     // Arrange: a run held another set while the dialog was open.
     const extra = { linkId: '00000000-0000-0000-0000-0000000000c6', startUtc: '2026-12-17T08:00:00Z', title: 'Board review' };
@@ -1144,6 +1291,77 @@ describe('Flow page pause notice', () => {
     // Assert
     expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow is no longer waiting for this decision, so nothing was changed.');
     expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
+  });
+
+  it('keepHeld_FromTheFlowPageAndTheServerAnswersThatOtherEventsAreHeld_ShowsThemInTheDialogAndSaysNothingOnThePage', async () => {
+    // Arrange
+    let items = [held];
+    let posts = 0;
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        posts += 1;
+        if (posts === 1) {
+          items = [heldSix];
+          return heldChanged;
+        }
+
+        items = [];
+        routes['GET /api/flows'] = { status: 200, body: { flows: [flowLine()] } };
+        routes[`GET /api/flows/${contosoFlow}`] = flowDetail(flowLine());
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Keep them'));
+
+    // Act
+    await click(button(dialog(), 'Keep 5 events'));
+    const afterTheRefusal = {
+      title: dialog().querySelector('h2')?.textContent,
+      notice: dialog().querySelector('[role="alert"]')?.textContent,
+      onThePage: page.querySelector('.flow-notice')?.textContent ?? null,
+      stillPaused: page.querySelector('.flow-pause') !== null,
+    };
+    await click(button(dialog(), 'Keep 6 events'));
+
+    // Assert
+    expect(afterTheRefusal).toEqual({
+      title: 'Keep 6 events on Google?',
+      notice: 'The held events changed since this dialog opened. Check them again before you confirm.',
+      onThePage: null,
+      stillPaused: true,
+    });
+    expect(sent(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toEqual([{ linkIds: linkIdsOf(held) }, { linkIds: linkIdsOf(heldSix) }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow resumed and runs now. The 6 events stay on Google; CretFlow no longer changes them.');
+  });
+
+  it('removeHeld_FromTheFlowPageTriedAgainAfterAFailureWhenOtherEventsAreHeld_SaysOnThePageThatNothingWasChanged', async () => {
+    // Arrange: the request fails; "Try again" repeats it with the links that were listed, and other links are held now.
+    let posts = 0;
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        posts += 1;
+        return posts === 1 ? { status: 500 } : heldChanged;
+      },
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 5 events'));
+    const failed = page.querySelector('.flow-notices') as HTMLElement;
+    const sayingFailed = failed.querySelector('b')?.textContent;
+
+    // Act
+    await click(button(failed, 'Try again'));
+
+    // Assert
+    expect(sayingFailed).toBe('Could not remove the events. Try again.');
+    expect(sent(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toEqual([{ linkIds: linkIdsOf(held) }, { linkIds: linkIdsOf(held) }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('Other events are held now than the ones you checked, so nothing was changed. Open the decision again to check them.');
   });
 
   it.each([

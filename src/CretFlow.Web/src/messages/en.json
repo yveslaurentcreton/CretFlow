@@ -109,6 +109,7 @@
   "attention.done.retryDeletion": "CretFlow is removing the remaining events again.",
   "attention.done.keepRemaining": "The flow is deleted. Its remaining events stay on Google.",
   "attention.refused.nothingHeld": "The flow is no longer waiting for this decision, so nothing was changed.",
+  "attention.refused.heldChanged": "Other events are held now than the ones you checked, so nothing was changed. Open the decision again to check them.",
   "attention.later.disabled": "The flow is disabled. You can answer now: your answer is applied when the flow runs again, and it stays disabled until you enable it.",
   "attention.later.paused": "The flow is paused for another reason. You can answer now: your answer is applied when the flow runs again.",
   "attention.refused.notPaused": "The flow is {state}, not paused for this reason, so there is nothing to resume.",
