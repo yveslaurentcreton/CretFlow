@@ -170,7 +170,7 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         await WaitingAsync(flowId);
         var storedWhileHeld = await StoredAsync(flowId);
         Progress.Finish(flowId);
-        using var answer = await sent;
+        using var answer = await sent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(before, storedWhileHeld);
@@ -198,7 +198,7 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         var sent = HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
         await WaitingAsync(flowId);
         _world.Clock.Advance(ResolveHeldRemovals.MaximumWait);
-        using var answer = await sent;
+        using var answer = await sent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal((HttpStatusCode.Conflict, "runInProgress"), (answer.StatusCode, await HeldRemovalsApi.ReasonAsync(answer)));
@@ -328,8 +328,8 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         var secondSent = HeldRemovalsApi.SendAsync(browser, flowId, second, shown);
         await WaitingAsync(flowId);
         letFirstSave.SetResult();
-        using var firstAnswer = await firstSent;
-        using var secondAnswer = await secondSent;
+        using var firstAnswer = await firstSent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+        using var secondAnswer = await secondSent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, firstAnswer.StatusCode);
@@ -394,8 +394,8 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         var answerSent = HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
         await WaitingAsync(flowId);
         letRemovalSave.SetResult();
-        using var removal = await removalSent;
-        using var answer = await answerSent;
+        using var removal = await removalSent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+        using var answer = await answerSent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(HttpStatusCode.Accepted, removal.StatusCode);
