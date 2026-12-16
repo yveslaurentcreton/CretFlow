@@ -18,6 +18,16 @@ export const confirmedActions: ReadonlySet<FlowActionKind> = new Set<FlowActionK
 // The reason of the 409 that says other links are held than the request named: nothing was changed (S-055).
 export const heldChangedReason = 'heldRemovalsChanged';
 
+// What the confirmation of held removals gives with its answer: the ids of the links it listed, and whether it is still
+// open. While it is, it shows the set the server found instead; once it is closed, the screen behind it says that
+// nothing was changed.
+export type HeldAnswer = { linkIds: string[]; dialogOpen: () => boolean };
+
+// Whether the server refused an answer because other links are held, and the dialog that sent it is open to show them.
+export function showsHeldChange(problem: Problem, held: HeldAnswer | undefined): boolean {
+  return problem.reason === heldChangedReason && held !== undefined && held.dialogOpen();
+}
+
 // heldLinks: for "Remove them" and "Keep them", the ids of the held links the dialog listed.
 export function sendFlowAction(kind: FlowActionKind, flowId: string, heldLinks: string[] = []): Promise<ApiAnswer<unknown>> {
   switch (kind) {

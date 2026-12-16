@@ -4,7 +4,7 @@ import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t, type MessageKey } from '../../messages/messages';
-import type { Later } from './actions';
+import type { HeldAnswer, Later } from './actions';
 import { FailedNotice, LoadingLine } from '../flows/parts';
 
 // The removals the mass-deletion guard holds (REQ-028): the events grouped by series as the API gives them, and the
@@ -80,9 +80,9 @@ type DialogProps = {
   onClose: () => void;
   // The owner confirmed: the caller sends the request, which names the held links the dialog listed, and shows its
   // answer. count is the number the dialog named. The answer is true when the server found other links held than the
-  // ones named and changed nothing (S-055): the dialog then stays open and shows the events as they are now. For any
-  // other answer the caller closes the dialog.
-  onConfirm: (count: number, linkIds: string[]) => Promise<boolean>;
+  // ones named and changed nothing (S-055), and the dialog is still open: it then shows the events as they are now. For
+  // any other answer the caller closes the dialog.
+  onConfirm: (count: number, held: HeldAnswer) => Promise<boolean>;
   // The item was resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -181,7 +181,7 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
       }
 
       // The caller closes the dialog unless the server held other links than the ones named.
-      if ((await onConfirm(count, heldLinkIds(shown))) && mounted.current) {
+      if ((await onConfirm(count, { linkIds: heldLinkIds(shown), dialogOpen: () => mounted.current })) && mounted.current) {
         const held = await readNow();
         if (held !== null) {
           showChanged(held);
