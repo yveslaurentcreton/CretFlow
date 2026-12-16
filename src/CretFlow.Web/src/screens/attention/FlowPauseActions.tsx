@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { PauseReason } from '../../api/flows';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
-import type { FlowActionKind, HeldAnswer, Later } from './actions';
+import type { FlowActionKind, HeldAnswer, HeldRefusal, Later } from './actions';
 import { HeldRemovalsDialog, type HeldChoice } from './HeldRemovals';
 
 type Props = {
@@ -15,9 +15,9 @@ type Props = {
   busy: FlowActionKind | null;
   disabled: boolean;
   // The owner chose an action, confirmed where it asks first; the flow page sends it and shows its answer. held: for
-  // the held removals' two answers, the links the dialog listed. The answer is true when the server found other links
-  // held than those and changed nothing (S-055), and the dialog is still open: it stays open and shows them.
-  onAct: (kind: FlowActionKind, count: number | null, held?: HeldAnswer) => Promise<boolean>;
+  // the held removals' two answers, the links the dialog listed. The answer is the refusal the dialog shows itself while
+  // it is still open (S-055: other links are held, or a run of the flow is in progress), else null.
+  onAct: (kind: FlowActionKind, count: number | null, held?: HeldAnswer) => Promise<HeldRefusal | null>;
   // The held removals were resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -55,12 +55,12 @@ export function FlowPauseActions({ flowId, flowName, reason, later = null, busy,
               onClose={() => setDialog(null)}
               onGone={onGone}
               onConfirm={async (count, held) => {
-                const heldChanged = await onAct(dialog.choice, count, held);
-                if (!heldChanged) {
+                const refusal = await onAct(dialog.choice, count, held);
+                if (refusal === null) {
                   setDialog(null);
                 }
 
-                return heldChanged;
+                return refusal;
               }}
               onSessionEnded={onSessionEnded}
             />

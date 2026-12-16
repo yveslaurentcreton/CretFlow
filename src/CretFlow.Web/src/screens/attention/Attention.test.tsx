@@ -224,6 +224,7 @@ const linkIdsOf = (shown: AttentionItem) => (shown.heldRemovals ?? []).flatMap((
 
 // The answer of the server when other links are held than the request named.
 const heldChanged = { status: 409, body: { reason: 'heldRemovalsChanged', title: 'The held removals are no longer the ones that were shown, so nothing was changed. Check them again.' } };
+const runInProgress = { status: 409, body: { reason: 'runInProgress', title: 'A run of this flow is in progress. Try again when it has ended.' } };
 
 // One more held event than `held`: what a run holds while the dialog is open.
 const heldSix: AttentionItem = {
@@ -1099,6 +1100,104 @@ describe('Attention actions', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('keepHeld_ServerAnswersThatARunIsInProgress_SaysSoInTheDialogAndSendsTheSameEventsAgainWhenConfirmed', async () => {
+    // Arrange: a run of the flow is under way when the answer arrives, so the server refuses it and changes nothing
+    // (S-055); after the run the same answer is taken.
+    let items = [held];
+    let posts = 0;
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => {
+        posts += 1;
+        if (posts === 1) {
+          return runInProgress;
+        }
+
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    const confirm = button(dialog(), 'Keep 5 events');
+    confirm.focus();
+
+    // Act
+    await click(confirm);
+    const shown = dialog();
+    const afterTheRefusal = {
+      title: shown.querySelector('h2')?.textContent,
+      notice: shown.querySelector('[role="alert"]')?.textContent,
+      focus: document.activeElement?.textContent,
+      unavailable: confirm.getAttribute('aria-disabled'),
+      events: shown.querySelectorAll('time').length,
+      inTheItem: row(page, /removals held/).querySelector('.attention-notice')?.textContent ?? null,
+    };
+    await click(button(dialog(), 'Keep 5 events'));
+
+    // Assert
+    expect(afterTheRefusal).toEqual({
+      title: 'Keep 5 events on Google?',
+      notice: 'A run of this flow is in progress. Try again when it has ended.',
+      focus: 'Keep 5 events',
+      unavailable: null,
+      events: 5,
+      inTheItem: null,
+    });
+    expect(sent(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toEqual([{ linkIds: linkIdsOf(held) }, { linkIds: linkIdsOf(held) }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.attention-item.resolved')).not.toBeNull();
+  });
+
+  it('removeHeld_ServerAnswersThatARunIsInProgress_KeepsTheTickAndShowsTheEventsAsTheyAreWhenAskedAgain', async () => {
+    // Arrange: the run that was under way held another set; the next confirmation reads the item and shows it.
+    let items = [held];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: () => {
+        items = [heldSix];
+        return runInProgress;
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await click(button(dialog(), 'Remove 5 events'));
+    const ticked = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked;
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+
+    // Assert
+    expect(ticked).toBe(true);
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
+    expect(dialog().querySelector('h2')?.textContent).toBe('Remove 6 events from Google?');
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('The held events changed since this dialog opened. Check them again before you confirm.');
+    expect(row(page, /removals held/).querySelector('.attention-notice')).toBeNull();
+  });
+
+  it('keepHeld_DialogClosedWhileTheRequestIsOnItsWayAndARunIsInProgress_SaysSoInTheItem', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => undefined;
+    server({
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    await click(button(dialog(), 'Keep 5 events'));
+    await click(button(dialog(), 'Cancel'));
+
+    // Act
+    await act(async () => answer(runInProgress));
+    await settle();
+
+    // Assert
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(row(page, /removals held/).querySelector('.attention-notice')?.textContent).toBe('A run of this flow is in progress. Try again when it has ended.');
+    expect(page.querySelector('.attention-item.resolved')).toBeNull();
+  });
+
   it('keepHeld_ServerAnswersThatOtherEventsAreHeldAndTheItemIsResolvedSince_SaysSoInTheDialog', async () => {
     // Arrange
     let items = [held];
@@ -1349,6 +1448,47 @@ describe('Flow page pause notice', () => {
     // Assert
     expect(page.querySelector('.flow-notice')?.textContent).toBe('The flow is no longer waiting for this decision, so nothing was changed.');
     expect(document.activeElement?.closest('.flow-notice')).not.toBeNull();
+  });
+
+  it('removeHeld_FromTheFlowPageAndTheServerAnswersThatARunIsInProgress_SaysSoInTheDialogAndNothingOnThePage', async () => {
+    // Arrange
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/remove`]: runInProgress,
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Remove them'));
+    await act(async () => dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+
+    // Act
+    await click(button(dialog(), 'Remove 5 events'));
+
+    // Assert
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('A run of this flow is in progress. Try again when it has ended.');
+    expect(dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+    expect(page.querySelector('.flow-notice')).toBeNull();
+    expect(page.querySelector('.flow-pause')).not.toBeNull();
+  });
+
+  it('keepHeld_FromTheFlowPageWithTheDialogClosedWhileTheRequestIsOnItsWayAndARunIsInProgress_SaysSoOnThePage', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => undefined;
+    flowServer('removalsHeld', {
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+    });
+    const page = await renderAt(`/flows/${contosoFlow}`);
+    await click(button(page.querySelector('.flow-pause') as HTMLElement, 'Keep them'));
+    await click(button(dialog(), 'Keep 5 events'));
+    await click(button(dialog(), 'Cancel'));
+
+    // Act
+    await act(async () => answer(runInProgress));
+    await settle();
+
+    // Assert
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(page.querySelector('.flow-notice')?.textContent).toBe('A run of this flow is in progress. Try again when it has ended.');
   });
 
   it('keepHeld_FromTheFlowPageAndTheServerAnswersThatOtherEventsAreHeld_ShowsThemInTheDialogAndSaysNothingOnThePage', async () => {

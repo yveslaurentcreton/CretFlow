@@ -4,7 +4,7 @@ import { Dialog } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t, type MessageKey } from '../../messages/messages';
-import type { HeldAnswer, Later } from './actions';
+import type { HeldAnswer, HeldRefusal, Later } from './actions';
 import { FailedNotice, LoadingLine } from '../flows/parts';
 
 // The removals the mass-deletion guard holds (REQ-028): the events grouped by series as the API gives them, and the
@@ -79,10 +79,10 @@ type DialogProps = {
   opener: HTMLElement | null;
   onClose: () => void;
   // The owner confirmed: the caller sends the request, which names the held links the dialog listed, and shows its
-  // answer. count is the number the dialog named. The answer is true when the server found other links held than the
-  // ones named and changed nothing (S-055), and the dialog is still open: it then shows the events as they are now. For
-  // any other answer the caller closes the dialog.
-  onConfirm: (count: number, held: HeldAnswer) => Promise<boolean>;
+  // answer. count is the number the dialog named. The answer is the refusal the dialog shows while it is still open
+  // (S-055): other links are held, and it shows the events as they are now; or a run of the flow is in progress, and it
+  // says so and keeps what was shown. For any other answer the caller closes the dialog.
+  onConfirm: (count: number, held: HeldAnswer) => Promise<HeldRefusal | null>;
   // The item was resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -103,13 +103,15 @@ function heldIds(item: AttentionItem): string {
 // more: when the held events changed meanwhile (another run held a different set), it shows the new ones and sends
 // nothing until the owner confirms again; when the item is gone, it says so. The request names the listed links, and
 // the server compares them with the links held when it takes the request (S-055): when it answers that others are
-// held, the dialog reads once more and shows them the same way.
+// held, the dialog reads once more and shows them the same way; when it answers that a run of the flow is in progress,
+// the dialog says so and keeps the events and the tick, to be confirmed again once the run has ended.
 export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, opener, onClose, onConfirm, onGone, onSessionEnded }: DialogProps) {
   const [read, setRead] = useState<Read>({ kind: 'loading' });
   const [checked, setChecked] = useState(false);
   const [missing, setMissing] = useState(false);
   const [reading, setReading] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [runInProgress, setRunInProgress] = useState(false);
   const [checking, setChecking] = useState(false);
   const checkingNow = useRef(false);
   const mounted = useRef(true);
@@ -168,6 +170,7 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
 
     checkingNow.current = true;
     setChecking(true);
+    setRunInProgress(false);
     try {
       const shown = read.item;
       const fresh = await readNow();
@@ -180,12 +183,16 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
         return;
       }
 
-      // The caller closes the dialog unless the server held other links than the ones named.
-      if ((await onConfirm(count, { linkIds: heldLinkIds(shown), dialogOpen: () => mounted.current })) && mounted.current) {
+      // The caller closes the dialog unless the server refused in a way the dialog shows itself.
+      const refusal = await onConfirm(count, { linkIds: heldLinkIds(shown), dialogOpen: () => mounted.current });
+      if (refusal === 'changed' && mounted.current) {
         const held = await readNow();
         if (held !== null) {
           showChanged(held);
         }
+      } else if (refusal === 'runInProgress' && mounted.current) {
+        // The same events, the tick kept and the focus on the confirmation: confirmed again once the run has ended.
+        setRunInProgress(true);
       }
     } finally {
       checkingNow.current = false;
@@ -224,6 +231,7 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
   // Other events are held than the dialog listed: it lists them, and nothing is sent until they are confirmed.
   const showChanged = (item: AttentionItem) => {
     setRead({ kind: 'ready', item });
+    setRunInProgress(false);
     setChecked(false);
     setMissing(false);
     setChanged(true);
@@ -257,6 +265,11 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
                 {changed ? (
                   <p className="banner warn held-changed" id={`${id}-changed`} role="alert" tabIndex={-1}>
                     {t('attention.held.changed')}
+                  </p>
+                ) : null}
+                {runInProgress ? (
+                  <p className="banner warn held-run" role="alert">
+                    {t('flows.delete.runInProgress')}
                   </p>
                 ) : null}
                 <p className="small">{threshold === null ? t('attention.held.leadNoLimit', { flow: flowName }) : t('attention.held.lead', { flow: flowName, threshold })}</p>

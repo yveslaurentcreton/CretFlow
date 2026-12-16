@@ -9,7 +9,7 @@ import { t } from '../../messages/messages';
 import { failureReason } from '../activity/describe';
 import { KeepRestDialog, type DeletionOutcome } from '../flows/FlowDeletion';
 import { FailedNotice } from '../flows/parts';
-import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, showsHeldChange, type FlowActionKind, type HeldAnswer, type Later } from './actions';
+import { actionLabels, confirmedActions, doneText, failedText, heldRefusalOf, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type HeldAnswer, type HeldRefusal, type Later } from './actions';
 import { formatEventStart, HeldEventList, HeldRemovalsDialog, heldCount } from './HeldRemovals';
 import { correctedOnTheFlow, describeItem, flowKinds, subjectHref, withNodes } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
@@ -75,11 +75,11 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
     announceFlowsChanged();
   };
 
-  // held: for the held removals' two answers, the links their dialog listed. The answer is true when the server found
-  // other links held than those and changed nothing (S-055), and the dialog is still open to show them.
-  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null, held?: HeldAnswer): Promise<boolean> => {
+  // held: for the held removals' two answers, the links their dialog listed. The answer is the refusal that dialog
+  // shows itself while it is still open (S-055: other links are held, or a run of the flow is in progress), else null.
+  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null, held?: HeldAnswer): Promise<HeldRefusal | null> => {
     if (running.current) {
-      return false;
+      return null;
     }
 
     running.current = true;
@@ -88,30 +88,31 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
     try {
       const answer = await sendFlowAction(kind, flowId, held?.linkIds);
       if (!mounted.current) {
-        return false;
+        return null;
       }
 
       switch (answer.kind) {
         case 'ok':
           markResolved(item, doneText(kind, count, later(item)));
           changed();
-          return false;
+          return null;
         case 'not-found':
           markResolved(item, t('attention.alreadyResolved'));
           changed();
-          return false;
+          return null;
         case 'conflict': {
-          if (showsHeldChange(answer.problem, held)) {
-            // The dialog reads what is held now and shows it; the list follows when the dialog closes. Read here, a
-            // list without the item would take the dialog away before it could say that the item is resolved.
-            return true;
+          const refusal = heldRefusalOf(answer.problem, held);
+          if (refusal !== null) {
+            // The dialog shows it: the events held now, or that a run is in progress. The list follows when the dialog
+            // closes; read here, a list without the item would take the dialog away before it could say so.
+            return refusal;
           }
 
           // The item may have been resolved meanwhile; otherwise the refusal says why nothing changed. A dialog closed
           // while its request was on its way is answered here too.
           const fresh = await reload();
           if (!mounted.current) {
-            return false;
+            return null;
           }
 
           if (fresh.kind === 'ok' && !fresh.value.some((candidate) => candidate.id === item.id)) {
@@ -121,17 +122,17 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             notice(item.id, { tone: 'warn', text: refusalText(answer.problem, flowState(item)) });
           }
 
-          return false;
+          return null;
         }
         case 'inactive':
           notice(item.id, { tone: 'danger', text: t('attention.inactive') });
-          return false;
+          return null;
         case 'signed-out':
           onSessionEnded();
-          return false;
+          return null;
         default:
           notice(item.id, { tone: 'danger', text: failedText(kind) });
-          return false;
+          return null;
       }
     } finally {
       running.current = false;
@@ -219,12 +220,12 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
           }}
           onConfirm={async (count, held) => {
             const { item, kind } = dialog;
-            const heldChanged = await run(item, kind, item.subject.id, count, held);
-            if (!heldChanged) {
+            const refusal = await run(item, kind, item.subject.id, count, held);
+            if (refusal === null) {
               setDialog(null);
             }
 
-            return heldChanged;
+            return refusal;
           }}
           onSessionEnded={onSessionEnded}
         />

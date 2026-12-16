@@ -19,13 +19,28 @@ export const confirmedActions: ReadonlySet<FlowActionKind> = new Set<FlowActionK
 export const heldChangedReason = 'heldRemovalsChanged';
 
 // What the confirmation of held removals gives with its answer: the ids of the links it listed, and whether it is still
-// open. While it is, it shows the set the server found instead; once it is closed, the screen behind it says that
-// nothing was changed.
+// open. While it is, it shows the server's refusal itself; once it is closed, the screen behind it says that nothing was
+// changed.
 export type HeldAnswer = { linkIds: string[]; dialogOpen: () => boolean };
 
-// Whether the server refused an answer because other links are held, and the dialog that sent it is open to show them.
-export function showsHeldChange(problem: Problem, held: HeldAnswer | undefined): boolean {
-  return problem.reason === heldChangedReason && held !== undefined && held.dialogOpen();
+// The refusals of an answer to held removals that its dialog shows while it is open (S-055): other links are held than
+// the ones it listed, or a run of the flow is in progress. Nothing was changed either way.
+export type HeldRefusal = 'changed' | 'runInProgress';
+
+// The refusal the dialog that sent the answer shows, or null when it is closed or the refusal is another one.
+export function heldRefusalOf(problem: Problem, held: HeldAnswer | undefined): HeldRefusal | null {
+  if (held === undefined || !held.dialogOpen()) {
+    return null;
+  }
+
+  switch (problem.reason) {
+    case heldChangedReason:
+      return 'changed';
+    case 'runInProgress':
+      return 'runInProgress';
+    default:
+      return null;
+  }
 }
 
 // heldLinks: for "Remove them" and "Keep them", the ids of the held links the dialog listed.
