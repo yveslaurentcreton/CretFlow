@@ -17,7 +17,14 @@ namespace CretFlow.Api.Tests.Runs;
 // and a refused request changes nothing.
 public sealed class HeldRemovalsPreconditionTests : IDisposable
 {
-    private readonly RunWorld _world = new();
+    private readonly BeforeSave _beforeSave = new();
+    private readonly RunWorld _world;
+
+    public HeldRemovalsPreconditionTests()
+    {
+        _world = new RunWorld(application => application.WithServices(services =>
+            services.AddScoped<IUnitOfWork>(provider => new ObservedUnitOfWork(_beforeSave, provider.GetRequiredService<CretFlowDbContext>()))));
+    }
 
     public void Dispose() => _world.Dispose();
 
@@ -114,6 +121,55 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         Assert.DoesNotContain(await _world.ReadAsync(database => database.AttentionItems.AsNoTracking().ToListAsync()), item => item.ResolvedAt is not null);
     }
 
+    // A run holds again between the answer's read of the held links and its save: other links, and as many, so the
+    // flow's item says the same as before. The flow was disabled when the answer read it and is enabled in between, as
+    // from a second window. The answer is saved under the flow's version, which every hold advances, so it loses, is
+    // compared again with what is marked then, and changes nothing.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovals_ARunHoldsOtherLinksOfTheSameNumberBetweenTheAnswersReadAndItsSave_AnswersConflictAndChangesNothing(string choice)
+    {
+        // Arrange: 60 mirrors, of which a snapshot lacks the first 30; the flow is then disabled without a decision.
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await _world.ActiveFlowAsync();
+        var events = Enumerable.Range(0, 60).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
+        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
+        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
+        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var itemBefore = await ItemAsync(flowId);
+        RunExecution? heldAgain = null;
+        _beforeSave.Once(async () =>
+        {
+            // The flow is enabled, and its run now lacks the other 30.
+            await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
+            _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[..30]);
+            heldAgain = await _world.RunAsync(flowId);
+        });
+
+        // Act
+        using var response = await HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
+
+        // Assert
+        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(heldAgain).Outcome);
+        Assert.Equal((HttpStatusCode.Conflict, HeldRemovalsApi.Changed), (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response)));
+        var links = await _world.LinksAsync(flowId);
+        Assert.Equal(30, shown.Count);
+        Assert.DoesNotContain(links, link => link.State != LinkState.Active);
+        Assert.Equal(
+            Enumerable.Range(30, 30).Select(index => $"event-{index:000}"),
+            links.Where(link => link.HeldForRemovalAt is not null).Select(link => link.SourceKey));
+        Assert.DoesNotContain(links, link => link.HeldForRemovalAt is not null && shown.Contains(link.Id));
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, false), (flow.State, flow.PauseReason, flow.GuardWaivedForNextRun));
+        var item = await ItemAsync(flowId);
+        Assert.Equal((itemBefore.Id, (DateTime?)null, itemBefore.Version, 30, 20), (item.Id, item.ResolvedAt, item.Version, item.Details.Count, item.Details.Threshold));
+        Assert.Equal((30, 20), (itemBefore.Details.Count, itemBefore.Details.Threshold));
+    }
+
     // The set as it was shown is taken in whatever order the ids come.
     [Theory]
     [InlineData("remove")]
@@ -207,6 +263,12 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         return flowId;
     }
 
+    // The flow's one item for held removals.
+    private async Task<AttentionItem> ItemAsync(Guid flowId) =>
+        Assert.Single(await _world.ReadAsync(database => database.AttentionItems.AsNoTracking()
+            .Where(item => item.Kind == AttentionKinds.FlowRemovalsHeld && item.SubjectId == flowId)
+            .ToListAsync()));
+
     // What a refused request must leave as it was: the flow's row, its links' states and marks, and its open items.
     private async Task<string> StoredAsync(Guid flowId)
     {
@@ -226,5 +288,26 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
             Links = links.Select(link => new { link.Id, State = link.State.ToString(), link.HeldForRemovalAt }),
             Items = items.Select(item => new { item.Id, item.Kind, item.ResolvedAt, item.LastSeenAt, item.Details.Count }),
         });
+    }
+
+    // What another writer does right before the next save of any unit of work, once.
+    private sealed class BeforeSave
+    {
+        private Func<Task>? _act;
+
+        public void Once(Func<Task> act) => _act = act;
+
+        public Task ActAsync() => Interlocked.Exchange(ref _act, null) is { } act ? act() : Task.CompletedTask;
+    }
+
+    private sealed class ObservedUnitOfWork(BeforeSave beforeSave, IUnitOfWork database) : IUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            await beforeSave.ActAsync();
+            return await database.SaveChangesAsync(cancellationToken);
+        }
+
+        public void DiscardChanges() => database.DiscardChanges();
     }
 }

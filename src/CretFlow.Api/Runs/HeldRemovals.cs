@@ -95,9 +95,11 @@ internal sealed class HeldRemovalsRecord(ILinkRepository links, AttentionItems a
 // The answer covers the held removals that were shown, and nothing else (S-055): the request names the held links by
 // id, and unless they are exactly the links marked held now, nothing is changed. The marks, not the attention item, are
 // what is compared: a run that applies, retires or removes a held link changes the set without touching the item, and
-// a run that holds again marks other links under the same item. A mark is set only in the save that pauses the flow, so
-// a run that holds another set between this read and this save makes the save lose on the flow's version, and the
-// answer is compared again with what is marked then.
+// a run that holds again marks other links under the same item, which may then say the same as before. A mark is set
+// only in the save that ends a run, which always writes the flow, and the answer is always saved under the flow's
+// version, also when it changes nothing of the flow (a disabled flow whose links are kept). A run that holds another
+// set between this read and this save therefore makes the save lose, and the answer is compared again with what is
+// marked then.
 internal sealed partial class ResolveHeldRemovals(
     IFlowRepository flows,
     ILinkRepository links,
@@ -161,6 +163,7 @@ internal sealed partial class ResolveHeldRemovals(
             return HeldRemovalsOutcome.HeldChanged;
         }
 
+        _flows.MarkChanged(flow);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         if (choice is HeldRemovalsChoice.Remove)
         {

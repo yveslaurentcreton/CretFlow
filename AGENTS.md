@@ -961,7 +961,10 @@ catalogue and the endpoints.
   links marked held now (as a set; an unknown id or another flow's link is
   never among them) the answer is `409` `heldRemovalsChanged` and nothing
   changes. The marks are compared, not the item's version: a run that applies
-  or retires a held link changes the set without touching the item. A request
+  or retires a held link changes the set without touching the item. The answer
+  is always saved under the flow's version (`IFlowRepository.MarkChanged`),
+  which the end of every run advances, so a run that holds other links between
+  the answer's read and its save makes it lose and compare again. A request
   without the ids, or with more than 20,000, is `400` at `linkIds`; the two
   endpoints read up to 1 MB (`HeldRemovalsEndpoints.MaximumRequestBodySize`),
   since a whole window can be held. A flow paused for them is resumed and due now, an active
