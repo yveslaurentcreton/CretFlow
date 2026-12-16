@@ -39,17 +39,21 @@ export function FailedNotice({ onRetry, busy }: { onRetry: () => void; busy: boo
   );
 }
 
-// Copies a text that holds nothing secret, and says so in a live region when it worked.
+// Copies a text that holds nothing secret, and says so in a live region when it worked. While it says so, the button
+// keeps the width it had: "Copied" is shorter than a long label, and a row of buttons that wrapped would move.
 export function CopyButton({ text, label, describedBy }: { text: string; label: string; describedBy?: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [width, setWidth] = useState(0);
   const reset = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(reset.current), []);
 
-  const copy = async () => {
+  const copy = async (button: HTMLButtonElement) => {
     window.clearTimeout(reset.current);
+    const shown = button.getBoundingClientRect().width;
     try {
       await navigator.clipboard.writeText(text);
+      setWidth(shown);
       setState('copied');
     } catch {
       setState('failed');
@@ -60,7 +64,13 @@ export function CopyButton({ text, label, describedBy }: { text: string; label: 
 
   return (
     <>
-      <button type="button" className="btn sm" onClick={() => void copy()} aria-describedby={describedBy}>
+      <button
+        type="button"
+        className="btn sm"
+        style={state === 'copied' && width > 0 ? { minWidth: width } : undefined}
+        onClick={(event) => void copy(event.currentTarget)}
+        aria-describedby={describedBy}
+      >
         <Icon name={state === 'copied' ? 'check' : 'copy'} size="xs" />
         <span>{state === 'copied' ? t('connections.copied') : label}</span>
       </button>

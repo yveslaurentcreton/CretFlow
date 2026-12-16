@@ -760,6 +760,31 @@ describe('Sign-in outcome', () => {
     );
   });
 
+  // S-058: "Copied" is shorter than the button's label. The button keeps the width it had until its label is back, so a
+  // row of buttons that wrapped at a narrow width does not move under the owner's eyes.
+  it('copyForIt_WhileItSaysCopied_TheButtonKeepsItsWidth', async () => {
+    // Arrange
+    serverWith(failure());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+    await renderAt(landing);
+    const copy = button(dialog(), 'Copy for the administrator');
+    vi.spyOn(copy, 'getBoundingClientRect').mockReturnValue({ width: 205, height: 28 } as DOMRect);
+    const before = copy.style.minWidth;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    // Act
+    await click(copy);
+    const whileCopied = { label: copy.textContent, minWidth: copy.style.minWidth };
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    // Assert
+    expect(before).toBe('');
+    expect(whileCopied).toEqual({ label: 'Copied', minWidth: '205px' });
+    expect({ label: copy.textContent, minWidth: copy.style.minWidth }).toEqual({ label: 'Copy for the administrator', minWidth: '' });
+  });
+
   it('landing_AccountMismatch_ShowsTheServerTextAndTheRowKeepsTheOldAccount', async () => {
     // Arrange
     serverWith(
