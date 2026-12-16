@@ -125,11 +125,17 @@ the checks run once per commit, and releases only after they pass.
   accepts the release that an earlier attempt created at that commit, and the
   publish job leaves an image alone that has the same digest, and refuses to
   move a tag that has another.
-- Release Please also sets the version in the lines marked
-  `x-release-please-version` in `compose.yaml`, `docs/installation.md` and
-  `README.md` (`extra-files` in `release-please-config.json`). For a YAML file it also
-  sets a top-level `version` key and then writes the whole file anew, without
-  its comments: `compose.yaml` has no such key, keep it so.
+- Release Please also sets the version in `compose.yaml`,
+  `docs/installation.md` and `README.md` (`extra-files` in
+  `release-please-config.json`): in the first two on the lines marked
+  `x-release-please-version`, and in `README.md` on every line between the
+  comments `x-release-please-start-version` and `x-release-please-end`, so
+  that its commands carry no marker. It replaces the first version on each
+  line of that block: only the address of the compose file may look like a
+  version there, and `website/scripts/start-commands.test.mjs` fails
+  otherwise. For a YAML file it also sets a top-level `version` key and then
+  writes the whole file anew, without its comments: `compose.yaml` has no
+  such key, keep it so.
 - The image build sets the title, description, source, licence and version
   as annotations of the image index too, because the registry reads a
   multi-platform image's description from there; keep them equal to the

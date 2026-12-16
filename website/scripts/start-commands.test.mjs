@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
+import { version } from "../site.mjs";
 import { startCommands } from "../src/start-commands.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -38,5 +39,17 @@ describe("the start commands", () => {
 
   test("of the README are those of the landing page", () => {
     assert.deepEqual(commandsOf("README.md"), startCommands);
+  });
+
+  // The README carries no marker on its command lines. Release Please sets the first version on every line
+  // between two comments instead, so the address of the compose file is the only version that may stand there.
+  test("of the README stand in the one block that Release Please updates, with no other version in it", () => {
+    const lines = readFileSync(join(ROOT, "README.md"), "utf8").split(/\r?\n/);
+    const start = lines.findIndex((line) => line.includes("x-release-please-start-version"));
+    const end = lines.findIndex((line) => line.includes("x-release-please-end"));
+    assert.ok(start !== -1 && end > start, "README.md has no block from `x-release-please-start-version` to `x-release-please-end`.");
+    assert.equal(lines.filter((line) => line.includes("x-release-please")).length, 2, "README.md has a marker of Release Please beside the two of its block.");
+    const versioned = lines.slice(start + 1, end).filter((line) => /\d+\.\d+\.\d+/.test(line));
+    assert.deepEqual(versioned, startCommands.filter((command) => command.includes(version)));
   });
 });

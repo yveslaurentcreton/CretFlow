@@ -35,13 +35,17 @@ CretFlow is in early development. Planned, and not there yet: a canvas that show
 
 CretFlow is one Linux container. On a machine with Docker and its Compose plugin:
 
+<!-- x-release-please-start-version -->
+
 ```sh
 mkdir ~/cretflow-run
 cd ~/cretflow-run
-curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.1.0/compose.yaml # x-release-please-version
+curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.1.0/compose.yaml
 docker compose up -d --wait
 docker logs cretflow
 ```
+
+<!-- x-release-please-end -->
 
 The log holds a setup code. Open `http://localhost:8080`, enter the code and create the owner account. [Installation](https://yveslaurentcreton.github.io/CretFlow/installation/) explains each step and [what comes next](https://yveslaurentcreton.github.io/CretFlow/installation/#after-the-first-start): two connections and a flow.
 
