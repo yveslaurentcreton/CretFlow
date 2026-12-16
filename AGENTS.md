@@ -159,6 +159,14 @@ npm run dev        # the development server, at http://127.0.0.1:4321/CretFlow/
 npm run preview    # serve the build at the same address
 ```
 
+In a terminal of your own, `dev` and `preview` run until you interrupt them.
+Run by a coding agent, Astro starts them as a background process instead and
+returns at once with the address and the process id, which it records in
+`.astro/`. That server is not the process your command started, so ending your
+command leaves it running: stop it with `npm run dev -- stop` or
+`npm run preview -- stop` when you are done (`-- status` shows whether one
+runs).
+
 - `scripts/docs-pages.mjs` writes one page for each entry of the index into
   `src/content/docs/generated/`, which Git ignores and which it replaces as a
   whole. The first heading becomes the title and leaves the text; a link to
