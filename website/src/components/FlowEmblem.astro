@@ -34,7 +34,7 @@
   .caption,
   .footer {
     display: block;
-    font: 0.6875rem/1.5 var(--__sl-font-mono);
+    font: 0.6875rem/1.5 var(--sl-font-mono);
     color: var(--cf-text-muted);
   }
   .caption {
@@ -64,7 +64,7 @@
     fill: var(--cf-accent);
   }
   .label {
-    font-family: var(--__sl-font-mono);
+    font-family: var(--sl-font-mono);
     font-size: 12.8px;
     dominant-baseline: central;
     fill: var(--cf-accent-text);
@@ -80,9 +80,11 @@
       fill: CanvasText;
     }
   }
-  /* Below the text, on a narrower screen: the same drawing in less room. */
+  /* Below the actions, on a narrower screen: as wide as the column, like the code and the cards that follow, with
+     the same drawing in less room. */
   @media (max-width: 59.99rem) {
     .emblem {
+      justify-self: stretch;
       width: auto;
       padding: 1.25rem 1.5rem 1.125rem;
     }

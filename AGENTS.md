@@ -213,9 +213,14 @@ runs).
   parts of a flow. It is an image whose text alternative has its own words;
   `src/components/Hero.astro` places it after Starlight's hero, so that a
   screen reader reaches it after the title and the actions. It stands beside
-  the text from 60rem on and below the actions on a narrower screen. The
-  hero's title joins "run yourself." with a non-breaking space, so that it
-  breaks after "you".
+  the text from 60rem on, and on a narrower screen below the actions, as wide
+  as the text and the code below it. The hero's title joins "run yourself."
+  with a non-breaking space, so that it breaks after "you". The override
+  renders Starlight's own `Hero`, and `src/styles/landing.css` sets the
+  classes of its markup (`.hero`, `.stack`, `.copy`, `.tagline`,
+  `.actions`): after raising Starlight, look at the hero at a wide and at a
+  narrow width before anything else. The components use Starlight's public
+  custom properties only, such as `--sl-font-mono`.
 - The colours are the design tokens of the frontend, read from
   `src/CretFlow.Web/src/styles/tokens.css` (`src/styles/custom.css`). Manrope
   and Source Sans 3 are served by the site, with their licence texts in
