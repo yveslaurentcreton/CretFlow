@@ -14,6 +14,9 @@ public sealed class DatabaseBackupTests : IDisposable
 {
     private const string BackupsPath = "/api/settings/backups";
 
+    // A file name holds the moment of its backup to the millisecond; the real clock counts in ticks of 100 nanoseconds.
+    private const long TicksBelowAMillisecond = 4321;
+
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 3, 0, 0, TimeSpan.Zero);
 
     private readonly TestDirectory _directory = new();
@@ -82,16 +85,20 @@ public sealed class DatabaseBackupTests : IDisposable
 
     // The action on the Settings page must not fill the disk: of the backups made on demand the seven newest are kept.
     // Eight of each other kind stay as they are, also beyond their own seven, and so does a file CretFlow did not name.
-    [Fact]
-    public async Task PostBackups_NinthBackupOnDemand_KeepsTheSevenNewestOfThatKindAndTouchesNothingElse()
+    // The real clock counts finer than the millisecond a file name holds, so the test also runs with such a moment.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(TicksBelowAMillisecond)]
+    public async Task PostBackups_NinthBackupOnDemand_KeepsTheSevenNewestOfThatKindAndTouchesNothingElse(long ticks)
     {
         // Arrange
+        var now = Now.AddTicks(ticks);
         var onDemand = WriteEarlierBackups(BackupKind.Manual, TimeSpan.FromMinutes(10));
         var daily = WriteEarlierBackups(BackupKind.Daily, TimeSpan.FromDays(1));
         var beforeMigrations = WriteEarlierBackups(BackupKind.PreMigration, TimeSpan.FromDays(30));
         var ownCopy = Path.Combine(_directory.BackupsDirectory, "cretflow-manual-before-the-upgrade.db");
         File.WriteAllBytes(ownCopy, []);
-        using var application = new CretFlowApplication(_directory).WithTimeProvider(new FakeTimeProvider(Now)).WithoutPeriodicServices();
+        using var application = new CretFlowApplication(_directory).WithTimeProvider(new FakeTimeProvider(now)).WithoutPeriodicServices();
         using var browser = await Browser.WithOwnerAsync(application);
 
         // Act
@@ -99,7 +106,7 @@ public sealed class DatabaseBackupTests : IDisposable
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var ninth = new DatabaseBackupFile(BackupKind.Manual, Now.UtcDateTime).FileName;
+        var ninth = new DatabaseBackupFile(BackupKind.Manual, now.UtcDateTime).FileName;
         List<string> sevenNewest = [.. onDemand[^(DatabaseBackup.ManualBackupsKept - 1)..], ninth];
         Assert.Equal(7, sevenNewest.Count);
         Assert.Equal([.. sevenNewest, Path.GetFileName(ownCopy)], BackupNames("manual"));
@@ -109,20 +116,23 @@ public sealed class DatabaseBackupTests : IDisposable
 
     // A clock that was set back gives the new backup a name earlier than the seven that exist. The backup that the
     // answer names stays all the same, and the count stays at seven.
-    [Fact]
-    public async Task PostBackups_SevenBackupsNamedLaterThanNow_KeepsTheOneJustWritten()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(TicksBelowAMillisecond)]
+    public async Task PostBackups_SevenBackupsNamedLaterThanNow_KeepsTheOneJustWritten(long ticks)
     {
         // Arrange
+        var now = Now.AddTicks(ticks);
         Directory.CreateDirectory(_directory.BackupsDirectory);
         var namedLater = Enumerable.Range(1, DatabaseBackup.ManualBackupsKept)
-            .Select(hours => new DatabaseBackupFile(BackupKind.Manual, Now.UtcDateTime.AddHours(hours)).FileName)
+            .Select(hours => new DatabaseBackupFile(BackupKind.Manual, now.UtcDateTime.AddHours(hours)).FileName)
             .ToList();
         foreach (var name in namedLater)
         {
             File.WriteAllBytes(Path.Combine(_directory.BackupsDirectory, name), []);
         }
 
-        using var application = new CretFlowApplication(_directory).WithTimeProvider(new FakeTimeProvider(Now)).WithoutPeriodicServices();
+        using var application = new CretFlowApplication(_directory).WithTimeProvider(new FakeTimeProvider(now)).WithoutPeriodicServices();
         using var browser = await Browser.WithOwnerAsync(application);
 
         // Act
@@ -131,7 +141,8 @@ public sealed class DatabaseBackupTests : IDisposable
         // Assert
         var body = await response.Content.ReadFromJsonAsync<BackupBody>(TestContext.Current.CancellationToken);
         Assert.NotNull(body);
-        Assert.Equal(new DatabaseBackupFile(BackupKind.Manual, Now.UtcDateTime).FileName, body.FileName);
+        Assert.Equal(new DatabaseBackupFile(BackupKind.Manual, now.UtcDateTime).FileName, body.FileName);
+        Assert.Equal(now.UtcDateTime, body.CreatedAt);
         Assert.Equal([body.FileName, .. namedLater[1..]], BackupNames("manual"));
     }
 
@@ -233,11 +244,13 @@ public sealed class DatabaseBackupTests : IDisposable
         Assert.Equal("ok", SqliteFile.Scalar(backup, "PRAGMA integrity_check"));
     }
 
-    [Fact]
-    public void BackUpDailyIfDue_SevenEarlierDailyBackups_RemovesTheOldestAndKeepsSeven()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(TicksBelowAMillisecond)]
+    public void BackUpDailyIfDue_SevenEarlierDailyBackups_RemovesTheOldestAndKeepsSeven(long ticks)
     {
         // Arrange
-        var now = new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero);
+        var now = Now.AddTicks(ticks);
         var time = new FakeTimeProvider(now);
         Directory.CreateDirectory(_directory.BackupsDirectory);
         var earlier = Enumerable.Range(1, 7)

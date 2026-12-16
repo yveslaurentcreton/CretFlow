@@ -91,11 +91,13 @@ internal sealed partial class DatabaseBackup(
     }
 
     // Keeps the backup just written and the newest others of its kind, `kept` in all, and removes the rest. The backup
-    // just written always stays, also when a clock that was set back gives it a name earlier than the others. A file
-    // that cannot be deleted does not undo the backup: it is logged, and tried again after the next backup of its kind.
+    // just written always stays, also when a clock that was set back gives it a name earlier than the others. It is
+    // told from the others by its file name: a name holds the moment to the millisecond, the clock counts finer, so a
+    // backup read back from its name never equals the one just written. A file that cannot be deleted does not undo the
+    // backup: it is logged, and tried again after the next backup of its kind.
     private void RemoveOlderBackups(DatabaseBackupFile written, int kept)
     {
-        foreach (var backup in Backups(written.Kind).Where(other => other != written).Skip(kept - 1))
+        foreach (var backup in Backups(written.Kind).Where(other => other.FileName != written.FileName).Skip(kept - 1))
         {
             try
             {

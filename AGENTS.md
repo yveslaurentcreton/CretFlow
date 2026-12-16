@@ -312,6 +312,11 @@ that fails leaves no unfinished file behind.
   services (`WithoutPeriodicServices`), or keeps only those it tests: moving
   the clock fires every timer for the time passed, the scheduler's every 5
   seconds among them, and with all of them one day takes many seconds.
+- A file name holds the moment of its backup to the millisecond, the real
+  clock counts finer. A test of a rule that compares a moment with one read
+  back from a file name, or from any text, also runs with a clock that has
+  ticks below a millisecond: a fake clock set to a whole second hides the
+  difference.
 
 Every connection to the database is opened through `DatabaseConnection`:
 `UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
