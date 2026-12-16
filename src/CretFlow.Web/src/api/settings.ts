@@ -45,6 +45,9 @@ export async function backUpNow(): Promise<BackUpNowOutcome> {
       return { kind: 'written', backup: (await response.json()) as Backup };
     }
 
+    // Only the status of such an answer is needed. Its body is let go: while a body is unread, the browser keeps the
+    // request unfinished and its connection busy.
+    void response.body?.cancel().catch(() => undefined);
     switch (response.status) {
       case 401:
         return { kind: 'signed-out' };

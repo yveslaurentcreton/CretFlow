@@ -22,11 +22,17 @@ const signedIn: Record<string, Route> = {
 let root: Root | undefined;
 let container: HTMLElement | undefined;
 
+// Every answer the fake API gave, with the request it answered, so that a test can ask what the page did with it.
+let answers: { key: string; response: Response }[] = [];
+
 function server(routes: Record<string, Route>) {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const route = routes[`${init?.method ?? 'GET'} ${String(input)}`];
+    const key = `${init?.method ?? 'GET'} ${String(input)}`;
+    const route = routes[key];
     const answer = typeof route === 'function' ? await route() : (route ?? { status: 404 });
-    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status });
+    const response = new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status });
+    answers.push({ key, response });
+    return response;
   });
   vi.stubGlobal('fetch', fetch);
   return fetch;
@@ -90,6 +96,7 @@ const status = (page: HTMLElement) => section(page).querySelector<HTMLElement>('
 const alert = (page: HTMLElement) => section(page).querySelector<HTMLElement>('[role="alert"]');
 
 beforeEach(() => {
+  answers = [];
   vi.setSystemTime(new Date('2026-12-16T09:20:00Z'));
   document.cookie = 'XSRF-TOKEN=example-token';
 });
@@ -222,6 +229,26 @@ describe('Settings, Backups', () => {
     expect(button.getAttribute('aria-disabled')).toBe('false');
     await click(button);
     expect(requests(fetch, backups)).toHaveLength(2);
+  });
+
+  // A browser keeps a request unfinished, and its connection busy, while the body of the answer is unread. The page
+  // needs only the status of an answer that is no backup, so it lets that body go.
+  it.each<[string, Answer]>([
+    ['BackupCouldNotBeWritten', { status: 500, body: { title: 'The backup could not be written.', status: 500 } }],
+    ['RefusedRequest', { status: 400, body: { title: 'The anti-forgery token is missing or not valid.' } }],
+  ])('backUpNow_%s_DoesNotLeaveTheBodyOfTheAnswerUnread', async (_, answer) => {
+    // Arrange
+    server({ ...signedIn, [backups]: answer });
+    const page = await renderSettings();
+
+    // Act
+    await click(action(page));
+
+    // Assert
+    const given = answers.filter((entry) => entry.key === backups).map((entry) => entry.response);
+    expect(given).toHaveLength(1);
+    expect(given[0].body).not.toBeNull();
+    expect(given[0].bodyUsed).toBe(true);
   });
 
   it('backUpNow_SessionEnded_ShowsTheSignInScreen', async () => {
