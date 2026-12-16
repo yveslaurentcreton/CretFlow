@@ -4,6 +4,10 @@ namespace CretFlow.Api.Attention;
 // same kind for the same subject again updates when it was last seen and what it says, and a partial unique index on
 // (kind, subject) among the open items backs that rule. An item is resolved once; resolved items are listed for 30
 // days and then deleted.
+//
+// Several writers change one item: a run, a check, and the answers given on the attention list. Version is the item's
+// concurrency token (S-055): a writer that read the item before another writer resolved it, opened it again, deleted it
+// or changed what it says loses its save, and decides again on the item as it is stored then.
 internal sealed class AttentionItem
 {
     public const int KindMaximumLength = 64;
@@ -15,6 +19,11 @@ internal sealed class AttentionItem
     }
 
     public Guid Id { get; private set; }
+
+    // Advanced by the database context with every change of whether the item is open and of what it says. When it was
+    // last seen is no part of it: no writer decides on that time, so noting a condition once more leaves the version and
+    // costs no other writer its save.
+    public long Version { get; private set; }
 
     public string Kind { get; private set; } = "";
 

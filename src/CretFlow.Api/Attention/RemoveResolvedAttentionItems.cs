@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CretFlow.Api.Attention;
 
-// Resolved items are listed for 30 days and deleted afterwards.
+// Resolved items are listed for 30 days and deleted afterwards. A pause that comes back opens its resolved item again
+// (REQ-048); when that happens between this read and its delete, the save loses on the item's version instead of
+// deleting an open item, and the clean-up is made once more on what is stored then.
 internal sealed partial class RemoveResolvedAttentionItems(
     IAttentionItemRepository items,
     IUnitOfWork unitOfWork,
@@ -17,6 +19,19 @@ internal sealed partial class RemoveResolvedAttentionItems(
     private readonly ILogger<RemoveResolvedAttentionItems> _logger = logger;
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RemoveAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            await RemoveAsync(cancellationToken);
+        }
+    }
+
+    private async Task RemoveAsync(CancellationToken cancellationToken)
     {
         var old = await _items.ListResolvedBeforeAsync(_timeProvider.GetUtcNow().UtcDateTime - AttentionItem.ResolvedRetention, cancellationToken);
         if (old.Count == 0)

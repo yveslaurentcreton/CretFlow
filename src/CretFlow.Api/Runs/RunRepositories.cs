@@ -62,6 +62,10 @@ internal interface IRetryItemRepository
     void Add(RetryItem item);
 
     void Remove(RetryItem item);
+
+    // Forgets the retry items this unit of work read, added or changed, without saving them: the next read sees them as
+    // they are stored then (S-055).
+    void Forget();
 }
 
 internal interface IRunRepository
@@ -191,6 +195,14 @@ internal sealed class RetryItemRepository(CretFlowDbContext database) : IRetryIt
     public void Add(RetryItem item) => _database.RetryItems.Add(item);
 
     public void Remove(RetryItem item) => _database.RetryItems.Remove(item);
+
+    public void Forget()
+    {
+        foreach (var entry in _database.ChangeTracker.Entries<RetryItem>().ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
 }
 
 internal sealed class RunRepository(CretFlowDbContext database) : IRunRepository

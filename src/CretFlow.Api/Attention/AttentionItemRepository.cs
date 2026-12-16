@@ -24,6 +24,11 @@ internal interface IAttentionItemRepository
     void Add(AttentionItem item);
 
     void Remove(AttentionItem item);
+
+    // Forgets the items this unit of work read, added or changed, without saving them: the next read sees them as they
+    // are stored then. For a writer whose save lost on an item's version and that decides the item again within the
+    // same unit of work.
+    void Forget();
 }
 
 internal sealed class AttentionItemRepository(CretFlowDbContext database) : IAttentionItemRepository
@@ -59,4 +64,12 @@ internal sealed class AttentionItemRepository(CretFlowDbContext database) : IAtt
     public void Add(AttentionItem item) => _database.AttentionItems.Add(item);
 
     public void Remove(AttentionItem item) => _database.AttentionItems.Remove(item);
+
+    public void Forget()
+    {
+        foreach (var entry in _database.ChangeTracker.Entries<AttentionItem>().ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
 }

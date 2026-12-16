@@ -1,0 +1,103 @@
+using System.Net;
+using CretFlow.Api.Data;
+using CretFlow.Api.Tests.Flows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+namespace CretFlow.Api.Tests;
+
+// The AttentionItemVersion migration (S-055), on a database at the schema of main before it (the FlowEnabledAt
+// migration) with an open and a resolved item: both get version 0 and are otherwise as they were, and an answer to the
+// open item advances its version.
+public sealed class AttentionItemVersionUpgradeTests : IDisposable
+{
+    private const string PreviousMigration = "20261214043536_FlowEnabledAt";
+    private const string OpenItem = "00000000-0000-0000-0000-000000000031";
+    private const string ResolvedItem = "00000000-0000-0000-0000-000000000032";
+
+    private readonly TestDirectory _directory = new();
+
+    public void Dispose() => _directory.Dispose();
+
+    [Fact]
+    public async Task Start_DatabaseWithAttentionItemsBeforeTheMigration_BacksUpFirstThenAddsTheVersionAsZeroAndKeepsTheItems()
+    {
+        // Arrange
+        var flowId = await CreateDatabaseBeforeTheMigrationAsync();
+        using var application = new CretFlowApplication(_directory).WithSyntheticProfiles();
+
+        // Act
+        using var browser = new Browser(application);
+        var signIn = await browser.SignInAsync();
+        var open = (await FlowManagementSeed.GetAsync(browser, "/api/attention?state=open")).GetProperty("items");
+        var resolved = (await FlowManagementSeed.GetAsync(browser, "/api/attention?state=resolved")).GetProperty("items");
+        var upgraded = Rows();
+        var retried = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/retry-items/retry");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, signIn);
+        var backup = Assert.Single(_directory.Backups("pre-migration"));
+        Assert.Equal(PreviousMigration, SqliteFile.Scalar(backup, """SELECT MigrationId FROM "__EFMigrationsHistory" ORDER BY MigrationId DESC LIMIT 1"""));
+        Assert.False(SqliteFile.HasColumn(backup, "AttentionItems", "Version"));
+        Assert.Equal(
+            [
+                (OpenItem, 0L, "flow.itemFailed", "2026-12-10 09:00:00", "2026-12-10 10:00:00", null, """{"action":"retryItems","count":1}"""),
+                (ResolvedItem, 0L, "flow.googleUsageLimit", "2026-12-09 09:00:00", "2026-12-09 10:00:00", "2026-12-09 11:00:00", """{"reason":"googleQuota","providerCode":"quotaExceeded","action":"resumeFlow"}"""),
+            ],
+            upgraded);
+        Assert.Equal((OpenItem, 1), (Assert.Single(open.EnumerateArray()).GetProperty("id").GetString(), open[0].GetProperty("details").GetProperty("count").GetInt32()));
+        Assert.Equal(ResolvedItem, Assert.Single(resolved.EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, retried);
+        var answered = Rows();
+        Assert.Equal((1L, 0L), (answered[0].Version, answered[1].Version));
+        Assert.NotNull(answered[0].ResolvedAt);
+    }
+
+    private List<(string Id, long Version, string Kind, string FirstSeenAt, string LastSeenAt, string? ResolvedAt, string Details)> Rows()
+    {
+        using var connection = SqliteFile.Open(_directory.DatabasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id, Version, Kind, FirstSeenAt, LastSeenAt, ResolvedAt, Details FROM AttentionItems ORDER BY Id";
+        using var reader = command.ExecuteReader();
+        var rows = new List<(string, long, string, string, string, string?, string)>();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6)));
+        }
+
+        return rows;
+    }
+
+    // The current build creates the owner and a flow; the database then goes back down to the migration before and gets
+    // an open item of the flow's abandoned items and a resolved item of an earlier pause.
+    private async Task<string> CreateDatabaseBeforeTheMigrationAsync()
+    {
+        using (var application = new CretFlowApplication(_directory).WithSyntheticProfiles())
+        {
+            using var browser = await Browser.WithOwnerAsync(application);
+            await FlowSeed.MirrorAsync(application);
+        }
+
+        var options = new DbContextOptionsBuilder<CretFlowDbContext>().UseSqlite($"Data Source={_directory.DatabasePath};Pooling=False").Options;
+        await using (var context = new CretFlowDbContext(options))
+        {
+            await context.GetService<IMigrator>().MigrateAsync(PreviousMigration, TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(SqliteFile.HasColumn(_directory.DatabasePath, "AttentionItems", "Version"));
+        var flowId = (string)SqliteFile.Scalar(_directory.DatabasePath, "SELECT Id FROM Flows")!;
+        SqliteFile.Execute(_directory.DatabasePath, $$"""
+            INSERT INTO AttentionItems (Id, Kind, SubjectKind, SubjectId, FirstSeenAt, LastSeenAt, ResolvedAt, Details)
+            VALUES ('{{OpenItem}}', 'flow.itemFailed', 'flow', '{{flowId}}', '2026-12-10 09:00:00', '2026-12-10 10:00:00', NULL, '{"action":"retryItems","count":1}');
+            INSERT INTO AttentionItems (Id, Kind, SubjectKind, SubjectId, FirstSeenAt, LastSeenAt, ResolvedAt, Details)
+            VALUES ('{{ResolvedItem}}', 'flow.googleUsageLimit', 'flow', '{{flowId}}', '2026-12-09 09:00:00', '2026-12-09 10:00:00', '2026-12-09 11:00:00', '{"reason":"googleQuota","providerCode":"quotaExceeded","action":"resumeFlow"}');
+            """);
+        foreach (var backup in _directory.Backups("pre-migration"))
+        {
+            File.Delete(backup);
+        }
+
+        return flowId;
+    }
+}

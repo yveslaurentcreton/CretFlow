@@ -68,6 +68,12 @@ internal sealed partial class ResumeFlow(
 
 // Tries every abandoned item of a flow again (REQ-042): each from attempt 0 and due now, the flow's item for them
 // resolved, and an active flow due now, all in one save. A flow being deleted answers flowDeleting.
+//
+// A run may abandon another item at the same moment (S-055). The flow's item is read before the abandoned items: an
+// abandonment saved after that read changes the item, so this save loses on the item's version and the answer is made
+// once more on what is stored then, which resets that item too. No item is left abandoned behind a resolved item. And
+// when no item was open at that read while items are abandoned after it, a run opened the item for them in between: it
+// is resolved with them, so no open item is left that lists nothing.
 internal sealed partial class RetryAbandonedItems(
     IFlowRepository flows,
     IRetryItemRepository retryItems,
@@ -102,13 +108,18 @@ internal sealed partial class RetryAbandonedItems(
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var resolved = await _attention.RetriedAsync(id, now, cancellationToken);
         var abandoned = await _retryItems.ListAbandonedAsync(id, cancellationToken);
+        if (!resolved && abandoned.Count > 0)
+        {
+            await _attention.RetriedAsync(id, now, cancellationToken);
+        }
+
         foreach (var item in abandoned)
         {
             item.Reset(now);
         }
 
-        await _attention.RetriedAsync(id, now, cancellationToken);
         if (flow.State is FlowState.Active)
         {
             flow.MakeDue(now);
