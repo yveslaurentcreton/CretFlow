@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import connectionsPage from '../../../../../docs/connections.md?raw';
 import googleGuidePage from '../../../../../docs/google-setup.md?raw';
 import guide from '../../../../../docs/microsoft365-setup.md?raw';
+import { t } from '../../messages/messages';
 import { googleGuide, googleGuideSections, guideSectionNames, microsoft365GuideSections, whatToAskSection } from './values';
 
 // Every section of the Microsoft 365 setup guide that the screen links to is a heading of the guide (S-017). The
@@ -113,5 +115,50 @@ describe('the Google setup guide', () => {
 
   it('has a name on the screen for every section of the guide', () => {
     expect(googleGuideSections.filter((section) => guideSectionNames[section] === undefined)).toEqual([]);
+  });
+});
+
+// What the pages quote from the wizard is what the wizard shows (S-058): a label in bold, a sentence between quotation
+// marks. A page breaks its lines where it likes and writes the apostrophe as ', where the catalogue has ’.
+describe('the texts the pages quote from the wizard', () => {
+  const onOneLine = (markdown: string) => markdown.replace(/\s+/g, ' ');
+  const asThePagesWriteIt = (text: string) => text.replaceAll('’', "'");
+  const microsoft365 = onOneLine(guide);
+  const google = onOneLine(googleGuidePage);
+  const connections = onOneLine(connectionsPage);
+
+  it('gives the section about what to ask the name that the wizard gives its link and its panel', () => {
+    const heading = guide.split(/\r?\n/).find((line) => headingAnchors(line).has(whatToAskSection));
+
+    expect(heading).toBe(`## ${asThePagesWriteIt(t('guide.section.whatToAsk'))}`);
+    expect(microsoft365).toContain(`the wizard's **${asThePagesWriteIt(t('connections.askIt.title'))}** lists`);
+  });
+
+  it('names the button that copies a refused sign-in for the administrator', () => {
+    expect(microsoft365).toContain(`the wizard's **${asThePagesWriteIt(t('connections.error.copyForIt'))}** button copies`);
+  });
+
+  it('names the calendar name the wizard proposes, and shows it where the screen shows a calendar by its name', () => {
+    const name = t('connections.calendar.defaultName');
+
+    expect(connections).toContain(`**${t('connections.calendar.name')}** (**${name}** by default)`);
+    expect(connections).toContain(`"${t('connections.target', { name })}"`);
+    expect(google).toContain(`**${t('connections.calendar.name')}** (**${name}** is filled in;`);
+    expect(google).toContain(`"${t('connections.calendar.done.target', { name })}"`);
+  });
+
+  it('describes a Microsoft 365 account in the words of the provider step', () => {
+    const firstSentence = (text: string) => text.slice(0, text.indexOf('.'));
+    const inASentence = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+    expect(connections).toContain(`**${t('connections.provider.microsoft365')}**: ${inASentence(firstSentence(t('connections.wizard.provider.microsoft365')))},`);
+  });
+
+  it('gives the reason for a dedicated calendar in the words of the calendar step', () => {
+    const lastSentence = (text: string) => text.slice(text.lastIndexOf('. ') + 2);
+    const reason = lastSentence(t('connections.calendar.intro.owned'));
+
+    expect(lastSentence(t('connections.calendar.menuIntro.owned'))).toBe(reason);
+    expect(google).toContain(reason);
   });
 });

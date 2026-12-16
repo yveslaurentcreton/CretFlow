@@ -294,7 +294,7 @@ What each scope allows, as the wizard says it:
 | `openid` | Sign the user in. |
 | `email` | Show which account is connected. |
 
-A dedicated calendar keeps the mirrored events apart from your own. With the
+A dedicated calendar keeps mirrored events apart from your own. With the
 second choice, the wizard marks your main calendar as "Primary calendar · not
 recommended as a mirror target".
 
