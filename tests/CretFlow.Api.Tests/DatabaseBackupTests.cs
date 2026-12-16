@@ -216,10 +216,15 @@ public sealed class DatabaseBackupTests : IDisposable
         // Act
         using var response = await browser.SendAsync(HttpMethod.Post, BackupsPath);
 
-        // Assert
+        // Assert: the answer says that it failed and nothing of why, which the log holds and which names paths of the
+        // machine.
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var problem = JsonSerializer.Deserialize<JsonElement>(body);
         Assert.Equal("The backup could not be written.", problem.GetProperty("title").GetString());
+        Assert.Equal(["status", "title", "type"], problem.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(_directory.Root, body, StringComparison.Ordinal);
+        Assert.DoesNotContain("cretflow-manual-", body, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(_directory.BackupsDirectory));
         // Which of the two the move throws for a directory in its way depends on the operating system.
         Assert.Single(application.Logs.Entries, entry => entry.Level == LogLevel.Error && entry.Exception is IOException or UnauthorizedAccessException && entry.Message == "The database backup on demand failed");
