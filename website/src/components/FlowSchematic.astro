@@ -2,10 +2,11 @@
 // How a flow works, drawn as a node canvas: three nodes joined by edges.
 // The nodes are a list in the order of the flow, so the drawing is its own
 // text alternative; the edges and the ports are drawn in CSS and say nothing.
+// `role="list"`: some screen readers drop the role of a list without markers.
 ---
 
 <figure class="flow not-content" aria-labelledby="flow-caption">
-  <ol class="canvas">
+  <ol class="canvas" role="list">
     <li class="node">
       <span class="kind">Trigger</span>
       <strong>Notices what changed</strong>
