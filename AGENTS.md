@@ -211,7 +211,9 @@ runs).
 - The colours are the design tokens of the frontend, read from
   `src/CretFlow.Web/src/styles/tokens.css` (`src/styles/custom.css`). Manrope
   and Source Sans 3 are served by the site, with their licence texts in
-  `public/fonts/`. `public/favicon.svg` is a copy of the frontend's;
+  `public/fonts/`, each with the copyright line of its typeface: the package
+  of Source Sans 3 ships the licence without that line, so its file does not
+  replace the text here. `public/favicon.svg` is a copy of the frontend's;
   `scripts/mark.test.mjs` fails when the two differ. `src/assets/mark-light.svg`
   and `mark-dark.svg` are the same mark without its tile, for the header and
   the README.
