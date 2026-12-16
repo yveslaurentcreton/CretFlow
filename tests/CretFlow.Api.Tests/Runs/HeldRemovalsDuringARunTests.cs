@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using CretFlow.Api.Attention;
 using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
@@ -9,9 +10,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CretFlow.Api.Tests.Runs;
 
-// S-055: an answer to held removals and the other writers of the same flow at the same moment. The answer compares the
-// links it names with the links marked held, then saves under the flow's version; each test acts between the two, or
-// while a run is applying its batch, and checks that the answer acts on the links it named and on no others.
+// S-055: an answer to held removals does not cross a run, and meets the other writers of its flow one at a time. The
+// answer claims the flow in RunProgress for its read, its comparison and its save, as the deletion of a flow does: while
+// a run of the flow is under way it is refused with 409 runInProgress and changes nothing; a hold that is not a run (the
+// stop-marker check, another answer, a deletion that starts) makes it wait. The claim is released whatever the answer
+// ends with, so the next run starts.
 public sealed class HeldRemovalsDuringARunTests : IDisposable
 {
     private readonly BeforeSave _beforeSave = new();
@@ -25,12 +28,99 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
 
     public void Dispose() => _world.Dispose();
 
-    // The known limit: an active flow can have an open item for held removals (held, then disabled and enabled without a
-    // decision), and its run may be updating the mirror of a held link whose event came back while "Keep them" is
-    // answered. The link is retired with the others, its mirror stays as the run wrote it, and the event's next change
-    // follows it again: the same link, one mirror, nothing removed.
+    private RunProgress Progress => _world.Application.Services.GetRequiredService<RunProgress>();
+
+    // The criterion: sent while a run of the flow is under way, both answers are refused, change no link, send nothing to
+    // the target and leave the item open; sent again after the run has ended, they are applied. The run here reads its
+    // source and stops on a spent throttle budget, so it keeps its cursor and the held removals wait as before.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovals_SentWhileARunOfTheFlowIsUnderWay_AnswerRunInProgressAndAreAppliedWhenSentAgainAfterTheRun(string choice)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldThenEnabledAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        _world.Source.Answer("cursor-1", new TriggerResult.Stop(StopReason.ThrottleBudgetSpent));
+        var before = await StoredAsync(flowId);
+        var requests = _world.Target.Requests.Count;
+        HttpStatusCode? during = null;
+        string? reason = null;
+        string? storedDuring = null;
+        _world.Source.DuringRead = async _ =>
+        {
+            if (during is null)
+            {
+                // Bounded: an answer that waited for the run would wait for ever, since the run waits for it here.
+                using var response = await HeldRemovalsApi.SendAsync(browser, flowId, choice, shown).WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+                (during, reason) = (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response));
+                storedDuring = await StoredAsync(flowId);
+            }
+        };
+
+        // Act
+        var run = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+        _world.Source.DuringRead = null;
+        var heldAfterTheRun = (await _world.LinksAsync(flowId)).Count(link => link.HeldForRemovalAt is not null);
+        var openAfterTheRun = await OpenItemsAsync();
+        using var again = await HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "runInProgress"), (during, reason));
+        Assert.Equal(before, storedDuring);
+        Assert.Equal(RunOutcome.Throttled, run.Outcome);
+        Assert.Equal(requests, _world.Target.Requests.Count);
+        Assert.Equal(30, heldAfterTheRun);
+        Assert.Equal(AttentionKinds.FlowRemovalsHeld, Assert.Single(openAfterTheRun).Kind);
+        Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal(choice == "remove", flow.GuardWaivedForNextRun);
+        Assert.Equal(choice == "keep" ? 30 : 0, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+        Assert.Empty(await OpenItemsAsync());
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // A run of the active flow applies removals its own guard allowed, held links among them, while "Keep them" is sent:
+    // the answer comes while the first of those removals is on its way to the target. It is refused, so no answer says
+    // that a mirror the run removes was kept; the run's end then releases the marks and resolves the item, as for any
+    // run that moved its cursor.
     [Fact]
-    public async Task KeepThem_AnsweredWhileARunUpdatesAShownLinkWhoseEventCameBack_RetiresItAndItsNextChangeFollowsItAgain()
+    public async Task KeepThem_SentWhileARunRemovesOneOfTheShownLinks_IsRefusedAndKeepsNothingTheRunRemoves()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldThenEnabledAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        _world.Source.Batch("cursor-1", "cursor-3", [.. Enumerable.Range(0, 10).Select(index => (SourceItem)new SourceRemoval($"event-{index:000}"))]);
+        HttpStatusCode? kept = null;
+        string? reason = null;
+        _world.AtHook = async (hook, _) =>
+        {
+            if (hook is RunHook.AfterTargetWrite && kept is null)
+            {
+                using var response = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown).WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+                (kept, reason) = (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response));
+            }
+        };
+
+        // Act
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "runInProgress"), (kept, reason));
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
+        var links = await _world.LinksAsync(flowId);
+        Assert.Equal(20, links.Count);
+        Assert.DoesNotContain(links, link => link.State == LinkState.Retired || link.HeldForRemovalAt is not null);
+        Assert.Equal(20, _world.Target.Events.Count);
+        Assert.Empty(await OpenItemsAsync());
+    }
+
+    // The same moment for a held link whose event came back changed: the run is updating its mirror. The answer is
+    // refused, so the link is not retired and the run follows it as before.
+    [Fact]
+    public async Task KeepThem_SentWhileARunUpdatesAShownLinkWhoseEventCameBack_IsRefusedAndTheLinkStaysFollowed()
     {
         // Arrange
         using var browser = await Browser.WithOwnerAsync(_world.Application);
@@ -38,120 +128,282 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
         _world.Source.Batch("cursor-1", "cursor-3", SyntheticSource.Upsert("event-000", "Contoso review 0, moved", RunWorld.At(11, 0).AddMinutes(30)));
         HttpStatusCode? kept = null;
+        string? reason = null;
         _world.AtHook = async (hook, _) =>
         {
             if (hook is RunHook.AfterTargetWrite && kept is null)
             {
-                using var response = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
-                kept = response.StatusCode;
+                using var response = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown).WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+                (kept, reason) = (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response));
             }
         };
 
         // Act
-        var first = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
-        var afterTheAnswer = await _world.LinksAsync(flowId);
-        _world.AtHook = null;
-        _world.Source.Batch("cursor-3", "cursor-4", SyntheticSource.Upsert("event-000", "Contoso review 0, moved again", RunWorld.At(11, 0).AddHours(1)));
-        var requests = _world.Target.Requests.Count;
-        var next = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
+        var result = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
 
         // Assert
-        Assert.Equal((HttpStatusCode.NoContent, RunOutcome.Succeeded, RunOutcome.Succeeded), (kept, first.Outcome, next.Outcome));
-        Assert.Equal(30, afterTheAnswer.Count(link => link.State == LinkState.Retired));
-        Assert.Equal(RunWorld.At(11, 0).AddMinutes(30), afterTheAnswer.Single(link => link.SourceKey == "event-000").StartUtc);
+        Assert.Equal((HttpStatusCode.Conflict, "runInProgress"), (kept, reason));
+        Assert.Equal(RunOutcome.Succeeded, result.Outcome);
         var links = await _world.LinksAsync(flowId);
+        Assert.DoesNotContain(links, link => link.State == LinkState.Retired);
         var followed = links.Single(link => link.SourceKey == "event-000");
-        Assert.Equal((afterTheAnswer.Single(link => link.SourceKey == "event-000").Id, LinkState.Active, (DateTime?)null), (followed.Id, followed.State, followed.HeldForRemovalAt));
-        Assert.Equal(RunWorld.At(11, 0).AddHours(1), followed.StartUtc);
-        Assert.Equal(0, followed.Generation);
-        Assert.Equal(29, links.Count(link => link.State == LinkState.Retired));
-        Assert.Equal(30, _world.Target.Events.Count);
-        Assert.Equal(1, _world.Target.Requests.Count - requests);
-        Assert.DoesNotContain(_world.Target.Requests, request => request.Event is null);
+        Assert.Equal((LinkState.Active, (DateTime?)null, RunWorld.At(11, 0).AddMinutes(30)), (followed.State, followed.HeldForRemovalAt, followed.StartUtc));
         Assert.Empty(await OpenItemsAsync());
     }
 
-    // "Remove them" while a run of the active flow applies removals its own guard allowed, some of the shown links among
-    // them. That run was not waived, so its end leaves the waiver set while it releases every mark. The waiver approves
-    // only links that are marked held: the next run's 25 new removals, of links nobody was shown, are held again, and
-    // nothing of them reaches the target.
-    [Fact]
-    public async Task RemoveThem_AnsweredWhileARunRemovesSomeOfTheShownLinks_NeverRemovesALinkThatWasNotShown()
-    {
-        // Arrange: 60 mirrors; a snapshot lacks the first 30, which are held; the flow is disabled and enabled again.
-        using var browser = await Browser.WithOwnerAsync(_world.Application);
-        var flowId = await _world.ActiveFlowAsync();
-        var events = Enumerable.Range(0, 60).Select(index => SyntheticSource.Upsert($"event-{index:000}", $"Contoso review {index}", RunWorld.At(11, 0).AddHours(index))).ToArray();
-        _world.Source.Snapshot(null, "cursor-1", SnapshotReason.NoCursor, events);
-        Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
-        _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
-        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
-        await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
-        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
-        _world.Source.Batch("cursor-1", "cursor-3", [.. Enumerable.Range(0, 10).Select(index => (SourceItem)new SourceRemoval($"event-{index:000}"))]);
-        HttpStatusCode? removed = null;
-        _world.AtHook = async (hook, _) =>
-        {
-            if (hook is RunHook.AfterTargetWrite && removed is null)
-            {
-                using var response = await HeldRemovalsApi.SendAsync(browser, flowId, "remove", shown);
-                removed = response.StatusCode;
-            }
-        };
-        var racing = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
-        _world.AtHook = null;
-        var waiverAfterTheRace = (await _world.FlowAsync(flowId)).GuardWaivedForNextRun;
-        _world.Source.Batch("cursor-3", "cursor-4", [.. Enumerable.Range(30, 25).Select(index => (SourceItem)new SourceRemoval($"event-{index:000}"))]);
-        var requests = _world.Target.Requests.Count;
-
-        // Act
-        var next = Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId));
-
-        // Assert
-        Assert.Equal((HttpStatusCode.NoContent, RunOutcome.Succeeded, true), (removed, racing.Outcome, waiverAfterTheRace));
-        Assert.Equal(RunOutcome.Held, next.Outcome);
-        Assert.Equal(requests, _world.Target.Requests.Count);
-        var links = await _world.LinksAsync(flowId);
-        Assert.Equal(50, links.Count);
-        Assert.All(Enumerable.Range(30, 25), index => Assert.True(_world.Target.Events.ContainsKey($"event-{index:000}")));
-        Assert.Equal(Enumerable.Range(30, 25).Select(index => $"event-{index:000}"), links.Where(link => link.HeldForRemovalAt is not null).Select(link => link.SourceKey));
-        Assert.DoesNotContain(links, link => link.HeldForRemovalAt is not null && shown.Contains(link.Id));
-        var flow = await _world.FlowAsync(flowId);
-        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, false), (flow.State, flow.PauseReason, flow.GuardWaivedForNextRun));
-    }
-
-    // The owner starts the removal of the flow between the answer's read of the held links and its save. The answer
-    // loses its save, finds a flow being deleted, and changes nothing: no link is retired, no waiver is set, nothing is
-    // sent to the target, and the removal goes on.
+    // The second criterion's other half: the stop-marker check holds a flow for a moment every minute. An answer that
+    // meets only such a hold waits for it and is then applied.
     [Theory]
     [InlineData("remove")]
     [InlineData("keep")]
-    public async Task HeldRemovals_FlowRemovalStartedBetweenTheAnswersReadAndItsSave_AnswersNothingHeldAndChangesNothing(string choice)
+    public async Task HeldRemovals_MeetingOnlyTheStopMarkerChecksHold_WaitForItAndAreApplied(string choice)
     {
         // Arrange
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
-        var requests = _world.Target.Requests.Count;
-        HttpStatusCode? removal = null;
+        var before = await StoredAsync(flowId);
+        Assert.True(Progress.TryHold(flowId));
+
+        // Act
+        var sent = HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
+        await WaitingAsync(flowId);
+        var storedWhileHeld = await StoredAsync(flowId);
+        Progress.Finish(flowId);
+        using var answer = await sent;
+
+        // Assert
+        Assert.Equal(before, storedWhileHeld);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Active, choice == "remove"), (flow.State, flow.GuardWaivedForNextRun));
+        Assert.Equal(choice == "keep" ? 30 : 0, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+        Assert.Empty(await OpenItemsAsync());
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // A hold that does not end within the answer's wait: the answer is refused as during a run and changes nothing, so
+    // no request waits for ever.
+    [Fact]
+    public async Task HeldRemovals_MeetingAHoldThatDoesNotEndInTime_AreRefusedAndChangeNothing()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var before = await StoredAsync(flowId);
+        Assert.True(Progress.TryHold(flowId));
+
+        // Act
+        var sent = HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
+        await WaitingAsync(flowId);
+        _world.Clock.Advance(ResolveHeldRemovals.MaximumWait);
+        using var answer = await sent;
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Conflict, "runInProgress"), (answer.StatusCode, await HeldRemovalsApi.ReasonAsync(answer)));
+        Assert.Equal(before, await StoredAsync(flowId));
+        Assert.True(Progress.IsActive(flowId));
+        Progress.Finish(flowId);
+    }
+
+    // The other criterion: the claim is released whatever the answer ends with (applied, refused because other links are
+    // held, failed with an exception, cancelled with its request), so the next run of the flow starts.
+    [Theory]
+    [InlineData("applied")]
+    [InlineData("refused")]
+    [InlineData("failed")]
+    [InlineData("cancelled")]
+    public async Task HeldRemovals_AnAnswerThatEnds_ReleasesTheFlowSoThatTheNextRunStarts(string end)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldThenEnabledAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        using var cancellation = new CancellationTokenSource();
+        if (end == "failed")
+        {
+            _beforeSave.Once(() => throw new InvalidOperationException("A save that fails for a reason of its own."));
+        }
+        else if (end == "cancelled")
+        {
+            _beforeSave.Once(async () => await cancellation.CancelAsync());
+        }
+
+        // Act
+        Exception? thrown = null;
+        HttpStatusCode? status = null;
+        if (end == "cancelled")
+        {
+            await using var scope = _world.Application.Services.CreateAsyncScope();
+            thrown = await Record.ExceptionAsync(() => scope.ServiceProvider.GetRequiredService<ResolveHeldRemovals>().ExecuteAsync(flowId, HeldRemovalsChoice.Keep, shown, cancellation.Token));
+        }
+        else
+        {
+            using var response = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", end == "refused" ? shown.Skip(1).ToList() : shown);
+            status = response.StatusCode;
+        }
+
+        var claimedAfterTheAnswer = Progress.IsActive(flowId);
+        var next = await _world.RunAsync(flowId);
+
+        // Assert
+        Assert.Equal(
+            end switch
+            {
+                "applied" => HttpStatusCode.NoContent,
+                "refused" => HttpStatusCode.Conflict,
+                "failed" => HttpStatusCode.InternalServerError,
+                _ => (HttpStatusCode?)null,
+            },
+            status);
+        if (end == "cancelled")
+        {
+            Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        }
+
+        Assert.False(claimedAfterTheAnswer);
+        Assert.IsType<RunExecution.Finished>(next);
+        Assert.Equal(end == "applied" ? 30 : 0, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+    }
+
+    // "Run now" and the scheduler while an answer holds the flow: neither starts a run then; once the answer is saved,
+    // both do, and the flow the answer made due runs.
+    [Fact]
+    public async Task RunNowAndTheSchedule_WhileAnAnswerHoldsTheFlow_StartNoRunUntilTheAnswerIsSaved()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldThenEnabledAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var runsBefore = (await _world.RunsAsync(flowId)).Count;
+        string? runNowDuring = null;
+        var runsDuring = -1;
         _beforeSave.Once(async () =>
         {
-            using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
-            removal = response.StatusCode;
+            using (var refused = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/run"))
+            {
+                runNowDuring = $"{(int)refused.StatusCode} {await HeldRemovalsApi.ReasonAsync(refused)}";
+            }
+
+            await _world.TickAsync();
+            await _world.RunsEndedAsync();
+            runsDuring = (await _world.RunsAsync(flowId)).Count;
         });
 
         // Act
-        using var answer = await HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
+        using var answer = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
+        await _world.TickAsync();
+        await _world.RunsEndedAsync();
 
         // Assert
-        Assert.Equal(HttpStatusCode.Accepted, removal);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        Assert.Equal(("409 runInProgress", runsBefore), (runNowDuring, runsDuring));
+        Assert.Equal(runsBefore + 1, (await _world.RunsAsync(flowId)).Count);
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // Two answers at the same moment, from two windows: the second waits while the first holds the flow, then finds the
+    // decision made and changes nothing.
+    [Theory]
+    [InlineData("keep", "remove")]
+    [InlineData("remove", "keep")]
+    public async Task HeldRemovals_TwoAnswersAtTheSameMoment_TheSecondWaitsForTheFirstAndChangesNothing(string first, string second)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var firstSaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var letFirstSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _beforeSave.Once(async () =>
+        {
+            firstSaving.SetResult();
+            await letFirstSave.Task;
+        });
+
+        // Act
+        var firstSent = HeldRemovalsApi.SendAsync(browser, flowId, first, shown);
+        await firstSaving.Task.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+        var secondSent = HeldRemovalsApi.SendAsync(browser, flowId, second, shown);
+        await WaitingAsync(flowId);
+        letFirstSave.SetResult();
+        using var firstAnswer = await firstSent;
+        using var secondAnswer = await secondSent;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, firstAnswer.StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "nothingHeld"), (secondAnswer.StatusCode, await HeldRemovalsApi.ReasonAsync(secondAnswer)));
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal((FlowState.Active, first == "remove"), (flow.State, flow.GuardWaivedForNextRun));
+        Assert.Equal(first == "keep" ? 30 : 0, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+        Assert.Empty(await OpenItemsAsync());
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // The owner starts the removal of the flow while an answer holds it: the deletion claims the flow as the answer does
+    // and is refused (409 runInProgress), and the answer is applied.
+    [Fact]
+    public async Task Delete_StartedWhileAnAnswerHoldsTheFlow_IsRefusedAndTheAnswerIsApplied()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        string? removal = null;
+        _beforeSave.Once(async () =>
+        {
+            using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+            removal = $"{(int)response.StatusCode} {await HeldRemovalsApi.ReasonAsync(response)}";
+        });
+
+        // Act
+        using var answer = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
+
+        // Assert
+        Assert.Equal("409 runInProgress", removal);
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        var flow = await _world.FlowAsync(flowId);
+        Assert.Equal(FlowState.Active, flow.State);
+        Assert.Equal(30, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // The other order: the removal of the flow holds it while it is saved, and an answer arrives. The answer waits for
+    // the removal, then finds a flow being deleted and changes nothing.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovals_SentWhileTheRemovalOfTheFlowHoldsIt_WaitForItAndAnswerNothingHeld(string choice)
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await HeldAsync();
+        var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var removalSaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var letRemovalSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _beforeSave.Once(async () =>
+        {
+            removalSaving.SetResult();
+            await letRemovalSave.Task;
+        });
+
+        // Act
+        var removalSent = browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+        await removalSaving.Task.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+        var answerSent = HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
+        await WaitingAsync(flowId);
+        letRemovalSave.SetResult();
+        using var removal = await removalSent;
+        using var answer = await answerSent;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, removal.StatusCode);
         Assert.Equal((HttpStatusCode.Conflict, "nothingHeld"), (answer.StatusCode, await HeldRemovalsApi.ReasonAsync(answer)));
         var flow = await _world.FlowAsync(flowId);
         Assert.Equal((FlowState.Deleting, false), (flow.State, flow.GuardWaivedForNextRun));
         Assert.DoesNotContain(await _world.LinksAsync(flowId), link => link.State == LinkState.Retired);
         Assert.Empty(await OpenItemsAsync());
-        Assert.Equal(requests, _world.Target.Requests.Count);
     }
 
     // The start of a removal closes the flow's items (S-054), so no writer leaves a flow being deleted with an open item
@@ -179,8 +431,9 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         Assert.Equal(AttentionKinds.FlowRemovalsHeld, Assert.Single(await OpenItemsAsync()).Kind);
     }
 
-    // The owner disables the flow between the answer's read and its save, as from a second window. The answer loses its
-    // save, compares again with the same marks, and is applied to the links it named; the flow stays disabled.
+    // The owner disables the flow between the answer's read and its save, as from a second window; a disable does not
+    // claim the flow. The answer loses its save, compares again with the same marks, and is applied to the links it
+    // named; the flow stays disabled.
     [Theory]
     [InlineData("remove")]
     [InlineData("keep")]
@@ -206,34 +459,28 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         Assert.Empty(await OpenItemsAsync());
     }
 
-    // Two answers at once, from two windows: the one saved first stands, and the other loses its save, finds the decision
-    // made, and changes nothing.
-    [Theory]
-    [InlineData("remove", "keep")]
-    [InlineData("keep", "remove")]
-    public async Task HeldRemovals_AnotherAnswerSavedBetweenTheAnswersReadAndItsSave_TheLaterAnswerChangesNothing(string later, string first)
+    // Only the instance that holds the lease answers: on another one the answer is refused before it claims the flow.
+    [Fact]
+    public async Task HeldRemovals_OnAnInstanceWithoutTheLease_AreRefusedWithoutClaimingTheFlow()
     {
         // Arrange
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
-        HttpStatusCode? firstStatus = null;
-        _beforeSave.Once(async () =>
-        {
-            using var response = await HeldRemovalsApi.SendAsync(browser, flowId, first, shown);
-            firstStatus = response.StatusCode;
-        });
+        var before = await StoredAsync(flowId);
+        using var other = _world.StartApplication(_world.Directory);
 
         // Act
-        using var answer = await HeldRemovalsApi.SendAsync(browser, flowId, later, shown);
+        HeldRemovalsOutcome outcome;
+        await using (var scope = other.Services.CreateAsyncScope())
+        {
+            outcome = await scope.ServiceProvider.GetRequiredService<ResolveHeldRemovals>().ExecuteAsync(flowId, HeldRemovalsChoice.Keep, shown, TestContext.Current.CancellationToken);
+        }
 
         // Assert
-        Assert.Equal(HttpStatusCode.NoContent, firstStatus);
-        Assert.Equal((HttpStatusCode.Conflict, "nothingHeld"), (answer.StatusCode, await HeldRemovalsApi.ReasonAsync(answer)));
-        var flow = await _world.FlowAsync(flowId);
-        Assert.Equal((FlowState.Active, first == "remove"), (flow.State, flow.GuardWaivedForNextRun));
-        Assert.Equal(first == "keep" ? 30 : 0, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
-        Assert.Empty(await OpenItemsAsync());
+        Assert.Equal(HeldRemovalsOutcome.InstanceNotActive, outcome);
+        Assert.False(other.Services.GetRequiredService<RunProgress>().IsActive(flowId));
+        Assert.Equal(before, await StoredAsync(flowId));
     }
 
     // An active flow with 30 mirrors whose snapshot then lacks all of them: held, paused, one open item.
@@ -260,8 +507,34 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         return flowId;
     }
 
+    // An answer waiting for a hold of its flow says so in the log; the tests wait for that line before they release it.
+    private Task WaitingAsync(Guid flowId) =>
+        Eventually.WaitUntilAsync("an answer waiting for its flow", () => _world.Application.Logs.Entries.Any(entry =>
+            entry.Category == typeof(ResolveHeldRemovals).FullName && entry.Message.Contains(flowId.ToString(), StringComparison.Ordinal) && entry.Message.Contains("waits", StringComparison.Ordinal)));
+
     private Task<List<AttentionItem>> OpenItemsAsync() =>
         _world.ReadAsync(database => database.AttentionItems.AsNoTracking().Where(item => item.ResolvedAt == null).ToListAsync());
+
+    // What an answer that changes nothing must leave as it was: the flow's row, its links' states and marks, its items.
+    private async Task<string> StoredAsync(Guid flowId)
+    {
+        var flow = await _world.FlowAsync(flowId);
+        var links = await _world.LinksAsync(flowId);
+        var items = await _world.ReadAsync(database => database.AttentionItems.AsNoTracking()
+            .Where(item => item.SubjectKind == AttentionSubjectKinds.Flow && item.SubjectId == flowId)
+            .OrderBy(item => item.Id)
+            .ToListAsync());
+        return JsonSerializer.Serialize(new
+        {
+            flow.Version,
+            State = flow.State.ToString(),
+            PauseReason = flow.PauseReason?.ToString(),
+            flow.GuardWaivedForNextRun,
+            flow.NextDueAt,
+            Links = links.Select(link => new { link.Id, State = link.State.ToString(), link.HeldForRemovalAt }),
+            Items = items.Select(item => new { item.Id, item.Kind, item.Version, item.ResolvedAt, item.Details.Count }),
+        });
+    }
 
     // What another writer does right before the next save of any unit of work, once.
     private sealed class BeforeSave

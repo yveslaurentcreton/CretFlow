@@ -14,13 +14,25 @@ internal sealed class RunProgress
     // claims the flow without a run.
     public bool TryStart(Guid flowId, Guid? runId = null) => _active.TryAdd(flowId, new Counter(runId));
 
-    // The check of stopped flows (S-039) holds the flow while it writes the stop marker, so that neither a run nor a
-    // delete meets it; it is not a run, so it shows no progress.
+    // The check of stopped flows (S-039) holds the flow while it writes the stop marker, and an answer to held removals
+    // (S-055) while it reads, compares and saves, so that neither a run nor a delete meets them; neither is a run, so
+    // neither shows progress.
     public bool TryHold(Guid flowId) => _active.TryAdd(flowId, new Counter(runId: null, shown: false));
 
-    public void Finish(Guid flowId) => _active.TryRemove(flowId, out _);
+    public void Finish(Guid flowId)
+    {
+        if (_active.TryRemove(flowId, out var counter))
+        {
+            counter.Released.TrySetResult();
+        }
+    }
 
     public bool IsActive(Guid flowId) => _active.ContainsKey(flowId);
+
+    // What holds the flow now, if anything: a run (with its id) or a claim or hold without one, and a task that ends
+    // when it is released, for a change that waits for a short hold rather than refusing (S-055).
+    public RunProgressHolder? Holder(Guid flowId) =>
+        _active.TryGetValue(flowId, out var counter) ? new RunProgressHolder(counter.RunId, counter.Released.Task) : null;
 
     // The id of the run in progress for the flow; null when none is, or when the flow is claimed without a run.
     public Guid? ActiveRunId(Guid flowId) => _active.TryGetValue(flowId, out var counter) ? counter.RunId : null;
@@ -72,6 +84,7 @@ internal sealed class RunProgress
     {
         public readonly Guid? RunId = runId;
         public readonly bool Shown = shown;
+        public readonly TaskCompletionSource Released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Read;
         public int Applied;
         public int Total;
@@ -80,3 +93,7 @@ internal sealed class RunProgress
 
 // Read: items the trigger read so far. Applied of Total: items done of the items the run applies, once they are known.
 internal sealed record RunProgressSnapshot(int Read, int Applied, int Total);
+
+// What holds a flow in RunProgress: RunId for a run, null for a claim or hold that is not one; Released ends when it is
+// released.
+internal sealed record RunProgressHolder(Guid? RunId, Task Released);

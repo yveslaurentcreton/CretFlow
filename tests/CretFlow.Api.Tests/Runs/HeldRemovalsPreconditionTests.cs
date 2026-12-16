@@ -121,14 +121,16 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         Assert.DoesNotContain(await _world.ReadAsync(database => database.AttentionItems.AsNoTracking().ToListAsync()), item => item.ResolvedAt is not null);
     }
 
-    // A run holds again between the answer's read of the held links and its save: other links, and as many, so the
-    // flow's item says the same as before. The flow was disabled when the answer read it and is enabled in between, as
-    // from a second window. The answer is saved under the flow's version, which every hold advances, so it loses, is
-    // compared again with what is marked then, and changes nothing.
+    // Other links are held between the answer's read of the held links and its save, and as many, so the flow's item says
+    // the same as before. No run of this instance can do that while the answer holds its flow (HeldRemovalsDuringARunTests):
+    // this is what the end of a held run writes, as a run of another instance would around a handover of the instance
+    // lease, which no claim here keeps out. The flow was disabled when the answer read it, so "Keep them" changes nothing
+    // of the flow; the answer is saved under the flow's version all the same, loses, is compared again with what is marked
+    // then, and changes nothing.
     [Theory]
     [InlineData("remove")]
     [InlineData("keep")]
-    public async Task HeldRemovals_ARunHoldsOtherLinksOfTheSameNumberBetweenTheAnswersReadAndItsSave_AnswersConflictAndChangesNothing(string choice)
+    public async Task HeldRemovals_OtherLinksOfTheSameNumberHeldBetweenTheAnswersReadAndItsSave_AnswersConflictAndChangesNothing(string choice)
     {
         // Arrange: 60 mirrors, of which a snapshot lacks the first 30; the flow is then disabled without a decision.
         using var browser = await Browser.WithOwnerAsync(_world.Application);
@@ -140,21 +142,34 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
         var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
+        var others = (await _world.LinksAsync(flowId)).Where(link => link.HeldForRemovalAt is null).Select(link => link.Id).ToList();
         var itemBefore = await ItemAsync(flowId);
-        RunExecution? heldAgain = null;
         _beforeSave.Once(async () =>
         {
-            // The flow is enabled, and its run now lacks the other 30.
-            await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
-            _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[..30]);
-            heldAgain = await _world.RunAsync(flowId);
+            var token = TestContext.Current.CancellationToken;
+            await using var scope = _world.Application.Services.CreateAsyncScope();
+            var now = _world.Clock.GetUtcNow().UtcDateTime;
+            var flow = (await scope.ServiceProvider.GetRequiredService<IFlowRepository>().FindAsync(flowId, token))!;
+            flow.RecordRun(now, succeeded: false, now.AddMinutes(2));
+            var links = scope.ServiceProvider.GetRequiredService<ILinkRepository>();
+            foreach (var link in await links.ListHeldAsync(flowId, token))
+            {
+                link.ReleaseHold();
+            }
+
+            foreach (var link in await links.ListAsync(flowId, others, token))
+            {
+                link.Hold(now);
+            }
+
+            await scope.ServiceProvider.GetRequiredService<AttentionItems>().RaiseAsync(AttentionKinds.FlowRemovalsHeld, AttentionSubject.Flow(flowId), itemBefore.Details, now, token);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(token);
         });
 
         // Act
         using var response = await HeldRemovalsApi.SendAsync(browser, flowId, choice, shown);
 
         // Assert
-        Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(heldAgain).Outcome);
         Assert.Equal((HttpStatusCode.Conflict, HeldRemovalsApi.Changed), (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response)));
         var links = await _world.LinksAsync(flowId);
         Assert.Equal(30, shown.Count);
@@ -162,9 +177,8 @@ public sealed class HeldRemovalsPreconditionTests : IDisposable
         Assert.Equal(
             Enumerable.Range(30, 30).Select(index => $"event-{index:000}"),
             links.Where(link => link.HeldForRemovalAt is not null).Select(link => link.SourceKey));
-        Assert.DoesNotContain(links, link => link.HeldForRemovalAt is not null && shown.Contains(link.Id));
         var flow = await _world.FlowAsync(flowId);
-        Assert.Equal((FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, false), (flow.State, flow.PauseReason, flow.GuardWaivedForNextRun));
+        Assert.Equal((FlowState.Disabled, false), (flow.State, flow.GuardWaivedForNextRun));
         var item = await ItemAsync(flowId);
         Assert.Equal((itemBefore.Id, (DateTime?)null, itemBefore.Version, 30, 20), (item.Id, item.ResolvedAt, item.Version, item.Details.Count, item.Details.Threshold));
         Assert.Equal((30, 20), (itemBefore.Details.Count, itemBefore.Details.Threshold));
