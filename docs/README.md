@@ -33,3 +33,5 @@ heading.
   states, and the flow page with "Run now".
 - [The calendar mirror](mirror.md): what a mirror shows, what CretFlow reads,
   writes and keeps, and the Activity screen.
+
+These pages are also published as a site, with navigation and search: <https://yveslaurentcreton.github.io/CretFlow/>.

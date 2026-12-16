@@ -37,7 +37,7 @@ RUN chmod -R u=rwX,go=rX /app \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0
 ARG VERSION
 LABEL org.opencontainers.image.title="CretFlow" \
-      org.opencontainers.image.description="Personal automations between the systems you work in, on your own server." \
+      org.opencontainers.image.description="Self-hosted automation between the systems you work in." \
       org.opencontainers.image.source="https://github.com/yveslaurentcreton/CretFlow" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="$VERSION"

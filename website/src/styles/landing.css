@@ -1,0 +1,142 @@
+/* The landing page: one column, set to the left at every width, with the
+   same distance between its parts. */
+
+/* Hero */
+.hero {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-block: clamp(2.5rem, 7vw, 5.5rem) clamp(1rem, 3vw, 2rem);
+}
+.hero .stack {
+  gap: 2rem;
+  text-align: start;
+}
+.hero .copy {
+  gap: 1.25rem;
+  align-items: flex-start;
+}
+.hero .copy > * {
+  max-width: none;
+}
+.hero h1 {
+  font-size: clamp(2.5rem, 7.5vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+.hero .tagline {
+  max-width: 36rem;
+  font-size: clamp(1.125rem, 2vw, 1.3125rem);
+  line-height: 1.55;
+}
+.hero .actions {
+  gap: 0.75rem 1.75rem;
+  justify-content: flex-start;
+}
+
+/* Parts */
+.sl-markdown-content > h2:not(:where(.not-content *)) {
+  margin-top: clamp(3.5rem, 8vw, 5.5rem);
+  font-size: clamp(1.625rem, 3.4vw, 2.125rem);
+}
+.sl-markdown-content > p:not(:where(.not-content *)) {
+  max-width: 44rem;
+}
+
+/* Why: three choices side by side, the third one ours */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.75rem;
+}
+.choices > div {
+  padding: 1.25rem 1.375rem 1.375rem;
+  border: 1px solid var(--cf-line);
+  border-radius: var(--cf-radius-lg);
+}
+.choices > .ours {
+  background: var(--cf-accent-soft);
+  border-color: var(--cf-accent-line);
+}
+.choices h3 {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--cf-text);
+}
+.choices p {
+  margin-top: 0.4rem;
+  line-height: 1.55;
+  color: var(--cf-text-2);
+}
+.choices a {
+  color: var(--cf-accent-text);
+  text-underline-offset: 0.2em;
+}
+
+/* Facts: a name, what it means, and the page that documents it */
+.facts {
+  margin: 1.75rem 0 0;
+  border-top: 1px solid var(--cf-line);
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: 0.25rem 2rem;
+  padding-block: 1.125rem;
+  border-bottom: 1px solid var(--cf-line);
+}
+.facts dt {
+  font-family: var(--site-font-heading);
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--cf-text);
+}
+.facts dd {
+  margin: 0;
+  max-width: 40rem;
+  line-height: 1.6;
+  color: var(--cf-text-2);
+}
+.facts a {
+  color: var(--cf-accent-text);
+  text-underline-offset: 0.2em;
+}
+/* The last link of a fact names its page and stands on a line of its own. */
+.facts dd > a:last-child {
+  display: block;
+  width: fit-content;
+  margin-top: 0.35rem;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+.facts dd > a:last-child::after {
+  content: " \2192";
+}
+.facts dd > a:last-child:hover {
+  text-decoration: underline;
+}
+
+/* The same two actions as at the top, for a reader who came all the way down */
+.sl-markdown-content > .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.75rem;
+  margin-top: 2.25rem;
+}
+.sl-markdown-content > .actions .sl-link-button {
+  margin: 0;
+}
+
+@media (max-width: 50rem) {
+  .choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
