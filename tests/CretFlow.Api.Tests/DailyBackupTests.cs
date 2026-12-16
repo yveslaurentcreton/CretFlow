@@ -89,6 +89,43 @@ public sealed class DailyBackupTests : IDisposable
         AssertHoldsTheOwner(due);
     }
 
+    // Only the instance that holds the instance lease writes daily backups (REQ-044): a second container on the same
+    // data writes none, also when the owner exists and one is due. Its first check after it took the lease writes one,
+    // which shows that its checks ran; the check of the start ran before it, without the lease.
+    [Fact]
+    public async Task DailyBackupService_AnotherInstanceHoldsTheLease_WritesNoDailyBackupUntilThisOneHoldsIt()
+    {
+        // Arrange: the owner exists, no daily backup does, and another instance holds the lease for a year yet.
+        using (var earlier = WithTheCheckCalledByTheTest())
+        {
+            (await Browser.WithOwnerAsync(earlier)).Dispose();
+        }
+
+        SqliteFile.Execute(_directory.DatabasePath, $"UPDATE InstanceLease SET Holder = 'another-instance', ExpiresAtUtc = '{Start.UtcDateTime.AddYears(1):yyyy-MM-dd HH:mm:ss}'");
+        using var application = WithTheHostedDailyBackup();
+        application.Start();
+        var lease = application.Services.GetRequiredService<InstanceLeaseHolder>();
+
+        // Act: the other instance stops and releases the lease, and this one takes it at its next attempt.
+        SqliteFile.Execute(_directory.DatabasePath, $"UPDATE InstanceLease SET Holder = '', ExpiresAtUtc = '{DateTime.UnixEpoch:yyyy-MM-dd HH:mm:ss}'");
+        _time.Advance(InstanceLeaseHolder.RenewalInterval);
+        await Eventually.WaitUntilAsync("this instance to take the lease", () => lease.IsHeld);
+        var takenAt = _time.GetUtcNow().UtcDateTime;
+        _time.Advance(TimeSpan.FromMinutes(59));
+        var renewedUntil = Start.UtcDateTime.AddMinutes(59.5) + InstanceLeaseHolder.Duration;
+        await Eventually.WaitUntilAsync(
+            $"the lease renewed until {renewedUntil:O}",
+            () => (string?)SqliteFile.Scalar(_directory.DatabasePath, "SELECT ExpiresAtUtc FROM InstanceLease") == $"{renewedUntil:yyyy-MM-dd HH:mm:ss}");
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Eventually.WaitUntilAsync("a daily backup", () => DailyBackups().Count > 0);
+
+        // Assert: the one daily backup was written while this instance held the lease.
+        var written = DatabaseBackupFile.Parse(Assert.Single(DailyBackups()), BackupKind.Daily);
+        Assert.NotNull(written);
+        Assert.True(written.CreatedAtUtc >= takenAt, $"The daily backup {written.FileName} was written before this instance took the lease at {takenAt:O}.");
+        Assert.True(lease.IsHeld);
+    }
+
     [Fact]
     public async Task BackUpDaily_OwnerExists_WritesOneBackupADayAndKeepsTheSevenNewest()
     {
