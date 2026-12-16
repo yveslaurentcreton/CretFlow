@@ -8,7 +8,10 @@ internal sealed partial class DatabaseBackup(
     TimeProvider timeProvider,
     ILogger<DatabaseBackup> logger)
 {
+    // The newest backups kept of each kind that CretFlow removes by itself. A backup from before a migration is never
+    // removed. docs/backup-and-restore.md and the Settings page state both numbers; BackupDocumentationTests compares.
     public const int DailyBackupsKept = 7;
+    public const int ManualBackupsKept = 7;
     public static readonly TimeSpan DailyInterval = TimeSpan.FromDays(1);
 
     private readonly IOptions<DataOptions> _options = options;
@@ -25,8 +28,19 @@ internal sealed partial class DatabaseBackup(
             var path = Path.Combine(_options.Value.BackupsDirectory(), backup.FileName);
             var partialPath = path + ".partial";
             File.Delete(partialPath);
-            WriteOnlineBackup(partialPath);
-            File.Move(partialPath, path);
+            try
+            {
+                WriteOnlineBackup(partialPath);
+                File.Move(partialPath, path);
+            }
+            catch
+            {
+                // A backup that fails leaves nothing behind: on a disk that is full, its unfinished file would stay
+                // in the way of the next one.
+                DeleteUnfinished(partialPath);
+                throw;
+            }
+
             LogBackupWritten(_logger, backup.FileName);
             return backup;
         }
@@ -36,7 +50,7 @@ internal sealed partial class DatabaseBackup(
     {
         lock (_gate)
         {
-            var newest = DailyBackups().FirstOrDefault();
+            var newest = Backups(BackupKind.Daily).FirstOrDefault();
             var isDue = newest is null || _timeProvider.GetUtcNow().UtcDateTime - newest.CreatedAtUtc >= DailyInterval;
             if (!isDue)
             {
@@ -44,7 +58,19 @@ internal sealed partial class DatabaseBackup(
             }
 
             var backup = BackUp(BackupKind.Daily);
-            RemoveOldDailyBackups();
+            RemoveOlderBackups(backup, DailyBackupsKept);
+            return backup;
+        }
+    }
+
+    // A backup made on demand, from the Settings page. Only the newest of that kind are kept, so that the action
+    // cannot fill the disk; daily backups and backups from before a migration are not touched by it.
+    public DatabaseBackupFile BackUpOnDemand()
+    {
+        lock (_gate)
+        {
+            var backup = BackUp(BackupKind.Manual);
+            RemoveOlderBackups(backup, ManualBackupsKept);
             return backup;
         }
     }
@@ -64,32 +90,59 @@ internal sealed partial class DatabaseBackup(
         command.ExecuteNonQuery();
     }
 
-    private void RemoveOldDailyBackups()
+    // Keeps the backup just written and the newest others of its kind, `kept` in all, and removes the rest. The backup
+    // just written always stays, also when a clock that was set back gives it a name earlier than the others. A file
+    // that cannot be deleted does not undo the backup: it is logged, and tried again after the next backup of its kind.
+    private void RemoveOlderBackups(DatabaseBackupFile written, int kept)
     {
-        foreach (var backup in DailyBackups().Skip(DailyBackupsKept))
+        foreach (var backup in Backups(written.Kind).Where(other => other != written).Skip(kept - 1))
         {
-            File.Delete(Path.Combine(_options.Value.BackupsDirectory(), backup.FileName));
-            LogBackupRemoved(_logger, backup.FileName);
+            try
+            {
+                File.Delete(Path.Combine(_options.Value.BackupsDirectory(), backup.FileName));
+                LogBackupRemoved(_logger, backup.FileName);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                LogBackupNotRemoved(_logger, backup.FileName, exception);
+            }
         }
     }
 
-    private List<DatabaseBackupFile> DailyBackups()
+    // The backups of a kind that CretFlow named itself, newest first. A file with another name is not listed, so a copy
+    // that someone put beside them is never counted or removed.
+    private List<DatabaseBackupFile> Backups(BackupKind kind)
     {
         if (!Directory.Exists(_options.Value.BackupsDirectory()))
         {
             return [];
         }
 
-        return Directory.EnumerateFiles(_options.Value.BackupsDirectory(), DatabaseBackupFile.SearchPattern(BackupKind.Daily))
-            .Select(path => DatabaseBackupFile.Parse(Path.GetFileName(path), BackupKind.Daily))
+        return Directory.EnumerateFiles(_options.Value.BackupsDirectory(), DatabaseBackupFile.SearchPattern(kind))
+            .Select(path => DatabaseBackupFile.Parse(Path.GetFileName(path), kind))
             .OfType<DatabaseBackupFile>()
             .OrderByDescending(backup => backup.CreatedAtUtc)
             .ToList();
     }
 
+    private static void DeleteUnfinished(string partialPath)
+    {
+        try
+        {
+            File.Delete(partialPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The failure of the backup itself is what the caller reports.
+        }
+    }
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Database backup {FileName} written")]
     private static partial void LogBackupWritten(ILogger logger, string fileName);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Daily database backup {FileName} removed")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Database backup {FileName} removed")]
     private static partial void LogBackupRemoved(ILogger logger, string fileName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Database backup {FileName} could not be removed; the next backup of its kind tries again")]
+    private static partial void LogBackupNotRemoved(ILogger logger, string fileName, Exception exception);
 }
