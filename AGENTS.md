@@ -208,6 +208,14 @@ runs).
   (`src/start-commands.mjs`) and those of the README are the ones of
   `docs/installation.md`; `scripts/start-commands.test.mjs` fails when they
   differ. The site shows no screenshot until the demo connector exists.
+- The hero of the landing page ends with an emblem,
+  `src/components/FlowEmblem.astro`: the mark drawn large, with the three
+  parts of a flow. It is an image whose text alternative has its own words;
+  `src/components/Hero.astro` places it after Starlight's hero, so that a
+  screen reader reaches it after the title and the actions. It stands beside
+  the text from 60rem on and below the actions on a narrower screen. The
+  hero's title joins "run yourself." with a non-breaking space, so that it
+  breaks after "you".
 - The colours are the design tokens of the frontend, read from
   `src/CretFlow.Web/src/styles/tokens.css` (`src/styles/custom.css`). Manrope
   and Source Sans 3 are served by the site, with their licence texts in

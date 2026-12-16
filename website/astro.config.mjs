@@ -24,7 +24,7 @@ export default defineConfig({
       favicon: "/favicon.svg",
       social: [{ icon: "github", label: "GitHub", href: repository }],
       customCss: ["./src/styles/custom.css"],
-      components: { Footer: "./src/components/Footer.astro" },
+      components: { Footer: "./src/components/Footer.astro", Hero: "./src/components/Hero.astro" },
       expressiveCode: {
         themes: ["github-dark", "github-light"],
         useStarlightUiThemeColors: true,

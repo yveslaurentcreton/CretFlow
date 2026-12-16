@@ -1,11 +1,26 @@
 /* The landing page: one column, set to the left at every width, with the
    same distance between its parts. */
 
-/* Hero */
+/* Hero: the text and the emblem (src/components/Hero.astro). The emblem stands beside the text from 60rem on,
+   where the title still breaks after "you"; on a narrower screen it follows the actions. */
+.hero-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 2.5rem;
+  padding-block: clamp(2.5rem, 7vw, 5.5rem) clamp(1rem, 3vw, 2rem);
+}
 .hero {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  padding-block: clamp(2.5rem, 7vw, 5.5rem) clamp(1rem, 3vw, 2rem);
+  padding-block: 0;
+}
+@media (min-width: 60rem) {
+  .hero-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3rem;
+  }
 }
 .hero .stack {
   gap: 2rem;

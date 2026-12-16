@@ -1,0 +1,93 @@
+---
+// The emblem of the hero: CretFlow's mark drawn large, the bracket and the curve that joins two points, with a
+// third point on the curve for the three parts of a flow. It names those parts, which the hero's text does not,
+// so it is an image with its own words as its text alternative; its parts are hidden, so that a screen reader
+// does not read them a second time. The curve has the shape of the mark's (src/assets/mark-light.svg): it
+// leaves the first point and reaches the last one level, so each label stands on the side of its point that
+// the curve leaves free.
+---
+
+<div class="emblem" role="img" aria-label="One flow: trigger, steps, action. On your server. Every run on record.">
+  <span class="caption" aria-hidden="true">ONE FLOW</span>
+  <svg viewBox="0 0 248 110" width="248" height="110" aria-hidden="true">
+    <path class="bracket" d="M26 3.5H3.5v103H26" />
+    <path class="curve" d="M116 19C157.7 19 141 91 180 91" />
+    <circle class="point" cx="116" cy="19" r="7.5" />
+    <circle class="point" cx="149" cy="55" r="7.5" />
+    <circle class="point" cx="180" cy="91" r="7.5" />
+    <text class="label" x="99" y="19" text-anchor="end">trigger</text>
+    <text class="label" x="166" y="55">steps</text>
+    <text class="label" x="197" y="91">action</text>
+  </svg>
+  <span class="footer" aria-hidden="true">On your server. Every run on record.</span>
+</div>
+
+<style>
+  .emblem {
+    width: 20rem;
+    max-width: 100%;
+    padding: 1.5rem 1.75rem 1.375rem;
+    background: var(--cf-accent-soft);
+    border: 1px solid var(--cf-accent-line);
+    border-radius: var(--cf-radius-lg);
+  }
+  .caption,
+  .footer {
+    display: block;
+    font: 0.6875rem/1.5 var(--__sl-font-mono);
+    color: var(--cf-text-muted);
+  }
+  .caption {
+    letter-spacing: 0.13em;
+  }
+  /* One unit of the drawing is one pixel at the default text size; the drawing grows with the text. */
+  svg {
+    display: block;
+    width: 15.5rem;
+    height: auto;
+    margin-block: 1.75rem;
+    overflow: visible;
+  }
+  .bracket {
+    fill: none;
+    stroke: var(--cf-text);
+    stroke-width: 7;
+    stroke-linejoin: round;
+  }
+  .curve {
+    fill: none;
+    stroke: var(--cf-accent);
+    stroke-width: 6;
+    stroke-linecap: round;
+  }
+  .point {
+    fill: var(--cf-accent);
+  }
+  .label {
+    font-family: var(--__sl-font-mono);
+    font-size: 12.8px;
+    dominant-baseline: central;
+    fill: var(--cf-accent-text);
+  }
+  /* The reader's own colours: the drawing in the colour of the text. */
+  @media (forced-colors: active) {
+    .bracket,
+    .curve {
+      stroke: CanvasText;
+    }
+    .point,
+    .label {
+      fill: CanvasText;
+    }
+  }
+  /* Below the text, on a narrower screen: the same drawing in less room. */
+  @media (max-width: 59.99rem) {
+    .emblem {
+      width: auto;
+      padding: 1.25rem 1.5rem 1.125rem;
+    }
+    svg {
+      margin-block: 1.25rem;
+    }
+  }
+</style>
