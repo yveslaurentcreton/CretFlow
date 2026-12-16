@@ -8,11 +8,11 @@ key ring in `/keys`. A backup needs both.
 CretFlow writes backups of its database into `/data/backups`:
 
 - before it upgrades the database schema
-  (`cretflow-pre-migration-<time>.db`);
+  (`cretflow-pre-migration-<time>.db`); it never removes these;
 - once a day while it runs (`cretflow-daily-<time>.db`); it keeps the seven
-  newest daily backups and removes older ones. The first one is written right
-  after the first start, before the owner account exists; restoring it brings
-  back the first-start screen. The next one follows a day later.
+  newest daily backups and removes older ones;
+- when you choose **Back up now** (`cretflow-manual-<time>.db`); it keeps the
+  seven newest of these and removes older ones.
 
 `<time>` is the moment of the backup in UTC, for example
 `20261209T144302301Z`. Each backup is a complete SQLite database in one file,
@@ -22,6 +22,28 @@ copy of the file alone can be incomplete.
 
 These backups are on the same disk as the database. Copy them elsewhere as
 well.
+
+### The first daily backup
+
+CretFlow writes no daily backup while the owner account does not exist. It
+checks every hour, so on a new installation the first daily backup is written
+within an hour after you create the owner account, and every daily backup
+holds that account. Until then, **Back up now** gives you a backup at once.
+
+Version 0.1.0 wrote daily backups from the first start on, also before the
+owner account existed. Restoring one of those brings back the first-start
+screen.
+
+### Back up now
+
+On the **Settings** page, under **Backups**, choose **Back up now**. CretFlow
+writes a backup at once, and the page names its file and the time. Do this
+when your connections and flows are set up, and before an upgrade; then
+[copy the backup off the machine](#copy-a-backup-off-the-machine).
+
+CretFlow keeps the seven newest backups made this way. It removes an older one
+only after it has written a new one, and it leaves the daily backups and the
+backups from before a schema upgrade as they are.
 
 ## Copy a backup off the machine
 
