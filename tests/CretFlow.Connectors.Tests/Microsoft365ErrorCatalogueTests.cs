@@ -18,16 +18,16 @@ public sealed class Microsoft365ErrorCatalogueTests
         { "AADSTS7000218", Microsoft365GuideSections.Shapes },
         { "AADSTS7000215", Microsoft365GuideSections.Secret },
         { "AADSTS7000222", Microsoft365GuideSections.Secret },
-        { "AADSTS65001", Microsoft365GuideSections.WhatToAskTheClientsIt },
-        { "AADSTS90094", Microsoft365GuideSections.WhatToAskTheClientsIt },
-        { "AADSTS90095", Microsoft365GuideSections.WhatToAskTheClientsIt },
+        { "AADSTS65001", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
+        { "AADSTS90094", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
+        { "AADSTS90095", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
         { "AADSTS65004", Microsoft365GuideSections.Permissions },
         { "access_denied", Microsoft365GuideSections.Permissions },
-        { "AADSTS53003", Microsoft365GuideSections.WhatToAskTheClientsIt },
-        { "AADSTS53000", Microsoft365GuideSections.WhatToAskTheClientsIt },
-        { "AADSTS53001", Microsoft365GuideSections.WhatToAskTheClientsIt },
+        { "AADSTS53003", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
+        { "AADSTS53000", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
+        { "AADSTS53001", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
         { "AADSTS50020", Microsoft365GuideSections.Registration },
-        { "AADSTS50105", Microsoft365GuideSections.WhatToAskTheClientsIt },
+        { "AADSTS50105", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator },
         { "AADSTS54005", null },
         { "AADSTS700082", Microsoft365GuideSections.Reauthorization },
         { "AADSTS50173", Microsoft365GuideSections.Reauthorization },
@@ -171,7 +171,25 @@ public sealed class Microsoft365ErrorCatalogueTests
         Assert.Equal("AADSTS90094", explanation.Code);
         Assert.Equal("invalid_request", explanation.Error);
         Assert.Contains("administrator", explanation.Explanation, StringComparison.Ordinal);
-        Assert.Equal(Microsoft365GuideSections.WhatToAskTheClientsIt, explanation.GuideSection);
+        Assert.Equal(Microsoft365GuideSections.WhatToAskTheTenantsAdministrator, explanation.GuideSection);
+    }
+
+    // S-058: the three entries that ask for an administrator of the tenant point at the section of that name, by the
+    // anchor the guide's heading has, and no other section about what to ask is left.
+    [Theory]
+    [InlineData("AdminApprovalRequired")]
+    [InlineData("ConditionalAccessBlocked")]
+    [InlineData("AssignmentRequired")]
+    public void Entries_ThatNeedAnAdministratorOfTheTenant_PointAtTheSectionForTheTenantsAdministrator(string entryName)
+    {
+        // Act
+        var entry = Microsoft365ErrorCatalogue.Entries.Single(candidate => candidate.Name == entryName);
+
+        // Assert
+        Assert.Equal("what-to-ask-the-tenants-administrator", entry.GuideSection);
+        Assert.Equal("what-to-ask-the-tenants-administrator", Microsoft365GuideSections.WhatToAskTheTenantsAdministrator);
+        Assert.Equal(["what-to-ask-the-tenants-administrator"], Microsoft365GuideSections.All.Where(section => section.StartsWith("what-to-ask", StringComparison.Ordinal)));
+        Assert.StartsWith("Ask an administrator of the tenant ", entry.Action, StringComparison.Ordinal);
     }
 
     [Theory]

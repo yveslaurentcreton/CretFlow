@@ -3,9 +3,13 @@
 ## Move to a new version
 
 1. Read the release notes of the new version.
-2. In `compose.yaml`, set the image tag to the new version, for example
+2. Choose **Back up now** under **Backups** on the **Settings** page, and
+   copy the backups off the machine
+   ([Copy a backup off the machine](backup-and-restore.md#copy-a-backup-off-the-machine)).
+   Version 0.1.0 has no **Back up now**; copy its daily backups.
+3. In `compose.yaml`, set the image tag to the new version, for example
    `ghcr.io/yveslaurentcreton/cretflow:0.2.0`.
-3. In the directory with `compose.yaml`:
+4. In the directory with `compose.yaml`:
 
    ```sh
    docker compose pull

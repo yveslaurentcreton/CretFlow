@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
@@ -372,7 +373,7 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
     }
 
     [Fact]
-    public async Task Callback_AdminConsentRequired_ShowsTheCodeTheExplanationAndTheGuideSectionForTheClientsIt()
+    public async Task Callback_AdminConsentRequired_ShowsTheCodeTheExplanationAndTheGuideSectionForTheTenantsAdministrator()
     {
         // Arrange
         using var application = Application();
@@ -390,8 +391,41 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         Assert.Equal("AADSTS90094", outcome.GetProperty("providerCode").GetString());
         Assert.Equal("invalid_request", outcome.GetProperty("providerError").GetString());
         Assert.Contains("administrator", outcome.GetProperty("explanation").GetString(), StringComparison.Ordinal);
-        Assert.Equal(Microsoft365GuideSections.WhatToAskTheClientsIt, outcome.GetProperty("guideSection").GetString());
+        Assert.Equal(Microsoft365GuideSections.WhatToAskTheTenantsAdministrator, outcome.GetProperty("guideSection").GetString());
         Assert.Equal(0, _tokenEndpoint.RequestCount);
+    }
+
+    // S-058: the section of the guide is worked out from the stored codes each time an outcome or an attention item is
+    // read. Its anchor is stored nowhere, so a refusal recorded before a section was renamed leads to the section under
+    // its name of today.
+    [Fact]
+    public async Task RefusedRefreshAndRefusedSignIn_ThatNeedAnAdministratorOfTheTenant_AnswerTheSectionAndStoreNothingOfItsAnchor()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await CreateWebAsync(browser);
+        (await OAuthFlow.AuthorizeAsync(browser, _tokenEndpoint, connectionId)).Redirect.Dispose();
+        _clock.Advance(TimeSpan.FromHours(1));
+        _tokenEndpoint.AnswerNextWithBody(HttpStatusCode.BadRequest, "application/json", """{"error":"invalid_grant","error_description":"synthetic description without a number","error_codes":[53003]}""");
+        var description = Uri.EscapeDataString("AADSTS90094: The grant requires admin permission.");
+
+        // Act: a refresh that Conditional Access blocks raises the attention item; the sign-in after it needs consent.
+        await application.Services.GetRequiredService<IAccessTokenSource>().GetAccessTokenAsync(connectionId, TestContext.Current.CancellationToken);
+        var started = await OAuthFlow.StartAsync(browser, connectionId);
+        (await OAuthFlow.CallbackAsync(browser, $"error=invalid_request&error_description={description}&state={started.State}")).Dispose();
+        var item = Assert.Single(await AttentionTests.ItemsAsync(browser));
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        var files = DataFiles.Read(_directory, "cretflow.db*", SearchOption.TopDirectoryOnly);
+
+        // Assert
+        Assert.Equal("AADSTS53003", item.GetProperty("details").GetProperty("providerCode").GetString());
+        Assert.Equal("what-to-ask-the-tenants-administrator", item.GetProperty("explanation").GetProperty("guideSection").GetString());
+        Assert.Equal("AADSTS90094", outcome.GetProperty("providerCode").GetString());
+        Assert.Equal("what-to-ask-the-tenants-administrator", outcome.GetProperty("guideSection").GetString());
+        Assert.Contains(files, file => Holds(file.Content, "AADSTS90094"));
+        Assert.Contains(files, file => Holds(file.Content, "AADSTS53003"));
+        Assert.All(files, file => Assert.False(Holds(file.Content, "what-to-ask"), $"{file.Name} holds the anchor of a guide section."));
     }
 
     [Fact]
@@ -672,6 +706,10 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
 
     private CretFlowApplication Application() =>
         new CretFlowApplication(_directory).WithTokenEndpoint(_tokenEndpoint).WithTimeProvider(_clock);
+
+    // Whether the bytes of a data file hold the text, as SQLite stores it in either encoding.
+    private static bool Holds(byte[] content, string text) =>
+        content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0 || content.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
 
     private async Task<Guid> CreateWebAsync(Browser browser)
     {

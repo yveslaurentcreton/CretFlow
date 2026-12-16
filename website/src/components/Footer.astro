@@ -1,0 +1,41 @@
+---
+// Starlight's footer, followed by what every page says about the site itself:
+// the release it documents and the licences of what it serves.
+import Default from "@astrojs/starlight/components/Footer.astro";
+
+import { base, repository, version } from "../../site.mjs";
+
+const release = `${repository}/releases/tag/v${version}`;
+const licence = `${repository}/blob/v${version}/LICENSE`;
+---
+
+<Default />
+
+<p class="about not-content">
+  <span>Documentation of <a href={release}>CretFlow {version}</a>, under the <a href={licence}>MIT License</a>.</span>
+  <span>
+    Set in <a href={`${base}/fonts/manrope-OFL.txt`}>Manrope</a> and <a href={`${base}/fonts/source-sans-3-OFL.txt`}>Source Sans 3</a>,
+    under the SIL Open Font License.
+  </span>
+</p>
+
+<style>
+  .about {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.5rem;
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--cf-line);
+    font-size: var(--sl-text-sm);
+    line-height: 1.6;
+    color: var(--cf-text-muted);
+  }
+  .about a {
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+  .about a:hover {
+    color: var(--cf-text);
+  }
+</style>

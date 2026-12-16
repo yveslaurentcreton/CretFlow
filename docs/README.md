@@ -1,8 +1,10 @@
 # CretFlow documentation
 
-CretFlow is in early development. These pages describe what the current
-development version does. Pages for parts that do not exist yet hold only a
-heading.
+CretFlow is in early development. These pages describe the version they are
+published with. At the tag of a release and on the
+[documentation site](https://yveslaurentcreton.github.io/CretFlow/), which
+has navigation and search, that is the release; on the `main` branch it is
+the code as it stands.
 
 ## Run CretFlow
 
@@ -25,7 +27,8 @@ heading.
 - [Connections](connections.md): what a connection is, its states and what
   to do in each.
 - [Setting up Microsoft 365](microsoft365-setup.md): the app registration in
-  the client's tenant, what to ask the client's IT, and every error code.
+  the tenant of your account, what to ask the tenant's administrator, and
+  every error code.
 - [Setting up Google](google-setup.md): the Google Cloud project, the
   consent screen and the OAuth client, the calendar access, and every error
   code.

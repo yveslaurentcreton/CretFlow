@@ -3,8 +3,11 @@
 These instructions apply to the whole repository, for contributors and for
 coding agents alike.
 
-CretFlow is a self-hosted tool that runs personal automations, called flows,
-between the systems a freelance consultant works in. See [`README.md`](README.md).
+CretFlow is a self-hosted automation tool: it runs flows between the systems
+you work in. See [`README.md`](README.md). Every text a reader sees describes
+it in these general terms, for anyone who runs it, and names the calendar
+mirror as its first flow; `scripts/check-wording.mjs` refuses the wording that
+does not, which its header lists.
 
 ## Build, test and format
 
@@ -74,7 +77,10 @@ the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
 the frontend's `npm test`. It starts an image with the compose example on
 fresh volumes (project and container `cretflow-e2e`, port 18080) and drives
 Chromium through first start (with the setup code read from the container
-log, after a wrong code), sign-out, sign-in and a reload on a deep route:
+log, after a wrong code), sign-out, sign-in and a reload on a deep route, the
+version and **Back up now** on the Settings page (a backup written into the
+image's data volume), and the connection wizard of both providers up to their
+sign-in links:
 
 ```sh
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
@@ -99,9 +105,10 @@ the checks run once per commit, and releases only after they pass.
   Trivy scan of both platforms all use that archive. The scan fails on a known
   critical vulnerability; an accepted exception goes into
   [`.trivyignore.yaml`](.trivyignore.yaml) with its reason, date and expiry.
-- Hygiene runs gitleaks, the tests of `scripts/`, the private-data check and
-  the link check: `node scripts/check-links.mjs` resolves every relative link
-  and anchor in the tracked Markdown files.
+- Hygiene runs gitleaks, the tests of `scripts/`, the private-data check, the
+  link check and the wording check: `node scripts/check-links.mjs` resolves
+  every relative link and anchor in the tracked Markdown files, and
+  `node scripts/check-wording.mjs` reads every tracked file.
 - Release Please keeps a release pull request open from the Conventional
   Commits on main ([`release-please-config.json`](release-please-config.json)).
   Before 1.0, `feat` raises the minor version and `fix` the patch version.
@@ -121,11 +128,17 @@ the checks run once per commit, and releases only after they pass.
   accepts the release that an earlier attempt created at that commit, and the
   publish job leaves an image alone that has the same digest, and refuses to
   move a tag that has another.
-- Release Please also sets the version in the lines marked
-  `x-release-please-version` in `compose.yaml` and `docs/installation.md`
-  (`extra-files` in `release-please-config.json`). For a YAML file it also
-  sets a top-level `version` key and then writes the whole file anew, without
-  its comments: `compose.yaml` has no such key, keep it so.
+- Release Please also sets the version in `compose.yaml`,
+  `docs/installation.md` and `README.md` (`extra-files` in
+  `release-please-config.json`): in the first two on the lines marked
+  `x-release-please-version`, and in `README.md` on every line between the
+  comments `x-release-please-start-version` and `x-release-please-end`, so
+  that its commands carry no marker. It replaces the first version on each
+  line of that block: only the address of the compose file may look like a
+  version there, and `website/scripts/start-commands.test.mjs` fails
+  otherwise. For a YAML file it also sets a top-level `version` key and then
+  writes the whole file anew, without its comments: `compose.yaml` has no
+  such key, keep it so.
 - The image build sets the title, description, source, licence and version
   as annotations of the image index too, because the registry reads a
   multi-platform image's description from there; keep them equal to the
@@ -133,6 +146,117 @@ the checks run once per commit, and releases only after they pass.
 - Every action is pinned to a full commit SHA with its version in a comment;
   jobs use the token GitHub provides with the least permissions, and no other
   secret.
+
+## Documentation site
+
+`website/` holds the documentation site with its landing page: Astro with
+Starlight, published at <https://yveslaurentcreton.github.io/CretFlow/>.
+[`docs/`](docs/README.md) is the only source of the documentation. A new page
+goes into `docs/` and into the index `docs/README.md`, never into the site
+alone; the files in `docs/` stay readable on GitHub, and the links inside
+CretFlow keep pointing at them.
+
+The site uses the Node.js version of the frontend (`src/CretFlow.Web/.nvmrc`).
+From `website/`:
+
+```sh
+npm ci             # install exactly what package-lock.json lists
+npm test           # the tests of its scripts, on Node.js alone
+npm run build      # generate the pages from docs/, then build into dist/
+npm run check      # check the built pages
+npm run dev        # the development server, at http://127.0.0.1:4321/CretFlow/
+npm run preview    # serve the build at the same address
+```
+
+In a terminal of your own, `dev` and `preview` run until you interrupt them.
+Run by a coding agent, Astro starts them as a background process instead and
+returns at once with the address and the process id, which it records in
+`.astro/`. That server is not the process your command started, so ending your
+command leaves it running: stop it with `npm run dev -- stop` or
+`npm run preview -- stop` when you are done (`-- status` shows whether one
+runs).
+
+- `scripts/docs-pages.mjs` writes one page for each entry of the index into
+  `src/content/docs/generated/`, which Git ignores and which it replaces as a
+  whole. The first heading becomes the title and leaves the text; a link to
+  another page of `docs/` becomes a link within the site, a link to the index
+  leads to the landing page, a link to a file outside `docs/` leads to GitHub
+  at the tag of the documented version, and a link with a scheme and
+  everything in code stay as they are; the page names its source file for
+  "Edit page". The address of a page is the name of its file. It runs before
+  `dev` and before `build`; while the development server runs,
+  `npm run pages` generates again. It fails, with the file and the line, for
+  a page that the index does not list, an entry of the index without a file,
+  a page without a title, and a link that has no address on the site or on
+  GitHub.
+- The sidebar is the index: its `##` groups, with the pages their list items
+  link to, in that order and under those names (`astro.config.mjs`).
+- The pages written by hand are `src/content/docs/index.mdx`, the landing
+  page, and `404.mdx`. They are MDX because their links carry the base path
+  (`/CretFlow/...`), which the repository's link check would read as a path
+  from the repository root; it reads `.md` files only, and the check of the
+  built pages covers them.
+- `scripts/check-site.mjs` reads the build: it holds the landing page,
+  `404.html` and a page for each entry of the index; every link to the site
+  resolves, with its anchor, starts with the base path and ends with a slash
+  for a page; and no page or style sheet loads anything from another host. It
+  also resolves the links to the site in the Markdown files at the repository
+  root, except the changelog, and in `docs/README.md`.
+- `site.mjs` is the one place for the site's address, the repository's
+  address and the documented version, which it reads from
+  `.release-please-manifest.json`. No version is typed into the site.
+- On the landing page, every statement about what CretFlow does holds for the
+  released version and links to the page that documents it; what is planned is
+  named as planned, without a date. Its start commands
+  (`src/start-commands.mjs`) and those of the README are the ones of
+  `docs/installation.md`; `scripts/start-commands.test.mjs` fails when they
+  differ. The site shows no screenshot until the demo connector exists.
+- The hero of the landing page ends with an emblem,
+  `src/components/FlowEmblem.astro`: the mark drawn large, with the three
+  parts of a flow. It is an image whose text alternative has its own words;
+  `src/components/Hero.astro` places it after Starlight's hero, so that a
+  screen reader reaches it after the title and the actions. It stands beside
+  the text from 60rem on, and on a narrower screen below the actions, as wide
+  as the text and the code below it. The hero's title joins "run yourself."
+  with a non-breaking space, so that it breaks after "you". The override
+  renders Starlight's own `Hero`, and `src/styles/landing.css` sets the
+  classes of its markup (`.hero`, `.stack`, `.copy`, `.tagline`,
+  `.actions`): after raising Starlight, look at the hero at a wide and at a
+  narrow width before anything else. The components use Starlight's public
+  custom properties only, such as `--sl-font-mono`.
+- The colours are the design tokens of the frontend, read from
+  `src/CretFlow.Web/src/styles/tokens.css` (`src/styles/custom.css`). Manrope
+  and Source Sans 3 are served by the site, with their licence texts in
+  `public/fonts/`, each with the copyright line of its typeface: the package
+  of Source Sans 3 ships the licence without that line, so its file does not
+  replace the text here. `public/favicon.svg` is a copy of the frontend's;
+  `scripts/mark.test.mjs` fails when the two differ. `src/assets/mark-light.svg`
+  and `mark-dark.svg` are the same mark without its tile, for the header and
+  the README.
+- A page loads nothing from another host: no font, script, style sheet or
+  image, no analytics and no cookie. Astro's own usage statistics are off: the
+  scripts of `package.json` start Astro through `scripts/astro.mjs`, which
+  sets `ASTRO_TELEMETRY_DISABLED`, and the workflows set it as well.
+- Packages are limited to `astro`, `@astrojs/starlight`,
+  `@astrojs/markdown-remark` and the two `@fontsource-variable` fonts, at
+  exact versions. The scripts use Node.js alone. Discuss any other package
+  before adding it. `npm audit` reports no known advisory for the tree that
+  the lock file pins; keep it so when a version changes. The `overrides` of
+  `package.json` give `svgo`, which Astro brings in, `css-what` 8.1.0: the
+  versions that `svgo` asks for have known advisories, and no release of
+  `svgo` accepts one that has none. Remove the override when one does.
+- A build prints three warnings that are expected: the content store was
+  cleared (the build always renders anew, since Astro's cache does not notice
+  a change of the site's options), the collection `i18n` is empty (the site
+  has no translations), and the route `/404` is rendered by Starlight's own
+  route from `404.mdx`.
+- CI builds and checks the site in its job `site` on every pull request and on
+  main, and fails when the build changed a tracked file.
+  [`pages.yml`](.github/workflows/pages.yml) deploys it to GitHub Pages: the
+  release workflow calls it after the image of a release is published, so the
+  site describes the released version, and it can be started by hand. Its
+  deployment job runs only for main and only while the repository variable
+  `PAGES_ENABLED` is `true`.
 
 ## Layout
 
@@ -152,6 +276,7 @@ the checks run once per commit, and releases only after they pass.
 - `src/CretFlow.AppHost`: Aspire, for development only.
 - `tests/`: one test project per tested project; test files end in `Tests.cs`.
   `tests/CretFlow.EndToEnd` holds the end-to-end tests against the image.
+- `website/`: the documentation site; see [Documentation site](#documentation-site).
 
 Build rules for every project are in `Directory.Build.props`, package versions
 in `Directory.Packages.props`, style rules in `.editorconfig`.
@@ -162,6 +287,11 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
   written straight into JSX: text between tags and strings in attributes a
   user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
+- A text of the wizard that a page in `docs/` quotes, as a label in bold or
+  as a sentence between quotation marks, changes on both sides at once:
+  `src/screens/connections/guide.test.ts` compares the setup guides and
+  `docs/connections.md` with the catalogue, as the connectors' setup guide
+  tests compare the troubleshooting tables with the resource files.
 - The shell asks `GET /api/session` first. Without a session (401) it asks
   `GET /api/setup`: while no owner exists (204) every page shows the
   first-start screen, afterwards (404) the sign-in screen; nothing of the
@@ -256,6 +386,23 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   with the same actions (`FlowOpenItems`).
   `/connections/{id}?secret=1` opens a Microsoft 365 connection's secret dialog
   (nothing is sent until the owner saves; any other value or provider opens nothing).
+- The Settings page (`src/screens/Settings.tsx`) has the sections **Backups**
+  and **About**. A row of a section is a `set-row`: its name (`lbl`) beside
+  what it shows or does (`ctl`), and below 760 px above it. "Back up now"
+  calls `backUpNow` (`src/api/settings.ts`). Its result stands in a
+  `role="status"` region that is on the page from the start and is never
+  hidden while empty (no `display: none`), so that it is announced; a failure
+  is a `role="alert"`. The unit tests apply no style sheet, so the end-to-end
+  test asks for the empty region. While a backup is written the
+  button is `aria-disabled` and ignores a click, so the focus stays on it. A
+  500 means that CretFlow could not write the backup and logged why; any other
+  answer without a backup, or none, that the backup is not confirmed. The body
+  of an answer without a backup is read without waiting for it: a browser
+  keeps a request unfinished while the body of its answer is unread. The link
+  to "Backup and restore" is the wizard's `GuideLink`, so it leads to the
+  page of the running version (`src/app/docs.ts`). The section has no `dl`:
+  the end-to-end test reads the version as the page's only definition, and
+  then chooses "Back up now" once against the image.
 - Below 760 px the sidebar is a bar of icons above the page.
 - Packages are limited to the agreed list: React, React DOM, TypeScript,
   Vite with its React plugin, Vitest with jsdom, ESLint with its JavaScript,
@@ -282,6 +429,40 @@ file in a temporary directory per test (`CretFlowApplication`). Such an
 application stops only when its test disposes it: it does not listen to the
 process's stop signals, so a kill of a test run ends the whole run instead of
 failing the requests that happen to be in flight.
+
+`DatabaseBackup` writes every backup with SQLite's online backup, as
+`cretflow-{pre-migration|daily|manual}-<UTC time>.db` in `backups/`; a backup
+that fails leaves no unfinished file behind.
+
+- A backup from before a migration is never removed.
+- `DailyBackupService` makes the check of the daily backup (`BackUpDaily`) at
+  the start and then every hour, while this instance holds the instance lease.
+  The check writes nothing while no owner account exists, and says so once per
+  start in the log; otherwise it writes a backup when the newest daily one is
+  a day old, and keeps the seven newest.
+- "Back up now" on the Settings page is `POST /api/settings/backups`
+  (`BackUpNow`). It answers `fileName` and `createdAt` and keeps the seven
+  newest backups made on demand; when the backup cannot be written it answers
+  500 and logs the reason. The `/api/settings` group has the body limit of
+  the flows group. It does not need the instance lease: a second container on
+  the same data can make a backup on demand, and the seven kept count those of
+  both containers, never a daily backup or one from before a migration. Only
+  the holder of the lease writes daily backups (`DailyBackupTests`).
+- The backup just written is never the one removed, also when a clock that was
+  set back gives it an earlier name than the others. A file in `backups/` that
+  CretFlow did not name is neither counted nor removed.
+- [`docs/backup-and-restore.md`](docs/backup-and-restore.md) and the Settings
+  page state the file names, the directory, the schedule and both numbers;
+  `BackupDocumentationTests` compares them with the product.
+- A test that moves a fake clock by hours or days runs without the periodic
+  services (`WithoutPeriodicServices`), or keeps only those it tests: moving
+  the clock fires every timer for the time passed, the scheduler's every 5
+  seconds among them, and with all of them one day takes many seconds.
+- A file name holds the moment of its backup to the millisecond, the real
+  clock counts finer. A test of a rule that compares a moment with one read
+  back from a file name, or from any text, also runs with a clock that has
+  ticks below a millisecond: a fake clock set to a whole second hides the
+  difference.
 
 Every connection to the database is opened through `DatabaseConnection`:
 `UseCretFlowDatabase` for EF Core's contexts, `DatabaseConnection.Open` for a
@@ -493,7 +674,12 @@ endpoints under `/api/connections`.
 - `IAuthorizationProfile.ExplainError` takes the `ProviderErrorStage`
   (`Redirect`, `Redemption`, `Refresh`) at which the provider refused, since
   one error value, such as `invalid_grant`, means another thing at each
-  stage; a pending authorization stores the stage of its failure.
+  stage; a pending authorization stores the stage of its failure. The
+  explanation, the action and the section of the setup guide are worked out
+  from the stored codes and the stage each time an outcome or an attention
+  item is read. None of them is stored, so a reworded text or a renamed
+  section also reaches what was recorded earlier;
+  `Microsoft365AuthorizationTests` searches the data files for an anchor.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`

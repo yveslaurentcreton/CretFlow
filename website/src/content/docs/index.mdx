@@ -1,0 +1,132 @@
+---
+title: Automation you run yourself.
+template: splash
+hero:
+  # The space that joins "run yourself." keeps the last word from standing alone on a line.
+  title: Automation you run&nbsp;yourself.
+  tagline: CretFlow runs flows between the systems you work in, on your own server, and shows you every run and what it changed.
+  actions:
+    - text: Get started
+      link: /CretFlow/installation/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/yveslaurentcreton/CretFlow
+      icon: external
+      variant: minimal
+---
+
+import { LinkButton } from "@astrojs/starlight/components";
+
+import "../../styles/landing.css";
+import FlowSchematic from "../../components/FlowSchematic.astro";
+import Start from "../../components/Start.astro";
+
+{/* Every statement below about what CretFlow does holds for the documented release and links to the page that says so. */}
+
+## Start in a few commands
+
+CretFlow is one Linux container. On a machine with Docker and its Compose plugin:
+
+<Start />
+
+The log holds a setup code. Open `http://localhost:8080`, enter the code and create the owner account. [Installation](/CretFlow/installation/) explains each step.
+
+## Why run it yourself
+
+<div class="choices not-content">
+  <div>
+    <h3>A hosted automation service</h3>
+    <p>holds the credentials of every account you connect, and keeps your data on its own servers.</p>
+  </div>
+  <div>
+    <h3>A script of your own</h3>
+    <p>runs unseen, and fails without telling anyone.</p>
+  </div>
+  <div class="ours">
+    <h3>CretFlow</h3>
+    <p>runs on your server, with <a href="/CretFlow/connections/">credentials you create yourself</a>, and <a href="/CretFlow/mirror/#seeing-what-cretflow-did">records every run</a>.</p>
+  </div>
+</div>
+
+## How a flow works
+
+A flow joins two systems. It is a small graph of three kinds of node, and the change travels from one to the next.
+
+<FlowSchematic />
+
+You create a flow from a template and switch it on; CretFlow then runs it on a schedule, and at once when you ask. [Flows](/CretFlow/flows/) describes its settings, its states and its page.
+
+## What it does today
+
+The first flow is a [calendar mirror](/CretFlow/mirror/): it mirrors the default calendar of a Microsoft 365 account into a Google calendar. It takes [two connections and a flow](/CretFlow/installation/#after-the-first-start).
+
+<dl class="facts not-content">
+  <div>
+    <dt>Changes follow</dt>
+    <dd>Appointments in the window you set become events in the Google calendar. When one moves, changes or is cancelled, its event follows. <a href="/CretFlow/mirror/#what-cretflow-reads">What CretFlow reads</a></dd>
+  </div>
+  <div>
+    <dt>You decide what a mirror shows</dt>
+    <dd>Busy only, the title with time and location, or the full text. Private appointments are masked or left out, and declined meetings are left out unless you want them. <a href="/CretFlow/mirror/#what-a-mirror-shows">What a mirror shows</a></dd>
+  </div>
+  <div>
+    <dt>Invitations are marked</dt>
+    <dd>An invitation that still waits for your answer, or that you answered tentatively, carries a mark at the start of its title. <a href="/CretFlow/mirror/#title-and-marks">Title and marks</a></dd>
+  </div>
+  <div>
+    <dt>Nobody is notified</dt>
+    <dd>A mirror carries no attendees, and every write tells Google to notify no one: no invitation and no update is sent. <a href="/CretFlow/mirror/#what-cretflow-writes-to-google">What CretFlow writes to Google</a></dd>
+  </div>
+  <div>
+    <dt>Your own events are left alone</dt>
+    <dd>CretFlow changes and removes only the events it wrote itself. The Microsoft 365 calendar stays the source: a mirror you edit or delete in Google is put back. <a href="/CretFlow/mirror/#changes-you-make-in-google">Changes you make in Google</a></dd>
+  </div>
+  <div>
+    <dt>Every run is on record</dt>
+    <dd>Activity lists each run with what it created, updated or removed, and the history of any single appointment. <a href="/CretFlow/mirror/#seeing-what-cretflow-did">Seeing what CretFlow did</a></dd>
+  </div>
+</dl>
+
+## Made to be left running
+
+<dl class="facts not-content">
+  <div>
+    <dt>One container</dt>
+    <dd>CretFlow is one Linux container with two volumes. The compose file runs it hardened: a read-only file system, no Linux capabilities and a user without root rights. <a href="/CretFlow/installation/#what-the-compose-example-sets">What the compose example sets</a></dd>
+  </div>
+  <div>
+    <dt>Outbound connections only</dt>
+    <dd>It needs no connection from the internet, and connects only to the hosts that the documentation lists, so you can restrict its traffic to them. <a href="/CretFlow/outbound-hosts/">Outbound connections</a></dd>
+  </div>
+  <div>
+    <dt>Credentials you create yourself</dt>
+    <dd>Each account is connected through an app registration or an OAuth client of your own, with delegated access and the least permissions: by default CretFlow <a href="/CretFlow/microsoft365-setup/#permissions">reads a calendar without the text of its meetings</a> and <a href="/CretFlow/google-setup/#calendar-access">writes only to a calendar it created itself</a>. <a href="/CretFlow/connections/">Connections</a></dd>
+  </div>
+  <div>
+    <dt>Credentials encrypted at rest</dt>
+    <dd>The tokens and the client secrets of your connections are stored encrypted, and CretFlow never shows them again. <a href="/CretFlow/connections/">Connections</a></dd>
+  </div>
+  <div>
+    <dt>A guard against mass deletion</dt>
+    <dd>Before a run removes mirrored events, CretFlow counts them. When they are more than the flow's limit, it applies nothing, pauses the flow and asks you first. <a href="/CretFlow/mirror/#the-guard-against-mass-removals">The guard against mass removals</a></dd>
+  </div>
+  <div>
+    <dt>It says when it needs you</dt>
+    <dd>What only you can resolve becomes one item on a list: what happened, what CretFlow did about it and what you can do. A flow that has stopped for a while also <a href="/CretFlow/mirror/#pauses-late-flows-and-the-stop-marker">says so with an event in the calendar it writes to</a>, as long as it can still write there. <a href="/CretFlow/flows/#what-needs-your-attention">What needs your attention</a></dd>
+  </div>
+  <div>
+    <dt>A backup is one directory</dt>
+    <dd>CretFlow backs its database up every day and before every schema upgrade. Two commands copy the backups and the key ring into one directory, which is what you restore from on a new machine. <a href="/CretFlow/backup-and-restore/">Backup and restore</a></dd>
+  </div>
+</dl>
+
+## Where the project stands
+
+CretFlow is in early development, and the calendar mirror is its first flow. Planned, and not there yet: a canvas that shows each flow and each of its runs, and more building blocks to make flows from.
+
+The [releases](https://github.com/yveslaurentcreton/CretFlow/releases) list each version with what changed.
+
+<div class="actions not-content">
+  <LinkButton href="/CretFlow/installation/" icon="right-arrow">Get started</LinkButton>
+  <LinkButton href="https://github.com/yveslaurentcreton/CretFlow" variant="minimal" icon="external">View on GitHub</LinkButton>
+</div>

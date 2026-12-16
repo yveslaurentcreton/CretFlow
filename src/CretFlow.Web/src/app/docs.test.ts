@@ -17,9 +17,9 @@ describe('docs', () => {
 
   it('guideUrl_Section_AddsTheAnchor', () => {
     // Act
-    const url = guideUrl(docsBase('1.2.3'), 'microsoft365-setup.md', 'what-to-ask-the-clients-it');
+    const url = guideUrl(docsBase('1.2.3'), 'microsoft365-setup.md', 'what-to-ask-the-tenants-administrator');
 
     // Assert
-    expect(url).toBe('https://github.com/yveslaurentcreton/CretFlow/blob/v1.2.3/docs/microsoft365-setup.md#what-to-ask-the-clients-it');
+    expect(url).toBe('https://github.com/yveslaurentcreton/CretFlow/blob/v1.2.3/docs/microsoft365-setup.md#what-to-ask-the-tenants-administrator');
   });
 });

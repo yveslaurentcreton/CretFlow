@@ -176,9 +176,9 @@ A mirror needs two connections and a flow. In this order:
 4. Create a flow from the template on the **Flows** page. It is created
    disabled; switch it on with **Enabled** on its page
    ([Flows](flows.md)).
-5. The next daily backup, a day after the first start, is the first one that
-   holds the owner account and the connections. Copy it off the machine then
-   ([Backup and restore](backup-and-restore.md)).
+5. When your connections and flows are set up, choose **Back up now** under
+   **Backups** on the **Settings** page, and copy the backup off the machine
+   ([Backup and restore](backup-and-restore.md#back-up-now)).
 
 ## What the compose example sets
 

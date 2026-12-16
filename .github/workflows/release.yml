@@ -2,9 +2,10 @@
 # release pull request.
 #
 # 1. ci and hygiene: the build and test workflow and the hygiene workflow,
-#    called for this commit: build, all tests, the image for both platforms,
-#    the end-to-end run, the arm64 start, the image scan, the secret scan, the
-#    private-data check and the link check. Nothing below runs unless all pass.
+#    called for this commit: build, all tests, the documentation site, the
+#    image for both platforms, the end-to-end run, the arm64 start, the image
+#    scan, the secret scan, the private-data check, the link check and the
+#    wording check. Nothing below runs unless all pass.
 # 2. release-please: when this commit changes .release-please-manifest.json
 #    (the merge of a release pull request), Release Please creates the tag
 #    v<version> and the GitHub release for it. Then, for every commit, it
@@ -18,6 +19,10 @@
 #    and records its digest in the job summary. Only the exact version tag is
 #    published; no tag such as `latest` moves. Then it checks that the image
 #    can be pulled without a login, which fails while the package is private.
+# 4. pages: after the image of a release is published, the Pages workflow
+#    (pages.yml) builds the documentation site from this commit and deploys it
+#    to GitHub Pages, so the site describes the released version. A commit
+#    that is no release deploys nothing.
 #
 # Each job holds only the permissions it needs, from the token GitHub
 # provides; no other secret is used. Actions are pinned to full commit SHAs.
@@ -214,3 +219,15 @@ jobs:
             echo "  the image is not published twice."
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  # Skipped with the publication: only a release deploys the site. The
+  # deployment job of pages.yml needs the two permissions below; its build job
+  # holds a read-only token.
+  pages:
+    name: Pages
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
