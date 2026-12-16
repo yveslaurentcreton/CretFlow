@@ -9,7 +9,7 @@
   "packages": {
     ".": {
       "package-name": "cretflow",
-      "extra-files": ["compose.yaml", "docs/installation.md"]
+      "extra-files": ["compose.yaml", "docs/installation.md", "README.md"]
     }
   }
 }

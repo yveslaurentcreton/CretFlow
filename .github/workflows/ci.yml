@@ -10,6 +10,11 @@
 # - Frontend: install from the lock file, lint (including the message
 #   catalogue check), type check, unit tests and the production build of
 #   src/CretFlow.Web, with the Node.js version of its .nvmrc.
+# - Documentation site: install from the lock file, the tests of its scripts,
+#   the build of website/ from docs/, the check of the built pages (every link
+#   and anchor of the site resolves, and no page loads anything from another
+#   host), and a check that the build changed no tracked file. With the
+#   Node.js version of the frontend.
 # - Image: build the image once, for linux/amd64 and linux/arm64, into an OCI
 #   archive that is kept as the artifact `image` of the run. The version comes
 #   from .release-please-manifest.json for the merge of a release pull request
@@ -108,6 +113,43 @@ jobs:
       - name: Build
         run: npm run build
 
+  site:
+    name: Documentation site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: website
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: src/CretFlow.Web/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Test the scripts
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Check the built pages
+        run: npm run check
+      # The pages generated from docs/ and the build are ignored by Git; anything
+      # else that a build writes or changes would be a second source.
+      - name: Check that the build changed no tracked file
+        run: |
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then
+            echo "::error::The build of the site changed or added files that Git does not ignore."
+            echo "$changed"
+            exit 1
+          fi
+
   image:
     name: Image build (linux/amd64, linux/arm64)
     runs-on: ubuntu-latest
@@ -142,7 +184,7 @@ jobs:
           --platform linux/amd64,linux/arm64
           --build-arg VERSION="$VERSION"
           --annotation "index:org.opencontainers.image.title=CretFlow"
-          --annotation "index:org.opencontainers.image.description=Personal automations between the systems you work in, on your own server."
+          --annotation "index:org.opencontainers.image.description=Self-hosted automation between the systems you work in."
           --annotation "index:org.opencontainers.image.source=https://github.com/yveslaurentcreton/CretFlow"
           --annotation "index:org.opencontainers.image.licenses=MIT"
           --annotation "index:org.opencontainers.image.version=$VERSION"

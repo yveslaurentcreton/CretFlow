@@ -1,7 +1,7 @@
 # Contributing to CretFlow
 
-CretFlow is a personal MIT-licensed project in early development. Open an
-issue to discuss a change before you start on it.
+CretFlow is an MIT-licensed project in early development. Open an issue to
+discuss a change before you start on it.
 
 ## Commits and language
 
@@ -9,6 +9,34 @@ issue to discuss a change before you start on it.
   `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, `ci: ...`, `chore: ...`.
 - Everything in the repository is written in English: code, comments, tests,
   documentation, commit messages and pull request texts.
+- Describe CretFlow as the [README](README.md) does: a self-hosted automation
+  tool for anyone who runs it, with the calendar mirror as its first flow. No
+  text ties it to one person or profession, or presents something planned as
+  available. `node scripts/check-wording.mjs` refuses the wording its header
+  lists, in every tracked file.
+
+## Documentation and its site
+
+The documentation is written in [`docs/`](docs/README.md), and the
+[documentation site](https://yveslaurentcreton.github.io/CretFlow/) is
+generated from those files: `docs/` is its only source. A new page goes into
+`docs/` and into the index `docs/README.md`, which also gives the site its
+navigation; nothing is copied into the site by hand. The site, with its
+landing page, is in `website/`. With the Node.js version of
+`src/CretFlow.Web/.nvmrc`, from `website/`:
+
+```sh
+npm ci             # install exactly what package-lock.json lists
+npm test           # test its scripts
+npm run build      # generate the pages from docs/ and build the site into dist/
+npm run check      # check every link and anchor of the build, and that no page loads anything from another host
+npm run preview    # serve the build at http://127.0.0.1:4321/CretFlow/
+```
+
+`npm run dev` serves the site while you work on it; after a change in `docs/`,
+`npm run pages` generates the pages again. A statement on the landing page
+about what CretFlow does holds for the released version and links to the page
+that documents it. [`AGENTS.md`](AGENTS.md#documentation-site) has the details.
 
 ## Sample data
 

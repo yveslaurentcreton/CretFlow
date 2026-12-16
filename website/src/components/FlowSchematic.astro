@@ -1,0 +1,133 @@
+---
+// How a flow works, drawn as a node canvas: three nodes joined by edges.
+// The nodes are a list in the order of the flow, so the drawing is its own
+// text alternative; the edges and the ports are drawn in CSS and say nothing.
+// `role="list"`: some screen readers drop the role of a list without markers.
+---
+
+<figure class="flow not-content" aria-labelledby="flow-caption">
+  <ol class="canvas" role="list">
+    <li class="node">
+      <span class="kind">Trigger</span>
+      <strong>Notices what changed</strong>
+      <span class="note">in one system: something new, moved or gone.</span>
+    </li>
+    <li class="node">
+      <span class="kind">Steps</span>
+      <strong>Shape it by your rules</strong>
+      <span class="note">what to carry over, what to leave out, how it reads.</span>
+    </li>
+    <li class="node">
+      <span class="kind">Action</span>
+      <strong>Applies it</strong>
+      <span class="note">to the other system: it creates, changes or removes.</span>
+    </li>
+  </ol>
+  <figcaption id="flow-caption">A flow: what the trigger notices passes through the steps to the action.</figcaption>
+</figure>
+
+<style>
+  .flow {
+    --edge: 3.5rem;
+    margin: 1.75rem 0 0;
+  }
+  .canvas {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--edge);
+    margin: 0;
+    padding: clamp(1.5rem, 4vw, 2.75rem);
+    list-style: none;
+    background-color: var(--cf-canvas-bg);
+    background-image: radial-gradient(var(--cf-canvas-dot) 1px, transparent 1.5px);
+    background-size: 1.25rem 1.25rem;
+    border: 1px solid var(--cf-line);
+    border-radius: var(--cf-radius-lg);
+  }
+  .node {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 0.3rem;
+    padding: 1rem 1.125rem 1.125rem;
+    background: var(--cf-node-bg);
+    border: 1px solid var(--cf-line-strong);
+    border-radius: var(--cf-radius-lg);
+    box-shadow: var(--cf-shadow-2);
+  }
+  .kind {
+    font: 600 0.6875rem/1.4 var(--sl-font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--cf-accent-text);
+  }
+  .node strong {
+    font-family: var(--site-font-heading);
+    font-size: 1.0625rem;
+    font-weight: 650;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    color: var(--cf-text);
+  }
+  .note {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    color: var(--cf-text-muted);
+  }
+  /* An edge from the node before: a line between two ports, and an arrowhead where it arrives. */
+  .node + .node::before,
+  .node + .node::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 100%;
+  }
+  .node + .node::before {
+    width: var(--edge);
+    height: 0.625rem;
+    margin-top: -0.3125rem;
+    background:
+      radial-gradient(circle at 0.3125rem 50%, var(--cf-node-bg) 0.15rem, var(--cf-edge) 0.2rem 0.3125rem, transparent 0.35rem),
+      linear-gradient(var(--cf-edge), var(--cf-edge)) center / 100% 0.125rem no-repeat;
+  }
+  .node + .node::after {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin: -0.25rem 0.125rem 0 0;
+    border: solid var(--cf-edge);
+    border-width: 0.125rem 0.125rem 0 0;
+    transform: rotate(45deg);
+  }
+  figcaption {
+    margin-top: 0.875rem;
+    font-size: var(--sl-text-sm);
+    color: var(--cf-text-muted);
+  }
+  @media (max-width: 46rem) {
+    .flow {
+      --edge: 2.5rem;
+    }
+    .canvas {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .node + .node::before,
+    .node + .node::after {
+      top: auto;
+      right: auto;
+      bottom: 100%;
+      left: 50%;
+    }
+    .node + .node::before {
+      width: 0.625rem;
+      height: var(--edge);
+      margin: 0 0 0 -0.3125rem;
+      background:
+        radial-gradient(circle at 50% 0.3125rem, var(--cf-node-bg) 0.15rem, var(--cf-edge) 0.2rem 0.3125rem, transparent 0.35rem),
+        linear-gradient(var(--cf-edge), var(--cf-edge)) center / 0.125rem 100% no-repeat;
+    }
+    .node + .node::after {
+      margin: 0 0 0.125rem -0.25rem;
+      transform: rotate(135deg);
+    }
+  }
+</style>

@@ -1,0 +1,28 @@
+{
+  "name": "cretflow-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pages": "node scripts/docs-pages.mjs",
+    "dev": "node scripts/docs-pages.mjs && node scripts/astro.mjs dev --host 127.0.0.1",
+    "build": "node scripts/docs-pages.mjs && node scripts/astro.mjs build --force",
+    "preview": "node scripts/astro.mjs preview --host 127.0.0.1",
+    "test": "node --test \"scripts/*.test.mjs\"",
+    "check": "node scripts/check-site.mjs"
+  },
+  "engines": {
+    "node": ">=24.22.0"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.3.1",
+    "@astrojs/starlight": "0.42.1",
+    "@fontsource-variable/manrope": "5.3.0",
+    "@fontsource-variable/source-sans-3": "5.3.0",
+    "astro": "7.4.7"
+  },
+  "overrides": {
+    "svgo": {
+      "css-what": "8.1.0"
+    }
+  }
+}

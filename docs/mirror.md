@@ -1,11 +1,9 @@
 # The calendar mirror
 
-The calendar mirror runs in the current development version, but it is not
-released yet. This page describes, in the words of the screens, what a mirror
-shows of each appointment, what CretFlow reads and writes, what it keeps, and
-where you see what it did, as the current development version does it: also
-when it holds back removals, pauses, falls behind or is deleted, and what it
-does with changes you make in Google.
+This page describes, in the words of the screens, what a mirror shows of each
+appointment, what CretFlow reads and writes, what it keeps, and where you see
+what it did: also when it holds back removals, pauses, falls behind or is
+deleted, and what it does with changes you make in Google.
 
 ## What a mirror shows
 
@@ -88,7 +86,7 @@ the title is "Busy" here too.
 ## What CretFlow reads
 
 CretFlow reads the changes of the default calendar of the Microsoft 365
-account, as the current development version reads them:
+account:
 
 - Only the default calendar: appointments in its other calendars are never
   read. An appointment moved to another folder of the mailbox keeps its mirror.

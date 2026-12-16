@@ -1,0 +1,9 @@
+---
+// The start of CretFlow in a few commands, for the documented release.
+import { Code } from "@astrojs/starlight/components";
+
+import { version } from "../../site.mjs";
+import { startCommands } from "../start-commands.mjs";
+---
+
+<Code code={startCommands.join("\n")} lang="sh" title={`Start CretFlow ${version}`} />
