@@ -162,6 +162,11 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
   written straight into JSX: text between tags and strings in attributes a
   user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
+- A text of the wizard that a page in `docs/` quotes, as a label in bold or
+  as a sentence between quotation marks, changes on both sides at once:
+  `src/screens/connections/guide.test.ts` compares the setup guides and
+  `docs/connections.md` with the catalogue, as the connectors' setup guide
+  tests compare the troubleshooting tables with the resource files.
 - The shell asks `GET /api/session` first. Without a session (401) it asks
   `GET /api/setup`: while no owner exists (204) every page shows the
   first-start screen, afterwards (404) the sign-in screen; nothing of the
@@ -521,7 +526,12 @@ endpoints under `/api/connections`.
 - `IAuthorizationProfile.ExplainError` takes the `ProviderErrorStage`
   (`Redirect`, `Redemption`, `Refresh`) at which the provider refused, since
   one error value, such as `invalid_grant`, means another thing at each
-  stage; a pending authorization stores the stage of its failure.
+  stage; a pending authorization stores the stage of its failure. The
+  explanation, the action and the section of the setup guide are worked out
+  from the stored codes and the stage each time an outcome or an attention
+  item is read. None of them is stored, so a reworded text or a renamed
+  section also reaches what was recorded earlier;
+  `Microsoft365AuthorizationTests` searches the data files for an anchor.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`

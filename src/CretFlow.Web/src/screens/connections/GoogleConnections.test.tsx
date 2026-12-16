@@ -570,7 +570,7 @@ describe('Google sign-in', () => {
 
     // Assert
     expect(button(dialog(), 'Copy details')).toBeDefined();
-    expect(dialog().textContent).not.toContain('Copy for IT');
+    expect(dialog().textContent).not.toContain('Copy for the administrator');
   });
 
   it('landing_GoogleRefused_LinksToTheGoogleGuideSection', async () => {
@@ -629,7 +629,7 @@ describe('Calendar step', () => {
     await click(button(dialog(), 'Create'));
 
     // Assert
-    expect(defaultName).toBe('Clients');
+    expect(defaultName).toBe('CretFlow');
     expect(calls(createKey)).toEqual([{ name: 'Contoso' }]);
     expect(calls(targetKey)).toHaveLength(0);
     expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Contoso.');
@@ -677,7 +677,7 @@ describe('Calendar step', () => {
 
   it('created_EnterInTheNameField_CreatesWithTheKeyboard', async () => {
     // Arrange
-    serveCalendarStep(google(), [], { [createKey]: { status: 201, body: { id: 'calendar-clients-2', name: 'Clients' } } });
+    serveCalendarStep(google(), [], { [createKey]: (body) => ({ status: 201, body: { id: 'calendar-cretflow-2', name: (body as { name: string }).name } }) });
     await renderAt(landing);
     const name = field(dialog(), 'Name of the new calendar');
 
@@ -686,8 +686,8 @@ describe('Calendar step', () => {
     await key(name, 'Enter');
 
     // Assert
-    expect(calls(createKey)).toEqual([{ name: 'Clients' }]);
-    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar Clients.');
+    expect(calls(createKey)).toEqual([{ name: 'CretFlow' }]);
+    expect(dialog().textContent).toContain('CretFlow writes mirrored events to the calendar CretFlow.');
   });
 
   it('skip_LeavesTheConnectionWithoutATargetAndTheRowOffersChooseCalendar', async () => {

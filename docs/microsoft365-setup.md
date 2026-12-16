@@ -3,8 +3,8 @@
 CretFlow reads a Microsoft 365 calendar through an app registration that you
 create yourself, in the tenant of the account whose calendar it reads. This
 page walks through that registration in the Microsoft Entra admin center and
-through the wizard in CretFlow. It also says what to ask the client's IT when
-the tenant does not let you do it yourself.
+through the wizard in CretFlow. It also says what to ask the tenant's
+administrator when the tenant does not let you do it yourself.
 
 The texts in **bold** are the labels you see on the screen. The wizard in
 CretFlow shows the same values as this page, filled in for your instance:
@@ -45,7 +45,7 @@ the permissions for your instance, with a **Copy** button. The wizard is under
 1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com)
    with your account in the tenant.
 2. If your account sees more than one tenant, use the **Settings** icon in the
-   top menu to switch to the client's tenant.
+   top menu to switch to the tenant that your account belongs to.
 3. Browse to **Entra ID** > **App registrations** and select **New
    registration**.
 4. Enter a **Name** you will recognize, for example `CretFlow`. People in the
@@ -66,8 +66,9 @@ CretFlow accepts the tenant only as a GUID. A domain name such as
 refused.
 
 If **New registration** is missing or refused, the tenant does not let users
-register apps. Ask the client's IT to create the registration for you
-([What to ask the client's IT](#what-to-ask-the-clients-it)).
+register apps. Ask an administrator of the tenant to create the
+registration for you
+([What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator)).
 
 ## Shapes
 
@@ -189,8 +190,9 @@ administrator's consent: you consent to them yourself on Microsoft's consent
 screen at the first sign-in. A tenant can still require an administrator, for
 example when users may not consent to apps at all. The sign-in then fails with
 `AADSTS65001`, `AADSTS90094` or `AADSTS90095`, and
-[What to ask the client's IT](#what-to-ask-the-clients-it) says what to ask
-for. You do not need **Grant admin consent**; only an administrator can use it.
+[What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator)
+says what to ask for. You do not need **Grant admin consent**; only an
+administrator can use it.
 
 ## Secret
 
@@ -271,11 +273,12 @@ If Microsoft refuses the sign-in, the wizard shows **Microsoft refused the
 sign-in** with the code, what it means and what to do, and a link to the part
 of this page that helps. [Troubleshooting](#troubleshooting) lists every code.
 
-## What to ask the client's IT
+## What to ask the tenant's administrator
 
-Many tenants let a user do all of the above. Some do not. Then the client's IT
-has to do part of it, and the wizard's **What to ask the client's IT** lists
-the same four requests as below:
+Many tenants let a user do all of the above. Some do not. Then an
+administrator of the tenant has to do part of it, and the wizard's
+**What to ask the tenant's administrator** lists the same four requests as
+below:
 
 - **An app registration created by an admin**, where users may not register
   apps. They create it as described under [Registration](#registration),
@@ -294,8 +297,8 @@ the same four requests as below:
   app also needs admin consent.
 
 Send the redirect URI and the permissions from the wizard with your request.
-After a refused sign-in, the wizard's **Copy for IT** button copies the code,
-its explanation, what to do and the permissions in one line.
+After a refused sign-in, the wizard's **Copy for the administrator** button
+copies the code, its explanation, what to do and the permissions in one line.
 
 You can send this message as it is. Replace the redirect URI with the one the
 wizard shows and remove the requests you do not need:
@@ -379,7 +382,7 @@ The reasons CretFlow shows:
 | **Grant rejected** | Re-authorize. |
 | **Permission missing** | Re-authorize and accept every permission on the consent screen. |
 | **App registration refused** | Update the secret ([Replace the secret](#replace-the-secret)), or re-authorize with corrected app details. |
-| **Blocked by a policy** | Ask the client's IT ([What to ask the client's IT](#what-to-ask-the-clients-it)). |
+| **Blocked by a policy** | Ask an administrator of the tenant ([What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator)). |
 | **Stored keys unreadable** | Start CretFlow with the key ring that belongs to its database ([Started without the right key ring](backup-and-restore.md#started-without-the-right-key-ring)), or re-authorize. |
 
 ## Troubleshooting
@@ -396,11 +399,11 @@ helps. The code is an `AADSTS` number, or an OAuth error value such as
 | `AADSTS700025` | The app registration is a public client, but CretFlow sent a client secret. | Choose "Mobile and desktop" in CretFlow, or register the Web platform for the app. | [Shapes](#shapes) |
 | `AADSTS7000218` | The app registration needs a client secret, but CretFlow sent none. | Choose "Web" in CretFlow and enter a client secret, or register the "Mobile and desktop" platform for the app. | [Shapes](#shapes) |
 | `AADSTS7000215`, `AADSTS7000222` | The client secret is wrong or has expired. | Create a new client secret in the app registration and replace it in CretFlow. | [Secret](#secret) |
-| `AADSTS65001`, `AADSTS90094`, `AADSTS90095` | An administrator of the tenant must approve the permissions CretFlow asks for. | Ask the tenant's IT to grant consent for the app registration, then sign in again. | [What to ask the client's IT](#what-to-ask-the-clients-it) |
+| `AADSTS65001`, `AADSTS90094`, `AADSTS90095` | An administrator of the tenant must approve the permissions CretFlow asks for. | Ask an administrator of the tenant to grant consent for the app registration, then sign in again. | [What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator) |
 | `AADSTS65004`, `access_denied` | The permissions were not accepted at the sign-in. | Sign in again and accept the permissions CretFlow asks for. | [Permissions](#permissions) |
-| `AADSTS53003`, `AADSTS53000`, `AADSTS53001` | A Conditional Access policy of the tenant blocked the sign-in, for example from a device the tenant does not manage. | Ask the tenant's IT which policy applies and whether CretFlow can be allowed. | [What to ask the client's IT](#what-to-ask-the-clients-it) |
-| `AADSTS50020` | The account you signed in with is not in this tenant. | Sign in with the account the client gave you in this tenant. | [Registration](#registration) |
-| `AADSTS50105` | The tenant requires users to be assigned to the app before they can sign in. | Ask the tenant's IT to assign your account to the app registration. | [What to ask the client's IT](#what-to-ask-the-clients-it) |
+| `AADSTS53003`, `AADSTS53000`, `AADSTS53001` | A Conditional Access policy of the tenant blocked the sign-in, for example from a device the tenant does not manage. | Ask an administrator of the tenant which policy applies and whether CretFlow can be allowed. | [What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator) |
+| `AADSTS50020` | The account you signed in with is not in this tenant. | Sign in with your account in this tenant. | [Registration](#registration) |
+| `AADSTS50105` | The tenant requires users to be assigned to the app before they can sign in. | Ask an administrator of the tenant to assign your account to the app registration. | [What to ask the tenant's administrator](#what-to-ask-the-tenants-administrator) |
 | `AADSTS54005`; `invalid_grant` at a sign-in | The sign-in code expired or was already used. Codes last about a minute. | Sign in again. | |
 | `AADSTS700082`, `AADSTS50173`, `AADSTS70043`; `invalid_grant` later, when CretFlow renews its access | The authorization expired or was revoked, for example after a period without use, a password reset or a sign-in frequency policy. | Re-authorize the connection. | [Re-authorization](#re-authorization) |
 | `AADSTS50076`, `AADSTS50079` | The tenant requires multifactor authentication for this sign-in. | Re-authorize the connection and complete the multifactor authentication. | [Re-authorization](#re-authorization) |

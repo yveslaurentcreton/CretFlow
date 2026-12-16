@@ -294,7 +294,7 @@ What each scope allows, as the wizard says it:
 | `openid` | Sign the user in. |
 | `email` | Show which account is connected. |
 
-A dedicated calendar keeps client meetings apart from your own. With the
+A dedicated calendar keeps mirrored events apart from your own. With the
 second choice, the wizard marks your main calendar as "Primary calendar · not
 recommended as a mirror target".
 
@@ -327,7 +327,7 @@ With the project and the client done:
 3. In step **App details**, the banner **Consent screen first.** comes first.
    Enter:
    - **Connection name**: a name you will recognize in flows and activity,
-     for example `Personal Google`;
+     for example `My Google`;
    - **Client ID** and **Client secret** from the dialog **OAuth client
      created**;
    - **Calendar access**: the choice of [Calendar access](#calendar-access).
@@ -353,10 +353,10 @@ With the project and the client done:
      once and does not keep it.
 7. Step **Calendar** chooses the target calendar:
    - **Let CretFlow create its own calendar**: enter the **Name of the new
-     calendar** (**Clients** is filled in; `Contoso` or `Fabrikam` work as
+     calendar** (**CretFlow** is filled in; `Contoso` or `Fabrikam` work as
      well) and select **Create**. CretFlow creates the calendar in your
      account and makes it the target in the same step; the step then says
-     "CretFlow writes mirrored events to the calendar Clients." There is
+     "CretFlow writes mirrored events to the calendar CretFlow." There is
      nothing more to confirm. When CretFlow already created calendars in this
      account, for example for an earlier connection, the step lists them under
      **Calendars CretFlow created** instead: pick one and select **Use this

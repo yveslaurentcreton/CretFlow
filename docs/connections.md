@@ -12,12 +12,12 @@ encrypted, with the key ring in `/keys`
 
 ## The two providers
 
-- **Microsoft 365**: a work account in a client's tenant, for example
-  `alex@contoso.example.com`. CretFlow reads its default calendar, as the
-  source of a mirror. You need an app registration in that tenant;
+- **Microsoft 365**: a work or school account in a Microsoft 365 tenant, for
+  example `alex@contoso.example.com`. CretFlow reads its default calendar, as
+  the source of a mirror. You need an app registration in that tenant;
   [Setting up Microsoft 365](microsoft365-setup.md) walks through it, and
-  says what to ask the client's IT when the tenant does not let you do it
-  yourself.
+  says what to ask the tenant's administrator when the tenant does not let
+  you do it yourself.
 - **Google Calendar**: your own Google account, for example
   `alex.example@example.com`, the target that CretFlow writes a calendar to.
   You need an OAuth client of type "Web application" in a Google Cloud project
@@ -81,7 +81,7 @@ Google project in Testing; the attention list then says so.
 
 A Google row shows, below its name, "Google Calendar", the calendar access
 (`calendar.app.created` or `calendar.events.owned`) and the target calendar,
-for example "target Clients". The account column shows the Google account and
+for example "target CretFlow". The account column shows the Google account and
 "Google account". A connected row without a target says "no target calendar
 yet" and has **Choose calendar** as its button. When Google limited the
 access in time, the state column also shows "Access granted until" with the
@@ -102,7 +102,7 @@ The wizard's step **Calendar** chooses the calendar CretFlow writes mirrored
 events to:
 
 - with **Let CretFlow create its own calendar**, you enter the **Name of the
-  new calendar** (**Clients** by default) and select **Create**. CretFlow
+  new calendar** (**CretFlow** by default) and select **Create**. CretFlow
   creates the calendar in your Google account and makes it the target at
   once;
 - with **Use a calendar I already own**, you pick one under **Calendars you
