@@ -1,8 +1,10 @@
 # CretFlow documentation
 
-CretFlow is in early development. These pages describe what the current
-development version does. Pages for parts that do not exist yet hold only a
-heading.
+CretFlow is in early development. These pages describe the version they are
+published with. At the tag of a release and on the
+[documentation site](https://yveslaurentcreton.github.io/CretFlow/), which
+has navigation and search, that is the release; on the `main` branch it is
+the code as it stands.
 
 ## Run CretFlow
 
@@ -33,5 +35,3 @@ heading.
   states, and the flow page with "Run now".
 - [The calendar mirror](mirror.md): what a mirror shows, what CretFlow reads,
   writes and keeps, and the Activity screen.
-
-These pages are also published as a site, with navigation and search: <https://yveslaurentcreton.github.io/CretFlow/>.
