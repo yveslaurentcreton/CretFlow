@@ -254,6 +254,25 @@ describe("generate", () => {
     assert.match(readFileSync(join(repository.outputDirectory, "mirror.md"), "utf8"), /^title: "The mirror flow"$/m);
   });
 
+  test("keeps the front matter whole whatever the title holds: a colon, quotation marks, a backslash, a hash", () => {
+    const title = 'Setup: the "first" start, C# and a \\ in it: done';
+    const repository = repositoryWith({ ...PAGES, "docs/installation.md": `# ${title.replace("\\", "\\\\")}\n\nStart it.\n` });
+
+    generate({ ...repository, ...SITE });
+
+    const lines = readFileSync(join(repository.outputDirectory, "installation.md"), "utf8").split("\n");
+    assert.deepEqual(lines.slice(0, 6), [
+      "---",
+      "# Generated from docs/installation.md by scripts/docs-pages.mjs. Edit that file, not this one.",
+      'title: "Setup: the \\"first\\" start, C# and a \\\\ in it: done"',
+      'slug: "installation"',
+      'editUrl: "https://git.example.com/contoso/cretflow/edit/main/docs/installation.md"',
+      "---",
+    ]);
+    // A double-quoted scalar of YAML reads these escapes as JSON does.
+    assert.equal(JSON.parse(lines[2].slice("title: ".length)), title);
+  });
+
   test("writes one page for each entry of the index and returns the navigation", () => {
     const repository = repositoryWith(PAGES);
 
