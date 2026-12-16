@@ -251,11 +251,15 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   and **About**. A row of a section is a `set-row`: its name (`lbl`) beside
   what it shows or does (`ctl`), and below 760 px above it. "Back up now"
   calls `backUpNow` (`src/api/settings.ts`). Its result stands in a
-  `role="status"` region that is on the page from the start, so that it is
-  announced; a failure is a `role="alert"`. While a backup is written the
+  `role="status"` region that is on the page from the start and is never
+  hidden while empty (no `display: none`), so that it is announced; a failure
+  is a `role="alert"`. The unit tests apply no style sheet, so the end-to-end
+  test asks for the empty region. While a backup is written the
   button is `aria-disabled` and ignores a click, so the focus stays on it. A
   500 means that CretFlow could not write the backup and logged why; any other
-  answer without a backup, or none, that the backup is not confirmed. The link
+  answer without a backup, or none, that the backup is not confirmed. The body
+  of an answer without a backup is read without waiting for it: a browser
+  keeps a request unfinished while the body of its answer is unread. The link
   to "Backup and restore" is built with `useDocsBase` and `guideUrl`
   (`src/app/docs.ts`), like the wizard's guide links. The section has no `dl`:
   the end-to-end test reads the version as the page's only definition, and

@@ -57,6 +57,8 @@ test('Settings shows the image version, and "Back up now" writes a backup', asyn
   // In the same session, since each sign-in counts against the attempts allowed per minute. The backup is written
   // by the image's own user into its data volume, and the page names the file.
   const backups = page.getByRole('region', { name: 'Backups' });
+  // The status region is known to assistive technology before the result arrives, so that the result is announced.
+  await expect(backups.getByRole('status')).toHaveText('');
   await backups.getByRole('button', { name: 'Back up now' }).click();
   await expect(backups.getByRole('status')).toHaveText(/^Backup cretflow-manual-\d{8}T\d{9}Z\.db written at \d\d:\d\d\.$/);
   await expect(backups.getByRole('alert')).toHaveCount(0);
