@@ -27,7 +27,7 @@ CretFlow is a self-hosted automation tool: it runs flows between the systems you
 
 ## What it does today
 
-The first flow is a [calendar mirror](https://yveslaurentcreton.github.io/CretFlow/mirror/): it mirrors the calendar of a Microsoft 365 account into a Google calendar. Appointments in the window you set become events there, and a later change or cancellation follows. A mirror carries no attendees, so nobody is notified, and your own events in that calendar are left alone.
+The first flow is a [calendar mirror](https://yveslaurentcreton.github.io/CretFlow/mirror/): it mirrors the default calendar of a Microsoft 365 account into a Google calendar. Appointments in the window you set become events there, and a later change or cancellation follows. A mirror carries no attendees, so nobody is notified, and your own events in that calendar are left alone.
 
 CretFlow is in early development. Planned, and not there yet: a canvas that shows each flow and each of its runs, and more building blocks to make flows from.
 

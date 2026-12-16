@@ -12,6 +12,8 @@
 //   - The links to the site in the repository's own Markdown (the files at
 //     the repository root and the index of docs/) resolve in the same way;
 //     the link check of the repository leaves addresses with a scheme alone.
+//     The changelog is left out: it records what was, and is not rewritten
+//     when a page moves.
 //
 // It reads the pages and the style sheets. It does not read what a script
 // loads while it runs.
@@ -217,10 +219,10 @@ export function checkSite({ directory, origin, base, pages, linking = [] }) {
   return problems;
 }
 
-/** The Markdown files at the root of a repository and the index of its docs/, as { name, text }. */
+/** The Markdown files at the root of a repository, without its changelog, and the index of its docs/, as { name, text }. */
 function linkingFilesOf(root) {
   const names = readdirSync(root)
-    .filter((name) => name.toLowerCase().endsWith(".md") && statSync(join(root, name)).isFile())
+    .filter((name) => name.toLowerCase().endsWith(".md") && name !== "CHANGELOG.md" && statSync(join(root, name)).isFile())
     .sort();
   return [...names, "docs/README.md"].map((name) => ({ name, text: readFileSync(join(root, ...name.split("/")), "utf8") }));
 }

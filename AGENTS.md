@@ -184,7 +184,7 @@ npm run preview    # serve the build at the same address
   resolves, with its anchor, starts with the base path and ends with a slash
   for a page; and no page or style sheet loads anything from another host. It
   also resolves the links to the site in the Markdown files at the repository
-  root and in `docs/README.md`.
+  root, except the changelog, and in `docs/README.md`.
 - `site.mjs` is the one place for the site's address, the repository's
   address and the documented version, which it reads from
   `.release-please-manifest.json`. No version is typed into the site.
@@ -197,9 +197,10 @@ npm run preview    # serve the build at the same address
 - The colours are the design tokens of the frontend, read from
   `src/CretFlow.Web/src/styles/tokens.css` (`src/styles/custom.css`). Manrope
   and Source Sans 3 are served by the site, with their licence texts in
-  `public/fonts/`. `public/favicon.svg` is a copy of the frontend's; keep the
-  two equal. `src/assets/mark-light.svg` and `mark-dark.svg` are the same mark
-  without its tile, for the header and the README.
+  `public/fonts/`. `public/favicon.svg` is a copy of the frontend's;
+  `scripts/mark.test.mjs` fails when the two differ. `src/assets/mark-light.svg`
+  and `mark-dark.svg` are the same mark without its tile, for the header and
+  the README.
 - A page loads nothing from another host: no font, script, style sheet or
   image, no analytics and no cookie. Astro's own usage statistics are off: the
   scripts of `package.json` start Astro through `scripts/astro.mjs`, which

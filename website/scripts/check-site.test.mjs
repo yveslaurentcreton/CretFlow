@@ -237,6 +237,14 @@ describe("the program", () => {
     assert.match(result.stdout, lineOf("check-site: 3 problems in 3 pages, 1 style sheet and 2 files of the repository."));
   });
 
+  test("leaves the changelog alone, which records addresses as they were", () => {
+    const root = repositoryWith();
+    write(root, { "CHANGELOG.md": moved("* add [a page](https://docs.example.com/CretFlow/moved-since/)\n") });
+    const result = run(root);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, lineOf("check-site: no problem in 4 pages, 1 style sheet and 2 files of the repository."));
+  });
+
   test("fails with status 2 when there is no build", () => {
     const root = mkdtempSync(join(tmpdir(), "check-site-nothing-"));
     directories.push(root);
