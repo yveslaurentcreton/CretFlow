@@ -127,8 +127,8 @@ public sealed class GuardTests : IDisposable
         var before = await _world.FlowAsync(flowId);
 
         // Act
-        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}");
-        using var unknown = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{Guid.NewGuid()}/held-removals/{choice}");
+        using var response = await HeldRemovalsApi.SendAsync(browser, flowId, choice, []);
+        using var unknown = await HeldRemovalsApi.SendAsync(browser, Guid.NewGuid(), choice, []);
 
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
@@ -197,7 +197,7 @@ public sealed class GuardTests : IDisposable
         await _world.RunAsync(flowId);
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
         Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
-        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove"));
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[60..]);
         var requests = _world.Target.Requests.Count;
 
@@ -227,7 +227,7 @@ public sealed class GuardTests : IDisposable
         await _world.RunAsync(flowId);
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
         await _world.RunAsync(flowId);
-        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove"));
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[40..]);
 
         // Act
@@ -367,7 +367,7 @@ public sealed class GuardTests : IDisposable
             stillOwed.Select(retry => (retry.SourceKey, retry.Attempts, retry.NextAttemptAt)).OrderBy(retry => retry.SourceKey, StringComparer.Ordinal));
 
         // "Remove them": the next run reads the retries again and removes the 30 mirrors.
-        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove"));
         Assert.Equal(RunOutcome.Succeeded, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
         Assert.Empty(await _world.LinksAsync(flowId));
         Assert.Empty(await _world.RetryItemsAsync(flowId));
