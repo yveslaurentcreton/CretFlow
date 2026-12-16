@@ -317,7 +317,15 @@ export function HeldRemovalsDialog({ flowId, flowName, choice, later = null, ope
                   {t('attention.held.cancel')}
                 </button>
                 {read.kind === 'ready' && !listed ? null : (
-                  <button type="button" className={remove ? 'btn danger' : 'btn primary'} onClick={(event) => void confirm(event)} disabled={read.kind !== 'ready' || checking}>
+                  // While its request is on its way the button is marked unavailable rather than disabled: a disabled
+                  // button would give the focus away to the page behind the dialog. confirm ignores the clicks.
+                  <button
+                    type="button"
+                    className={remove ? 'btn danger' : 'btn primary'}
+                    onClick={(event) => void confirm(event)}
+                    disabled={read.kind !== 'ready'}
+                    aria-disabled={checking ? true : undefined}
+                  >
                     {checking ? <span className="spin" aria-hidden="true" /> : remove ? <Icon name="trash" size="sm" /> : null}
                     {read.kind === 'ready' ? t(remove ? 'attention.held.removeConfirm' : 'attention.held.keepConfirm', { count }) : t(actionTitle(choice))}
                   </button>

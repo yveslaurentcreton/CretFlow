@@ -1072,6 +1072,33 @@ describe('Attention actions', () => {
     expect(calls(`POST /api/flows/${contosoFlow}/held-removals/remove`)).toBe(1);
   });
 
+  it('keepHeld_WhileTheRequestIsOnItsWay_TheConfirmationKeepsTheFocusAndIsMarkedUnavailable', async () => {
+    // Arrange: the confirmation is chosen with the keyboard, and the server has not answered yet. A button that is
+    // disabled gives its focus away to the page behind the dialog in a browser.
+    let answer: (value: Answer) => void = () => undefined;
+    server({
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    const confirm = button(dialog(), 'Keep 5 events');
+    confirm.focus();
+
+    // Act
+    await click(confirm);
+    await click(confirm);
+
+    // Assert
+    expect(calls(`POST /api/flows/${contosoFlow}/held-removals/keep`)).toBe(1);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(confirm);
+    expect({ disabled: (confirm as HTMLButtonElement).disabled, unavailable: confirm.getAttribute('aria-disabled') }).toEqual({ disabled: false, unavailable: 'true' });
+    await act(async () => answer({ status: 204 }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('keepHeld_ServerAnswersThatOtherEventsAreHeldAndTheItemIsResolvedSince_SaysSoInTheDialog', async () => {
     // Arrange
     let items = [held];
