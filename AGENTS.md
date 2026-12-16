@@ -216,7 +216,11 @@ runs).
 - Packages are limited to `astro`, `@astrojs/starlight`,
   `@astrojs/markdown-remark` and the two `@fontsource-variable` fonts, at
   exact versions. The scripts use Node.js alone. Discuss any other package
-  before adding it.
+  before adding it. `npm audit` reports no known advisory for the tree that
+  the lock file pins; keep it so when a version changes. The `overrides` of
+  `package.json` give `svgo`, which Astro brings in, `css-what` 8.1.0: the
+  versions that `svgo` asks for have known advisories, and no release of
+  `svgo` accepts one that has none. Remove the override when one does.
 - A build prints three warnings that are expected: the content store was
   cleared (the build always renders anew, since Astro's cache does not notice
   a change of the site's options), the collection `i18n` is empty (the site
