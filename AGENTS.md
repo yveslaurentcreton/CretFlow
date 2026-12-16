@@ -241,8 +241,14 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   remove; right before it sends it reads the item again and, when the held links
   changed, shows the new ones and sends nothing). The request names the links
   the dialog listed (`heldLinkIds`, S-055); the dialog stays open until the
-  answer, and a `409` `heldRemovalsChanged` is shown as a changed set: it
-  reads once more and asks again, and the lists read again when it closes. An item resolved on the screen stays in place as resolved; any other 409
+  answer, with its confirmation marked unavailable (not disabled, so it keeps
+  the focus). A `409` `heldRemovalsChanged` is shown as a changed set: it
+  reads once more and asks again, and the lists read again when it closes. A
+  `409` `runInProgress` is said in the dialog with the text the screens use for
+  that refusal, and the dialog keeps its events, its tick and the focus, to be
+  confirmed again once the run has ended (`heldRefusalOf`). A dialog closed
+  while its request is on its way leaves either refusal to the screen behind
+  it. An item resolved on the screen stays in place as resolved; any other 409
   reloads the list and either marks it resolved or says why nothing changed.
   An open item can always be answered (S-054): for a flow that is disabled or
   paused for another reason (`laterOf`) the item and the dialog say that the
@@ -788,7 +794,8 @@ catalogue and the endpoints.
   that became due less than one interval ago waits for its run first
   (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
   (`TryHold`, which shows no progress) while it looks at it, so no run, delete
-  or removal meets a marker write; a delete then answers `409 runInProgress`. `StopMarker` keeps the stop marker on the Google target calendar
+  or removal meets a marker write; a delete then answers `409 runInProgress`,
+  and an answer to held removals waits for the hold. `StopMarker` keeps the stop marker on the Google target calendar
   (REQ-078): one all-day, transparent event for today in the calendar's time
   zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
   attendees, tagged `MirrorTags.ForMarker`, id
@@ -961,10 +968,18 @@ catalogue and the endpoints.
   links marked held now (as a set; an unknown id or another flow's link is
   never among them) the answer is `409` `heldRemovalsChanged` and nothing
   changes. The marks are compared, not the item's version: a run that applies
-  or retires a held link changes the set without touching the item. The answer
-  is always saved under the flow's version (`IFlowRepository.MarkChanged`),
-  which the end of every run advances, so a run that holds other links between
-  the answer's read and its save makes it lose and compare again. A request
+  or retires a held link changes the set without touching the item. An answer
+  does not cross a run: it claims the flow in `RunProgress` (`TryHold`, under
+  the instance lease) for its read, its comparison and its save, so no run
+  starts meanwhile, and while a run of the flow is under way it is refused with
+  `409` `runInProgress` and changes nothing, since a run writes the links it
+  applies in saves of its own. A hold that is not a run (the stop-marker check,
+  another answer, a deletion that starts) makes it wait (`RunProgress.Holder`,
+  at most `ResolveHeldRemovals.MaximumWait`), and the claim is released however
+  the answer ends. The answer is still saved under the flow's version
+  (`IFlowRepository.MarkChanged`), so marks that a run's end writes without this
+  instance's claim, as around a handover of the lease, make it lose and compare
+  again. A request
   without the ids, or with more than 20,000, is `400` at `linkIds`; the two
   endpoints read up to 1 MB (`HeldRemovalsEndpoints.MaximumRequestBodySize`),
   since a whole window can be held. A flow paused for them is resumed and due now, an active
