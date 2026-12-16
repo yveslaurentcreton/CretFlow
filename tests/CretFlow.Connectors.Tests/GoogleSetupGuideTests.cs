@@ -7,7 +7,8 @@ namespace CretFlow.Connectors.Tests;
 // The setup guide (docs/google-setup.md, S-018) against the code that links to it and quotes it: every section the
 // error catalogue and the wizard point to is a heading of the guide, its troubleshooting table lists every error value
 // of the catalogue with the explanation and the action the screen shows, and the scopes, their meanings, the client
-// type, the redirect URIs and the reasons for a refused public redirect are the ones the setup facts give. A new code,
+// type, the redirect URIs and the reasons for a refused public redirect are the ones the setup facts give, as are the
+// refusal of a client id of another kind and the action for an account the connection cannot use (S-053). A new code,
 // section or text fails here until the guide has it.
 public sealed partial class GoogleSetupGuideTests
 {
@@ -140,6 +141,59 @@ public sealed partial class GoogleSetupGuideTests
         {
             Assert.True(publicRedirect.Allowed);
         }
+    }
+
+    // S-053: the action for an account the connection cannot use is Google's own, and names no tenant; the table of
+    // CretFlow's own messages gives it as the wizard shows it. The API's tests hold the message of the same row.
+    [Fact]
+    public void MessagesFromCretFlowItself_AnAccountTheConnectionCannotUse_HasTheActionTheWizardShows()
+    {
+        // Act
+        var rows = RowsUnder(Guide.Value, "### Messages from CretFlow itself");
+
+        // Assert
+        Assert.Contains(rows, cells => cells.Length == 2 && cells[1] == Profile.AccountRejectedAction);
+        Assert.DoesNotContain("tenant", Profile.AccountRejectedAction, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // S-053: what the wizard says to a client ID of another kind, as the guide quotes it under Client.
+    [Fact]
+    public void Guide_ClientIdThatIsNotAGoogleClientId_QuotesTheRefusalTheWizardShows()
+    {
+        // Arrange
+        var settings = new ProviderSettings { ClientId = "000000000000-example", CalendarAccess = CalendarAccess.Created, RedirectChoice = RedirectChoice.Localhost };
+
+        // Act
+        var validation = Profile.ValidateSettings(new ProviderSettingsCandidate(settings, HasSecret: true, SecretExpiresOn: null, new Uri("https://cretflow.example.com")));
+
+        // Assert
+        var error = Assert.Single(Assert.IsType<ProviderSettingsValidation.Invalid>(validation).Errors);
+        Assert.Equal(ProviderSettingsFields.ClientId, error.Field);
+        Assert.Contains($"\"{error.Message}\"", Prose.Value, StringComparison.Ordinal);
+    }
+
+    // S-053: the application type, as the guide quotes the wizard's panel under Client.
+    [Fact]
+    public void Guide_ClientType_IsQuotedAsTheWizardShowsIt()
+    {
+        // Act
+        var facts = Profile.GetSetupFacts(new Uri("https://cretflow.example.com"));
+
+        // Assert
+        Assert.Contains($"**: \"{facts.ClientType}\".", Prose.Value, StringComparison.Ordinal);
+    }
+
+    // The cells of each row of the first table under the heading, without its header and separator.
+    private static List<string[]> RowsUnder(string guide, string heading)
+    {
+        var lines = guide.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        var start = lines.FindIndex(line => line == heading);
+        Assert.True(start >= 0, $"{GuidePath} has no heading \"{heading}\".");
+        return [.. lines.Skip(start + 1)
+            .SkipWhile(line => !line.StartsWith('|'))
+            .TakeWhile(line => line.StartsWith('|'))
+            .Skip(2)
+            .Select(row => row.Split('|', StringSplitOptions.TrimEntries)[1..^1])];
     }
 
     // The rows of the table under the heading "Troubleshooting", without its header and separator.

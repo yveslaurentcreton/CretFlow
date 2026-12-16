@@ -26,7 +26,7 @@ URL (`CRETFLOW_PUBLIC_URL`):
 | Your public URL | Shape | In the wizard |
 | --- | --- | --- |
 | HTTPS, such as `https://cretflow.example.com` | Web, with a client secret | **Web platform with a client secret** |
-| `http://localhost:8080` (CretFlow only on this machine) | either; Web needs a secret, Mobile and desktop does not | either |
+| `http://localhost:8080` (CretFlow only on this machine) | either; Web needs a secret, Mobile and desktop does not | **Mobile and desktop platform, no secret** (preselected) or **Web platform with a client secret** |
 | `http` on another host, such as `http://cretflow.home.arpa` | Mobile and desktop, without a secret | **Mobile and desktop platform, no secret** |
 
 [Shapes](#shapes) explains the difference. Two things are never used:
@@ -90,7 +90,9 @@ proves it is your app. CretFlow supports two shapes:
 
 When CretFlow has an HTTPS host name, use Web: the sign-in finishes by
 itself. A Web registration has a secret that expires; CretFlow warns you 30
-days before ([Secret](#secret)).
+days before ([Secret](#secret)). When CretFlow runs at `http://localhost`,
+Mobile and desktop finishes by itself as well, without a secret to renew: the
+wizard preselects it there, and Web is one click away.
 
 The wizard offers only the shapes that work with your public URL. A shape that
 does not shows "Not available:" with the reason, for example: "Microsoft

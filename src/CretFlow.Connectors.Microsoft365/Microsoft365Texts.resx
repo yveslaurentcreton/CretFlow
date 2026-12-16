@@ -42,4 +42,7 @@
   <data name="Settings.RedirectFollowsShape" xml:space="preserve">
     <value>A Web registration uses the public redirect and a Mobile and desktop registration the localhost redirect.</value>
   </data>
+  <data name="AccountRejected.Action" xml:space="preserve">
+    <value>Sign in with an account of the tenant you entered.</value>
+  </data>
 </root>

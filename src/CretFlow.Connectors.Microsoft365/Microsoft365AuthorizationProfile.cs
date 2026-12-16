@@ -100,6 +100,9 @@ public sealed class Microsoft365AuthorizationProfile : IAuthorizationProfile
 
     public ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage) => Microsoft365ErrorCatalogue.Explain(providerError, stage);
 
+    // The usual rejection is an account of another tenant than the connection's, such as a personal Microsoft account.
+    public string AccountRejectedAction => Microsoft365Texts.Get("AccountRejected.Action");
+
     // What the owner needs to register the app, from the same rules as the requests, so the two cannot disagree. The
     // calendar permission comes first: it is the one the owner chooses; the others every connection needs.
     public Microsoft365SetupFacts GetSetupFacts(Uri publicUrl)

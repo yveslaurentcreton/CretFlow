@@ -181,9 +181,8 @@ value: "The client id of a Google OAuth client ends in
 .apps.googleusercontent.com, as the client's page in the Google Cloud console
 shows it."
 
-The wizard names the place as "Google Cloud console → APIs and services →
-Credentials → OAuth client". Google's help pages now lead there through
-**Google Auth platform** > **Clients**; both reach the same client.
+The wizard names the place as "Google Cloud console → Google Auth platform →
+Clients", as Google's help pages do.
 
 ### Replace the secret
 
@@ -494,7 +493,7 @@ Some refusals come from CretFlow, not from Google:
 | "You signed in with another account than the one this connection uses." | Sign in again with the account of this connection. |
 | "Another connection already uses this account through this app registration." | Use the existing connection. |
 | "The sign-in did not grant every permission CretFlow needs. Missing: …" | Sign in again and leave every box ticked on the consent screen. |
-| "The provider answered for an account this connection cannot use: …" | Check the client ID: Google answered for another client. Then sign in again. |
+| "The provider answered for an account this connection cannot use: …" | Sign in again. If it happens again, check the client id on the client's page in the Google Cloud console and enter it again. |
 | "The provider issued no refresh token, so CretFlow could not keep the connection." | Check the client and sign in again. |
 | "This sign-in is no longer valid. Start it again." | Select **Start the sign-in again**. A sign-in started in the wizard is valid for 10 minutes and can be used once. |
 | "This CretFlow instance is not active." | Another CretFlow instance works on the same data directory ([One instance per data directory](installation.md#one-instance-per-data-directory)). |

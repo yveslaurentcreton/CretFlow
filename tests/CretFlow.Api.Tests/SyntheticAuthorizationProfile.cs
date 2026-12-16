@@ -83,6 +83,8 @@ internal sealed class SyntheticAuthorizationProfile(string providerKey) : IAutho
         ? new(providerError.Error, providerError.Error, Explanation, "Sign in again and accept.", GuideSection)
         : new(providerError.Error, providerError.Error, Explanation: null, Action: null, GuideSection: null);
 
+    public string AccountRejectedAction => "Sign in with an account the synthetic profile accepts.";
+
     private static AuthorizedAccount? Account(string? idToken) =>
         idToken?.Split('|') is [IdTokenPrefix, var key, var name] ? new AuthorizedAccount(key, name) : null;
 }

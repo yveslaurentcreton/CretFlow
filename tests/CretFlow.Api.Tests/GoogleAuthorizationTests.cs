@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Google;
+using CretFlow.Connectors.Microsoft365;
 using CretFlow.Connectors.Tests;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -207,9 +209,39 @@ public sealed class GoogleAuthorizationTests : IDisposable
         var (started, redirect) = await AuthorizeAsync(browser, connectionId);
         redirect.Dispose();
 
-        // Assert
-        Assert.Equal("accountRejected", (await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId)).GetProperty("reason").GetString());
+        // Assert: what to do is Google's, and names no tenant (S-053).
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        Assert.Equal("accountRejected", outcome.GetProperty("reason").GetString());
+        var action = outcome.GetProperty("action").GetString();
+        Assert.Equal(new GoogleAuthorizationProfile().AccountRejectedAction, action);
+        Assert.DoesNotContain("tenant", action, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("pending", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
+    // S-053: the action for an account the connection cannot use is worked out from the connection's provider each time
+    // the outcome is read, and stored nowhere, so a refusal recorded by an earlier version reads with the action of today.
+    [Fact]
+    public async Task Completion_IdTokenForAnotherClient_StoresTheReasonButNothingOfTheAction()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await CreateAsync(browser, _tokenEndpoint);
+        _tokenEndpoint.IdTokens = (_, accountKey) => SyntheticIdToken.Google(accountKey, "client-2.apps.googleusercontent.com", AccountName, SyntheticIdToken.GoogleIssuer);
+        var (started, redirect) = await AuthorizeAsync(browser, connectionId);
+        redirect.Dispose();
+
+        // Act
+        var action = (await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId)).GetProperty("action").GetString()!;
+        var files = DataFiles.Read(_directory, "cretflow.db*", SearchOption.TopDirectoryOnly);
+
+        // Assert
+        Assert.Equal("AccountRejected", SqliteFile.Scalar(_directory.DatabasePath, "SELECT FailureReason FROM PendingAuthorizations"));
+        Assert.Contains(files, file => Holds(file.Content, "issued for another client"));
+        foreach (var text in new[] { action, new Microsoft365AuthorizationProfile().AccountRejectedAction })
+        {
+            Assert.All(files, file => Assert.False(Holds(file.Content, text), $"{file.Name} holds the action \"{text}\"."));
+        }
     }
 
     [Fact]
@@ -425,6 +457,10 @@ public sealed class GoogleAuthorizationTests : IDisposable
 
     private CretFlowApplication Application() =>
         new CretFlowApplication(_directory).WithTokenEndpoint(_tokenEndpoint).WithTimeProvider(_clock);
+
+    // Whether the bytes of a data file hold the text, as SQLite stores it in either encoding.
+    private static bool Holds(byte[] content, string text) =>
+        content.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0 || content.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
 
     private static DateTime GrantExpiresAt(JsonElement connection) => connection.GetProperty("grantExpiresAt").GetDateTime();
 

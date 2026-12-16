@@ -16,6 +16,7 @@ import {
   type GoogleSetup,
   type Microsoft365Setup,
   type Problem,
+  type RegistrationShape,
 } from '../../api/connections';
 import { Dialog, focusableIn } from '../../app/Dialog';
 import { Icon } from '../../app/Icon';
@@ -813,7 +814,15 @@ function preselect(provider: Provider, values: Values, setup: GoogleSetup | Micr
   }
 
   const facts = setup as Microsoft365Setup;
-  return values.shape === null ? { ...values, shape: facts.shapes.find((shape) => shape.allowed)?.name ?? null } : values;
+  return values.shape === null ? { ...values, shape: preselectedShape(facts) } : values;
+}
+
+// Mobile and desktop where it returns here by itself, which the server says only while CretFlow runs at
+// http://localhost: it needs no secret, and Web stays one click away (S-053). Otherwise the first allowed shape, Web
+// wherever Microsoft accepts its redirect.
+function preselectedShape(facts: Microsoft365Setup): RegistrationShape | null {
+  const returnsByItself = facts.shapes.find((shape) => shape.name === 'public' && shape.allowed && shape.completion === 'automatic');
+  return (returnsByItself ?? facts.shapes.find((shape) => shape.allowed))?.name ?? null;
 }
 
 // A field's message goes once the value is right; the server's message on another field stays.

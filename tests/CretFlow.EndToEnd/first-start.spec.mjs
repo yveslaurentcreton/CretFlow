@@ -78,9 +78,14 @@ test('the connections screen adds a Microsoft 365 and a Google connection up to 
   await expect(wizard).toBeVisible();
   await wizard.getByRole('button', { name: 'Continue' }).click();
 
-  // The redirect URI comes from the server, built from the public URL of this instance.
-  await expect(wizard.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
+  // The redirect URIs come from the server, built from the public URL of this instance. At http://localhost the wizard
+  // preselects Mobile and desktop, which returns here by itself and needs no secret; Web is one click away.
+  await expect(wizard.getByRole('radio', { name: /^Mobile and desktop platform, no secret/ })).toBeChecked();
+  await expect(wizard.locator('.copy-field code')).toHaveText('http://localhost/cretflow/oauth/callback');
+  await expect(wizard.getByRole('textbox', { name: 'Client secret' })).toHaveCount(0);
   await expect(wizard.locator('.perms code')).toHaveText(['Calendars.ReadBasic', 'offline_access', 'openid', 'profile']);
+  await wizard.getByRole('radio', { name: /^Web platform with a client secret/ }).check();
+  await expect(wizard.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
 
   await wizard.getByLabel('Connection name').fill('Contoso');
   await wizard.getByLabel('Directory (tenant) ID').fill('00000000-0000-0000-0000-0000000000a1');

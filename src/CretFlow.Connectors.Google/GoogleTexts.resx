@@ -45,4 +45,7 @@
   <data name="Redirect.UseLocalhost" xml:space="preserve">
     <value>Choose the localhost redirect and register {0} in the OAuth client instead.</value>
   </data>
+  <data name="AccountRejected.Action" xml:space="preserve">
+    <value>Sign in again. If it happens again, check the client id on the client's page in the Google Cloud console and enter it again.</value>
+  </data>
 </root>

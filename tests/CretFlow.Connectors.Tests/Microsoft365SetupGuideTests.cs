@@ -1,17 +1,22 @@
 using System.Text.RegularExpressions;
+using CretFlow.Connectors.Authorization;
 using CretFlow.Connectors.Microsoft365;
 
 namespace CretFlow.Connectors.Tests;
 
 // The setup guide (docs/microsoft365-setup.md, S-017) against the code that links to it and quotes it: every section
 // the error catalogue points to is a heading of the guide, and its troubleshooting table lists every code of the
-// catalogue with the explanation and the action the screen shows. A new code or section fails here until the guide
-// has it.
+// catalogue with the explanation and the action the screen shows. The permissions, platforms and redirect URIs, the
+// reason the Web shape is not offered and the action for an account the connection cannot use are the profile's
+// (S-053). A new code, section or text fails here until the guide has it.
 public sealed partial class Microsoft365SetupGuideTests
 {
     private const string GuidePath = "docs/microsoft365-setup.md";
 
     private static readonly Lazy<string> Guide = new(() => File.ReadAllText(Path.Combine(RepositoryRoot().FullName, GuidePath)));
+
+    // The guide's text with every run of white space as one space, so a quoted sentence may wrap.
+    private static readonly Lazy<string> Prose = new(() => Whitespace().Replace(Guide.Value, " "));
 
     public static TheoryData<string> GuideSections() => [.. Microsoft365GuideSections.All];
 
@@ -128,6 +133,49 @@ public sealed partial class Microsoft365SetupGuideTests
             Assert.Contains($"**{shape.Platform}**", Guide.Value, StringComparison.Ordinal);
             Assert.Contains($"`{shape.RedirectUri}`", Guide.Value, StringComparison.Ordinal);
         });
+    }
+
+    // S-053: the action for an account the connection cannot use stays the one for a tenant; the table of CretFlow's own
+    // messages gives it as the wizard shows it. The API's tests hold the message of the same row.
+    [Fact]
+    public void MessagesFromCretFlowItself_AnAccountTheConnectionCannotUse_HasTheActionTheWizardShows()
+    {
+        // Arrange
+        var action = new Microsoft365AuthorizationProfile().AccountRejectedAction;
+
+        // Act
+        var rows = RowsUnder(Guide.Value, "### Messages from CretFlow itself");
+
+        // Assert
+        Assert.Contains(rows, cells => cells.Length == 2 && cells[1] == action);
+        Assert.Contains("tenant", action, StringComparison.Ordinal);
+    }
+
+    // S-053: why the Web shape is not offered for an http public URL on another host than localhost, as the wizard shows
+    // it and the guide quotes it under Shapes.
+    [Fact]
+    public void Guide_WebShapeThatIsNotAllowed_QuotesTheReasonTheWizardShows()
+    {
+        // Act
+        var facts = new Microsoft365AuthorizationProfile().GetSetupFacts(new Uri("http://cretflow.example.com/"));
+
+        // Assert
+        var web = Assert.Single(facts.Shapes, shape => shape.Shape == RegistrationShape.Web);
+        Assert.False(web.Allowed);
+        Assert.Contains($"\"{web.NotAllowedReason}\"", Prose.Value, StringComparison.Ordinal);
+    }
+
+    // The cells of each row of the first table under the heading, without its header and separator.
+    private static List<string[]> RowsUnder(string guide, string heading)
+    {
+        var lines = guide.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        var start = lines.FindIndex(line => line == heading);
+        Assert.True(start >= 0, $"{GuidePath} has no heading \"{heading}\".");
+        return [.. lines.Skip(start + 1)
+            .SkipWhile(line => !line.StartsWith('|'))
+            .TakeWhile(line => line.StartsWith('|'))
+            .Skip(2)
+            .Select(row => row.Split('|', StringSplitOptions.TrimEntries)[1..^1])];
     }
 
     // The rows of the table under the heading "Troubleshooting", without its header and separator.
