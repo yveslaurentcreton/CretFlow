@@ -23,12 +23,16 @@ public sealed class AttentionAnswerRaceTests : IDisposable
     private static readonly DateTime StartAtItsLastAttempt = RunWorld.At(15, 9);
 
     private readonly Moments _moments = new();
+    private readonly BeforeSave _beforeSave = new();
     private readonly RunWorld _world;
 
     public AttentionAnswerRaceTests()
     {
         _world = new RunWorld(application => application.WithServices(services =>
-            services.AddScoped<IAttentionItemRepository>(provider => new ObservedItems(_moments, new AttentionItemRepository(provider.GetRequiredService<CretFlowDbContext>())))));
+        {
+            services.AddScoped<IAttentionItemRepository>(provider => new ObservedItems(_moments, new AttentionItemRepository(provider.GetRequiredService<CretFlowDbContext>())));
+            services.AddScoped<IUnitOfWork>(provider => new ObservedUnitOfWork(_beforeSave, provider.GetRequiredService<CretFlowDbContext>()));
+        }));
     }
 
     public void Dispose() => _world.Dispose();
@@ -87,6 +91,50 @@ public sealed class AttentionAnswerRaceTests : IDisposable
         };
         Task<RunExecution>? run = null;
         _moments.At(afterRetryReadTheItem, async () =>
+        {
+            run = _world.RunAsync(flowId);
+            await abandonmentSaved.Task.WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        });
+
+        // Act
+        var retriedAt = _world.Clock.GetUtcNow().UtcDateTime;
+        var retried = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/retry-items/retry");
+        answered.SetResult();
+        var result = await run!;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, retried);
+        Assert.Equal(RunOutcome.FailedItems, Assert.IsType<RunExecution.Finished>(result).Outcome);
+        var retryItems = await _world.RetryItemsAsync(flowId);
+        Assert.Equal(
+            [(Abandoned, 0, false, retriedAt), (AtItsLastAttempt, 0, false, retriedAt)],
+            retryItems.Select(item => (item.SourceKey, item.Attempts, item.Abandoned, item.NextAttemptAt)).OrderBy(item => item.SourceKey, StringComparer.Ordinal));
+        Assert.Empty(await ItemsAsync(browser, "open"));
+        Assert.Single(await ItemsAsync(browser, "resolved"));
+    }
+
+    // The last moment of that order: "Retry" has resolved the flow's item and listed the abandoned items, and the run
+    // saves the abandonment of another item right before "Retry" saves. The abandonment changes what the item says, so
+    // "Retry" loses its save on the item's version and is made again on what is stored then: the newly abandoned item is
+    // tried again too.
+    [Fact]
+    public async Task Retry_ARunAbandonsAnotherItemAfterItListedTheAbandonedItems_LosesItsSaveAndTriesThatItemAgainToo()
+    {
+        // Arrange
+        using var browser = await Browser.WithOwnerAsync(_world.Application);
+        var flowId = await OneAbandonedAndOneAtItsLastAttemptAsync();
+        var abandonmentSaved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.AtHook = async (hook, _) =>
+        {
+            if (hook is RunHook.AfterLinkSaved)
+            {
+                abandonmentSaved.TrySetResult();
+                await answered.Task;
+            }
+        };
+        Task<RunExecution>? run = null;
+        _beforeSave.Once(async () =>
         {
             run = _world.RunAsync(flowId);
             await abandonmentSaved.Task.WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
@@ -335,6 +383,27 @@ public sealed class AttentionAnswerRaceTests : IDisposable
         Removed,
         Skipped,
         Unchanged,
+    }
+
+    // What another writer does right before the next save of any unit of work, once.
+    private sealed class BeforeSave
+    {
+        private Func<Task>? _act;
+
+        public void Once(Func<Task> act) => _act = act;
+
+        public Task ActAsync() => Interlocked.Exchange(ref _act, null) is { } act ? act() : Task.CompletedTask;
+    }
+
+    private sealed class ObservedUnitOfWork(BeforeSave beforeSave, IUnitOfWork database) : IUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            await beforeSave.ActAsync();
+            return await database.SaveChangesAsync(cancellationToken);
+        }
+
+        public void DiscardChanges() => database.DiscardChanges();
     }
 
     // What a test does at the next read of a flow's open flow.itemFailed item, once: before the read, or after it.
