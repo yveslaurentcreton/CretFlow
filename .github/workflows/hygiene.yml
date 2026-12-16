@@ -11,6 +11,8 @@
 #   before a push.
 # - Links: scripts/check-links.mjs, every relative link and anchor in the
 #   repository's Markdown. External links are not fetched.
+# - Wording: scripts/check-wording.mjs, no tracked file describes CretFlow in
+#   the terms that REQ-082 refuses; the script lists them.
 #
 # The job holds a read-only token and no secret. Third-party actions are
 # pinned to full commit SHAs.
@@ -67,3 +69,5 @@ jobs:
           node scripts/check-private-data.mjs --commits "${BASE_SHA}..${HEAD_SHA:?}"
       - name: Check the links
         run: node scripts/check-links.mjs
+      - name: Check the wording
+        run: node scripts/check-wording.mjs

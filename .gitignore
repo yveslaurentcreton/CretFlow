@@ -44,6 +44,10 @@ coverage/
 # The frontend build that the API serves
 /src/CretFlow.Api/wwwroot/
 
+# The documentation site: Astro's cache and the pages generated from docs/
+/website/.astro/
+/website/src/content/docs/generated/
+
 # End-to-end test output
 test-results/
 playwright-report/

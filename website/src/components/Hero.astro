@@ -1,0 +1,13 @@
+---
+// Starlight's hero, followed by the emblem. Only the landing page has a hero. The emblem comes after the title,
+// the line below it and the actions, so that a screen reader reaches it in that order; beside the text or below
+// it is the layout's choice (src/styles/landing.css).
+import Default from "@astrojs/starlight/components/Hero.astro";
+
+import FlowEmblem from "./FlowEmblem.astro";
+---
+
+<div class="hero-row">
+  <Default />
+  <FlowEmblem />
+</div>
