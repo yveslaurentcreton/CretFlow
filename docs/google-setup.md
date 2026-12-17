@@ -494,7 +494,7 @@ Some refusals come from CretFlow, not from Google:
 | "Another connection already uses this account with the same client ID." | Use the existing connection. |
 | "The sign-in did not grant every permission CretFlow needs. Missing: …" | Try again and leave every box ticked on the consent screen. |
 | "The provider answered for an account this connection cannot use: …" | Sign in again. If it happens again, check the client id on the client's page in the Google Cloud console and enter it again. |
-| "The provider issued no refresh token, so CretFlow could not keep the connection." | Sign in again. If it happens again, remove CretFlow's access in your Google account, then sign in again. |
+| "The provider issued no refresh token, so CretFlow could not keep the connection." | Sign in again. |
 | "This sign-in is no longer valid. Start it again." | Select **Start the sign-in again**. A sign-in started in the wizard is valid for 10 minutes and can be used once. |
 | "This CretFlow instance is not active." | Another CretFlow instance works on the same data directory ([One instance per data directory](installation.md#one-instance-per-data-directory)). |
 
