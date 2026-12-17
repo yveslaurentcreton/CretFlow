@@ -804,8 +804,8 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
   );
 }
 
-// The choice a provider's facts preselect when none is made: Google's first accepted redirect, Microsoft 365's first
-// allowed shape. A choice the facts no longer allow is replaced.
+// The choice a provider's facts preselect when none is made: Google's first accepted redirect, which also replaces a
+// redirect the facts no longer allow, and Microsoft 365's preselected shape, which leaves a chosen or stored one as it is.
 function preselect(provider: Provider, values: Values, setup: GoogleSetup | Microsoft365Setup): Values {
   if (provider === 'google') {
     const facts = setup as GoogleSetup;

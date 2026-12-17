@@ -429,7 +429,7 @@ Some refusals come from CretFlow, not from Microsoft:
 | --- | --- |
 | "You signed in with another account than the one this connection uses." | Sign in again with the account of this connection. |
 | "The provider answered for an account this connection cannot use: …" | Sign in with an account of the tenant you entered. |
-| "Another connection already uses this account through this app registration." | Use the existing connection. |
+| "Another connection already uses this account with the same client ID." | Use the existing connection. |
 | "The sign-in did not grant every permission CretFlow needs. Missing: …" | Sign in again and grant every permission on the consent screen. |
 | "The provider issued no refresh token, so CretFlow could not keep the connection." | Check the app registration and sign in again. |
 | "This sign-in is no longer valid. Start it again." | Select **Start the sign-in again**. A sign-in started in the wizard is valid for 10 minutes and can be used once. |

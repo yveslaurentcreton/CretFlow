@@ -31,15 +31,15 @@ internal sealed class GetAuthorization(
     private async Task<AuthorizationFailure> FailureAsync(PendingAuthorization pending, CancellationToken cancellationToken)
     {
         var reason = pending.FailureReason ?? AuthorizationFailureReason.Interrupted;
+        var connection = await _connections.FindAsync(pending.ConnectionId, cancellationToken);
+        var profile = connection is null ? null : _profiles.Find(connection.Provider);
         if (reason is not AuthorizationFailureReason.ProviderError)
         {
-            // Which account a connection can use is the provider's matter, and so is what to do about one it cannot.
-            var ownProfile = reason is AuthorizationFailureReason.AccountRejected ? await ProfileAsync(pending, cancellationToken) : null;
-            var (explanation, action) = OwnExplanation(reason, pending.FailureDetail, ownProfile);
+            // What to do about some of CretFlow's own refusals is the provider's matter (S-053).
+            var (explanation, action) = OwnExplanation(reason, pending.FailureDetail, profile);
             return new AuthorizationFailure(reason, ProviderCode: null, OAuthError: null, Description: null, explanation, action, GuideSection: null, pending.FailureDetail);
         }
 
-        var profile = await ProfileAsync(pending, cancellationToken);
         var providerError = new ProviderError(pending.OAuthError!, pending.ProviderDescription, pending.ProviderErrorCodes);
         var catalogue = profile?.ExplainError(providerError, pending.ProviderErrorStage ?? ProviderErrorStage.Redemption);
         return new AuthorizationFailure(
@@ -53,24 +53,19 @@ internal sealed class GetAuthorization(
             Detail: null);
     }
 
-    private async Task<IAuthorizationProfile?> ProfileAsync(PendingAuthorization pending, CancellationToken cancellationToken)
-    {
-        var connection = await _connections.FindAsync(pending.ConnectionId, cancellationToken);
-        return connection is null ? null : _profiles.Find(connection.Provider);
-    }
-
     // CretFlow's own explanation of a refusal and what to do, worked out from the stored reason and detail each time an
-    // outcome is read and stored nowhere, so a refusal recorded earlier reads with the texts of today. The action for an
-    // account the connection cannot use is its provider's (S-053); without a profile for the provider there is none.
-    // The setup guides quote these texts (SetupGuideMessagesTests).
+    // outcome is read and stored nowhere, so a refusal recorded earlier reads with the texts of today. The actions for an
+    // account the connection cannot use and for a missing refresh token are its provider's (S-053); without a profile
+    // for the provider there is none. The setup guides quote these texts (SetupGuideMessagesTests), and none of them
+    // speaks of one provider to the other's owner (OwnRefusalTextsTests).
     internal static (string Explanation, string? Action) OwnExplanation(AuthorizationFailureReason reason, string? detail, IAuthorizationProfile? profile) => reason switch
     {
         AuthorizationFailureReason.ProviderUnavailable => ("The provider could not be reached or was busy, so the sign-in code was not redeemed.", "Try again."),
         AuthorizationFailureReason.ScopeMissing => ($"The sign-in did not grant every permission CretFlow needs. Missing: {detail}.", "Sign in again and grant every permission on the consent screen."),
         AuthorizationFailureReason.AccountMismatch => ("You signed in with another account than the one this connection uses.", "Sign in again with the account of this connection."),
         AuthorizationFailureReason.AccountRejected => ($"The provider answered for an account this connection cannot use: {detail}", profile?.AccountRejectedAction),
-        AuthorizationFailureReason.DuplicateAccount => ("Another connection already uses this account through this app registration.", "Use the existing connection."),
-        AuthorizationFailureReason.RefreshTokenMissing => ("The provider issued no refresh token, so CretFlow could not keep the connection.", "Check the app registration and sign in again."),
+        AuthorizationFailureReason.DuplicateAccount => ("Another connection already uses this account with the same client ID.", "Use the existing connection."),
+        AuthorizationFailureReason.RefreshTokenMissing => ("The provider issued no refresh token, so CretFlow could not keep the connection.", profile?.RefreshTokenMissingAction),
         AuthorizationFailureReason.CredentialsUnreadable => ("CretFlow cannot read the credentials of this sign-in with its current keys.", "Start the sign-in again, and enter the client secret again if you are asked."),
         AuthorizationFailureReason.Interrupted => ("CretFlow could not finish this sign-in, so nothing of it was stored.", "Try again."),
         AuthorizationFailureReason.ConnectionChanged => ("The connection changed while you signed in, so this sign-in was not stored.", "Try again."),

@@ -201,8 +201,8 @@ in again:
    it once CretFlow works with the new one.
 
 When Google already refuses the old secret, the connection shows
-**Re-authorization required** with the reason **App registration refused**,
-and the attention list asks for a new secret. **Update secret** is still the
+**Re-authorization required** with the reason **OAuth client refused**, and
+the attention list asks for a new secret. **Update secret** is still the
 way out: after you save a new secret, CretFlow tries the connection once,
 right away, and it is connected again when Google accepts it.
 
@@ -431,7 +431,7 @@ The reasons CretFlow shows:
 | --- | --- |
 | **Grant rejected** | Re-authorize. When it happens about seven days after the sign-in, the project is probably in Testing: publish it first ([Consent screen](#consent-screen)). |
 | **Permission missing** | Re-authorize and leave every box ticked on the consent screen. |
-| **App registration refused** | Update the secret ([Replace the secret](#replace-the-secret)), or re-authorize with corrected app details. |
+| **OAuth client refused** | Update the secret ([Replace the secret](#replace-the-secret)), or re-authorize with corrected app details. |
 | **Blocked by a policy** | Ask the Google Workspace administrator to allow the client. |
 | **Stored keys unreadable** | Start CretFlow with the key ring that belongs to its database ([Started without the right key ring](backup-and-restore.md#started-without-the-right-key-ring)), or re-authorize. |
 
@@ -491,10 +491,10 @@ Some refusals come from CretFlow, not from Google:
 | Message | What to do |
 | --- | --- |
 | "You signed in with another account than the one this connection uses." | Sign in again with the account of this connection. |
-| "Another connection already uses this account through this app registration." | Use the existing connection. |
-| "The sign-in did not grant every permission CretFlow needs. Missing: …" | Sign in again and leave every box ticked on the consent screen. |
+| "Another connection already uses this account with the same client ID." | Use the existing connection. |
+| "The sign-in did not grant every permission CretFlow needs. Missing: …" | Try again and leave every box ticked on the consent screen. |
 | "The provider answered for an account this connection cannot use: …" | Sign in again. If it happens again, check the client id on the client's page in the Google Cloud console and enter it again. |
-| "The provider issued no refresh token, so CretFlow could not keep the connection." | Check the client and sign in again. |
+| "The provider issued no refresh token, so CretFlow could not keep the connection." | Sign in again. If it happens again, remove CretFlow's access in your Google account, then sign in again. |
 | "This sign-in is no longer valid. Start it again." | Select **Start the sign-in again**. A sign-in started in the wizard is valid for 10 minutes and can be used once. |
 | "This CretFlow instance is not active." | Another CretFlow instance works on the same data directory ([One instance per data directory](installation.md#one-instance-per-data-directory)). |
 

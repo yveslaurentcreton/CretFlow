@@ -157,6 +157,13 @@ describe('the texts the pages quote from the wizard', () => {
     expect(connections).toContain(`**${t('connections.provider.microsoft365')}**: ${inASentence(firstSentence(t('connections.wizard.provider.microsoft365')))},`);
   });
 
+  // S-053: a row names the client a provider refused in that provider's term.
+  it('names the reason that a provider refused the client as the row of each provider shows it', () => {
+    expect(connections).toContain(
+      `| **${asThePagesWriteIt(t('connections.reason.clientRejected'))}** (Microsoft 365) or **${asThePagesWriteIt(t('connections.reason.clientRejected.google'))}** (Google) |`,
+    );
+  });
+
   it('gives the reason for a dedicated calendar in the words of the calendar step', () => {
     const lastSentence = (text: string) => text.slice(text.lastIndexOf('. ') + 2);
     const reason = lastSentence(t('connections.calendar.intro.owned'));
@@ -166,8 +173,8 @@ describe('the texts the pages quote from the wizard', () => {
   });
 });
 
-// The bold texts of a page outside fenced code and code spans, each on one line.
-function boldTexts(markdown: string): string[] {
+// A page outside fenced code and code spans, on one line.
+function proseOf(markdown: string): string {
   let fenced = false;
   const prose = markdown
     .split(/\r?\n/)
@@ -177,7 +184,12 @@ function boldTexts(markdown: string): string[] {
       return !fence && !fenced;
     })
     .join('\n');
-  return [...onOneLine(prose).replace(/`[^`]*`/g, '').matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1]);
+  return onOneLine(prose).replace(/`[^`]*`/g, '');
+}
+
+// The bold texts of a page outside fenced code and code spans, each on one line.
+function boldTexts(markdown: string): string[] {
+  return [...proseOf(markdown).matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1]);
 }
 
 // Every text the setup guides quote from the wizard, at each place they quote it (S-053): the labels in bold, the hints
@@ -279,7 +291,7 @@ describe('every text the setup guides quote from the wizard', () => {
     `The wizard names the place as ${quoted('connections.google.setup.where')}, as Google's help pages do.`,
     `In CretFlow, under ${label('nav.connections')}, select ${label('connections.action.secret')} in the menu of the connection.`,
     `Enter the value under ${label('connections.secret.secret')} and select ${label('connections.secret.save')}.`,
-    `the connection shows ${label('connections.state.reauthorizationRequired')} with the reason ${label('connections.reason.clientRejected')}, and the attention list asks for a new secret. ${label('connections.action.secret')} is still the way out`,
+    `the connection shows ${label('connections.state.reauthorizationRequired')} with the reason ${label('connections.reason.clientRejected.google')}, and the attention list asks for a new secret. ${label('connections.action.secret')} is still the way out`,
     // Redirect URI
     `CretFlow shows it in the wizard, under ${label('connections.google.setup.title')}, as ${label('connections.google.setup.redirect')}.`,
     `| ${label('connections.google.redirect.public')} | \`https://cretflow.example.com/oauth/callback\` |`,
@@ -328,7 +340,7 @@ describe('every text the setup guides quote from the wizard', () => {
     `Change it later with ${label('connections.action.calendar')}.`,
     `| ${label('connections.reason.grantRejected')} | Re-authorize.`,
     `| ${label('connections.reason.scopeMissing')} | Re-authorize and leave every box ticked on the consent screen. |`,
-    `| ${label('connections.reason.clientRejected')} | Update the secret`,
+    `| ${label('connections.reason.clientRejected.google')} | Update the secret`,
     `| ${label('connections.reason.policyBlocked')} | Ask the Google Workspace administrator to allow the client. |`,
     `| ${label('connections.reason.keysMissing')} | Start CretFlow with the key ring`,
     // Troubleshooting
@@ -336,6 +348,8 @@ describe('every text the setup guides quote from the wizard', () => {
     `with the button of the step ${label('connections.wizard.step.signIn')} (it reads ${label('connections.signIn.waiting')} while CretFlow waits for your return).`,
     `select ${label('connections.signIn.startAgain')} in the step, or ${label('connections.action.signIn')} on the connection's row.`,
     `The attention list says so: ${quoted('attention.testingHint')}`,
+    // The Google screen gives its own advice for a missing permission in place of the server's action.
+    `Missing: …" | ${text('connections.error.leaveTicked')} |`,
     `| "${text('connections.signIn.expired')}" | Select ${label('connections.signIn.startAgain')}.`,
     `| "${text('connections.inactive.title')}" |`,
     `The step ${label('connections.wizard.step.calendar')} and the dialog ${label('connections.calendar.title')} show what went wrong`,

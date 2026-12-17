@@ -45,4 +45,7 @@
   <data name="AccountRejected.Action" xml:space="preserve">
     <value>Sign in with an account of the tenant you entered.</value>
   </data>
+  <data name="RefreshTokenMissing.Action" xml:space="preserve">
+    <value>Check the app registration and sign in again.</value>
+  </data>
 </root>

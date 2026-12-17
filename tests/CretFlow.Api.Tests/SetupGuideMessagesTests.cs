@@ -19,9 +19,9 @@ public sealed partial class SetupGuideMessagesTests
     // The guides write the detail of a message, which the screen shows in its place, as an ellipsis and stop there.
     private const string Detail = "…";
 
-    // Each guide's table of CretFlow's own messages: the reason of a row, and whether the row gives the action as the
-    // screen shows it. For Google the screen adds its own advice to a missing permission (leave every box ticked), and
-    // the server's action for a missing refresh token names an app registration, so that guide gives its own words.
+    // Each guide's table of CretFlow's own messages: the reason of a row, and whether the row gives the server's action
+    // as the screen shows it. For a missing permission the Google screen shows its own advice in place of the server's
+    // action (leave every box ticked), which guide.test.ts holds in that row.
     public static TheoryData<string, string, bool> OwnMessages() => new()
     {
         { Microsoft365Guide, nameof(AuthorizationFailureReason.AccountMismatch), true },
@@ -33,7 +33,7 @@ public sealed partial class SetupGuideMessagesTests
         { GoogleGuide, nameof(AuthorizationFailureReason.DuplicateAccount), true },
         { GoogleGuide, nameof(AuthorizationFailureReason.ScopeMissing), false },
         { GoogleGuide, nameof(AuthorizationFailureReason.AccountRejected), true },
-        { GoogleGuide, nameof(AuthorizationFailureReason.RefreshTokenMissing), false },
+        { GoogleGuide, nameof(AuthorizationFailureReason.RefreshTokenMissing), true },
     };
 
     // The messages the step Calendar and the dialog Choose calendar can show. A connection with created access is the

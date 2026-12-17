@@ -103,6 +103,10 @@ public sealed class Microsoft365AuthorizationProfile : IAuthorizationProfile
     // The usual rejection is an account of another tenant than the connection's, such as a personal Microsoft account.
     public string AccountRejectedAction => Microsoft365Texts.Get("AccountRejected.Action");
 
+    // A redemption without a refresh token reads as the missing permission offline_access (Microsoft365TokenResponse), so
+    // this is the action of a refusal that only a reading which let one through could cause.
+    public string RefreshTokenMissingAction => Microsoft365Texts.Get("RefreshTokenMissing.Action");
+
     // What the owner needs to register the app, from the same rules as the requests, so the two cannot disagree. The
     // calendar permission comes first: it is the one the owner chooses; the others every connection needs.
     public Microsoft365SetupFacts GetSetupFacts(Uri publicUrl)

@@ -48,4 +48,7 @@
   <data name="AccountRejected.Action" xml:space="preserve">
     <value>Sign in again. If it happens again, check the client id on the client's page in the Google Cloud console and enter it again.</value>
   </data>
+  <data name="RefreshTokenMissing.Action" xml:space="preserve">
+    <value>Sign in again. If it happens again, remove CretFlow's access in your Google account, then sign in again.</value>
+  </data>
 </root>

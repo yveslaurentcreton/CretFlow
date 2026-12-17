@@ -244,6 +244,34 @@ public sealed class GoogleAuthorizationTests : IDisposable
         }
     }
 
+    // S-053: a redemption without a refresh token is refused, and what to do is Google's: a Google connection has no app
+    // registration to check.
+    [Fact]
+    public async Task Completion_RedemptionWithoutARefreshToken_IsRefusedWithTheActionForGoogle()
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var connectionId = await CreateAsync(browser, _tokenEndpoint);
+        var idToken = SyntheticIdToken.Google(Subject, ClientId, AccountName);
+        _tokenEndpoint.AnswerNextWithBody(
+            HttpStatusCode.OK,
+            "application/json",
+            JsonSerializer.Serialize(new { access_token = "synthetic-access-token-1", token_type = "Bearer", expires_in = 3600, scope = CreatedScope, id_token = idToken }));
+
+        // Act
+        var (started, redirect) = await AuthorizeAsync(browser, connectionId);
+        redirect.Dispose();
+
+        // Assert
+        var outcome = await OAuthFlow.OutcomeAsync(browser, connectionId, started.AuthorizationId);
+        Assert.Equal("refreshTokenMissing", outcome.GetProperty("reason").GetString());
+        var action = outcome.GetProperty("action").GetString();
+        Assert.DoesNotContain("app registration", action, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(new GoogleAuthorizationProfile().RefreshTokenMissingAction, action);
+        Assert.Equal("pending", (await OAuthFlow.ConnectionAsync(browser, connectionId)).GetProperty("state").GetString());
+    }
+
     [Fact]
     public async Task Reauthorization_SameEmailWithAnotherSubject_IsRefusedAsAnotherAccountAndAsksOfflineAccessWithConsentAgain()
     {

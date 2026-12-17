@@ -682,9 +682,12 @@ endpoints under `/api/connections`.
   from the stored codes and the stage each time an outcome or an attention
   item is read. None of them is stored, so a reworded text or a renamed
   section also reaches what was recorded earlier;
-  `Microsoft365AuthorizationTests` searches the data files for an anchor. So is
-  the action for an account a connection cannot use, which is its profile's
-  `AccountRejectedAction` (`GoogleAuthorizationTests` searches for it).
+  `Microsoft365AuthorizationTests` searches the data files for an anchor. So
+  are the actions for an account a connection cannot use and for a sign-in
+  without a refresh token, which are its profile's `AccountRejectedAction` and
+  `RefreshTokenMissingAction` (`GoogleAuthorizationTests` searches for the
+  first); `OwnRefusalTextsTests` keeps each provider's terms out of what
+  CretFlow's own refusals say to the other's owner.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`

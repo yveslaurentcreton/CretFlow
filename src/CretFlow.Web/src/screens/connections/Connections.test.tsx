@@ -409,6 +409,18 @@ describe('Connections list', () => {
     expect(window.location.search).toBe('');
   });
 
+  // S-053: a Microsoft 365 row names its app registration; a Google row names the OAuth client (GoogleConnections.test).
+  it('render_Microsoft365RowWhoseClientWasRefused_NamesTheAppRegistration', async () => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [{ ...northwind, reason: 'clientRejected', providerCode: 'AADSTS7000222' }] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    expect(rowOf(page, 'Northwind Traders').textContent).toContain('Re-authorization requiredApp registration refused · AADSTS7000222');
+  });
+
   it.each([
     ['pending', 'Sign in'],
     ['reauthorizationRequired', 'Re-authorize'],

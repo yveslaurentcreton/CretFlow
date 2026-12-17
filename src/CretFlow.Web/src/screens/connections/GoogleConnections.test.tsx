@@ -962,6 +962,20 @@ describe('Google row', () => {
     expect(own === null ? null : own.textContent).toBe(rowButton);
   });
 
+  // S-053: a Google row names what Google refused in Google's term; a Microsoft 365 row keeps its app registration.
+  it('render_GoogleRowWhoseClientWasRefused_NamesTheOAuthClient', async () => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [google({ state: 'reauthorizationRequired', reason: 'clientRejected' })] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    const row = rowOf(page, 'Personal Google');
+    expect(row.textContent).toContain('Re-authorization requiredOAuth client refused');
+    expect(row.textContent).not.toContain('App registration');
+  });
+
   it('render_ConnectedGoogleRowWithoutTarget_OffersChooseCalendarAsItsButton', async () => {
     // Arrange
     server({ 'GET /api/connections': { status: 200, body: { connections: [google()] } } });

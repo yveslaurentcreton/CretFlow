@@ -156,6 +156,19 @@ public sealed partial class GoogleSetupGuideTests
         Assert.DoesNotContain("tenant", Profile.AccountRejectedAction, StringComparison.OrdinalIgnoreCase);
     }
 
+    // S-053: what to do when a sign-in brought no refresh token is Google's own, and names no app registration; the table
+    // of CretFlow's own messages gives it as the wizard shows it. The API's tests hold the message of the same row.
+    [Fact]
+    public void MessagesFromCretFlowItself_NoRefreshToken_HasTheActionTheWizardShows()
+    {
+        // Act
+        var rows = RowsUnder(Guide.Value, "### Messages from CretFlow itself");
+
+        // Assert
+        Assert.Contains(rows, cells => cells.Length == 2 && cells[1] == Profile.RefreshTokenMissingAction);
+        Assert.DoesNotContain("app registration", Profile.RefreshTokenMissingAction, StringComparison.OrdinalIgnoreCase);
+    }
+
     // S-053: what the wizard says to a client ID of another kind, as the guide quotes it under Client.
     [Fact]
     public void Guide_ClientIdThatIsNotAGoogleClientId_QuotesTheRefusalTheWizardShows()
