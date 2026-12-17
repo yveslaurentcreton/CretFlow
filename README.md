@@ -40,7 +40,7 @@ CretFlow is one Linux container. On a machine with Docker and its Compose plugin
 ```sh
 mkdir ~/cretflow-run
 cd ~/cretflow-run
-curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.1.0/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.2.0/compose.yaml
 docker compose up -d --wait
 docker logs cretflow
 ```
