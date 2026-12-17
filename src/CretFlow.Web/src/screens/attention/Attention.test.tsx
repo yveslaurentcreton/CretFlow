@@ -778,6 +778,51 @@ describe('Attention actions', () => {
     expect(row(page, /could not be mirrored/).querySelector('[role="alert"]')?.textContent).toBe('Could not retry the events. Try again.');
   });
 
+  // S-056: while its request is on its way an action's button is disabled, which takes the focus off it. After a
+  // refusal the focus goes to the item's row, as after a success, so that the keyboard goes on from the item that says
+  // why nothing changed.
+  it.each([
+    { name: 'action_Conflict_FocusesTheItemsRow', answer: { status: 409, body: { reason: 'notPaused', state: 'disabled', pauseReason: null } } },
+    { name: 'action_NoLease_FocusesTheItemsRow', answer: { status: 503, body: { title: 'This CretFlow instance is not active.', reason: 'instanceNotActive' } } },
+    { name: 'action_Failed_FocusesTheItemsRow', answer: { status: 500 } },
+  ])('$name', async ({ answer }) => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(failed, quota), [`POST /api/flows/${northwindFlow}/resume`]: answer });
+    const page = await renderAt('/');
+    const resume = button(row(page, /usage limit/), 'Resume');
+    act(() => resume.focus());
+
+    // Act
+    await click(resume);
+
+    // Assert
+    const item = row(page, /usage limit/);
+    expect(item.querySelector('.attention-notice')).not.toBeNull();
+    expect(document.activeElement).toBe(item);
+  });
+
+  it('keepHeld_DialogClosedWhileTheRequestIsOnItsWayAndRefused_FocusesTheItemsRow', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => undefined;
+    server({
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    await click(button(dialog(), 'Keep 5 events'));
+    await click(button(dialog(), 'Cancel'));
+
+    // Act
+    await act(async () => answer(runInProgress));
+    await settle();
+
+    // Assert
+    const item = row(page, /removals held/);
+    expect(item.querySelector('.attention-notice')?.textContent).toBe('A run of this flow is in progress. Try again when it has ended.');
+    expect(document.activeElement).toBe(item);
+  });
+
   it('action_SignedOut_EndsTheSession', async () => {
     // Arrange
     server({ 'GET /api/attention?state=open': open(quota), [`POST /api/flows/${northwindFlow}/resume`]: { status: 401 } });

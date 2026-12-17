@@ -394,6 +394,8 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   while its request is on its way leaves either refusal to the screen behind
   it. An item resolved on the screen stays in place as resolved; any other 409
   reloads the list and either marks it resolved or says why nothing changed.
+  After a refusal, as after a success, the focus goes to the item's row, since
+  the action's button is disabled while its request is on its way.
   An open item can always be answered (S-054): for a flow that is disabled or
   paused for another reason (`laterOf`) the item and the dialog say that the
   answer is applied when the flow runs again, and the flow page shows such items
