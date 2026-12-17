@@ -15,9 +15,12 @@ namespace CretFlow.Api.Tests;
 public sealed partial class SecretToStringTests
 {
     // Names the rule finds that hold no secret: a connection's or a flow's state as the API shows it, a provider's error
-    // code, and the code of a problem in a flow's definition.
+    // code, the code of a problem in a flow's definition, and what a profile tells the owner to do when a sign-in brought
+    // no refresh token.
     private static readonly HashSet<string> NotSecret =
     [
+        "CretFlow.Connectors.Google.GoogleAuthorizationProfile.RefreshTokenMissingAction",
+        "CretFlow.Connectors.Microsoft365.Microsoft365AuthorizationProfile.RefreshTokenMissingAction",
         "CretFlow.Api.Flows.GetFlowResponse.State",
         "CretFlow.Api.Flows.CreateFlowResponse.State",
         "CretFlow.Api.Flows.ListFlowsResponse+Item.State",

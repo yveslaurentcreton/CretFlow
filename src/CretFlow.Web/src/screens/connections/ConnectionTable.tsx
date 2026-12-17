@@ -3,7 +3,7 @@ import type { Connection } from '../../api/connections';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
 import { daysUntil, formatDate, formatMoment, formatMomentDate } from '../../messages/format';
-import { calendarPermission, providerNames, reasonNames } from './values';
+import { calendarPermission, googleReasonNames, providerNames, reasonNames } from './values';
 
 export type RowAction = 'reauthorize' | 'secret' | 'calendar' | 'rename' | 'remove';
 
@@ -169,7 +169,10 @@ function StateCell({ connection }: { connection: Connection }) {
         : null;
 
   if (connection.state === 'reauthorizationRequired') {
-    const reason = connection.reason === null ? undefined : reasonNames[connection.reason];
+    const reason =
+      connection.reason === null
+        ? undefined
+        : ((connection.provider === 'google' ? googleReasonNames[connection.reason] : undefined) ?? reasonNames[connection.reason]);
     return (
       <>
         <span className="badge danger">{t('connections.state.reauthorizationRequired')}</span>

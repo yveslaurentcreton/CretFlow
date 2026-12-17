@@ -63,7 +63,7 @@ The reasons of **Re-authorization required**:
 | --- | --- |
 | **Grant rejected** | Re-authorize. The authorization expired or was revoked, for example after a password reset or a long time without use. |
 | **Permission missing** | Re-authorize and accept every permission on the consent screen. |
-| **App registration refused** | Update the secret, or re-authorize with corrected app details. |
+| **App registration refused** (Microsoft 365) or **OAuth client refused** (Google) | Update the secret, or re-authorize with corrected app details. |
 | **Blocked by a policy** | A policy of the organization blocks the app. An administrator has to allow it. |
 | **Stored keys unreadable** | Start CretFlow with the key ring that belongs to its database ([Started without the right key ring](backup-and-restore.md#started-without-the-right-key-ring)), or re-authorize. |
 

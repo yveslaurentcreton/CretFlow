@@ -409,6 +409,18 @@ describe('Connections list', () => {
     expect(window.location.search).toBe('');
   });
 
+  // S-053: a Microsoft 365 row names its app registration; a Google row names the OAuth client (GoogleConnections.test).
+  it('render_Microsoft365RowWhoseClientWasRefused_NamesTheAppRegistration', async () => {
+    // Arrange
+    server({ 'GET /api/connections': { status: 200, body: { connections: [{ ...northwind, reason: 'clientRejected', providerCode: 'AADSTS7000222' }] } } });
+
+    // Act
+    const page = await renderAt('/connections');
+
+    // Assert
+    expect(rowOf(page, 'Northwind Traders').textContent).toContain('Re-authorization requiredApp registration refused · AADSTS7000222');
+  });
+
   it.each([
     ['pending', 'Sign in'],
     ['reauthorizationRequired', 'Re-authorize'],
@@ -682,6 +694,181 @@ describe('Add connection wizard', () => {
     expect(whileHidden).toBe(1);
     expect(calls(stateKey)).toHaveLength(2);
     expect(dialog().textContent).toContain('Microsoft refused the sign-in');
+  });
+});
+
+// The shape App details preselects follows CretFlow's public URL as the server's setup facts describe it (S-053): at
+// http://localhost the server says that Mobile and desktop returns by itself, and needs no secret there.
+describe('The preselected shape', () => {
+  const localhostRedirect = 'http://localhost/cretflow/oauth/callback';
+
+  // What the server answers for a public URL: Web allowed or not, and whether Mobile and desktop returns by itself.
+  function setupFor(web: { allowed: boolean; redirectUri: string }, mobileAndDesktop: 'automatic' | 'pasteBack'): Microsoft365Setup {
+    return {
+      shapes: [
+        {
+          name: 'web',
+          platform: 'Web',
+          redirectUri: web.redirectUri,
+          completion: 'automatic',
+          allowed: web.allowed,
+          notAllowedReason: web.allowed ? null : 'Microsoft accepts an http redirect URI only for localhost. Give CretFlow an https public URL, or choose Mobile and desktop.',
+        },
+        { name: 'public', platform: 'Mobile and desktop applications', redirectUri: localhostRedirect, completion: mobileAndDesktop, allowed: true, notAllowedReason: null },
+      ],
+      permissions: setup.permissions,
+    };
+  }
+
+  // As the server answers for http://localhost:8080, http://LOCALHOST:8080 and http://localhost.
+  const atLocalhost = setupFor({ allowed: true, redirectUri: 'http://localhost:8080/oauth/callback' }, 'automatic');
+
+  function serve(facts: Microsoft365Setup, connections: Connection[] = []) {
+    server({
+      'GET /api/connections': { status: 200, body: { connections } },
+      'GET /api/connections/setup/microsoft365': { status: 200, body: facts },
+      'POST /api/connections': (body) => ({ status: 201, body: connection({ ...(body as Partial<Connection>), state: 'pending', accountName: null }) }),
+      [`POST /api/connections/${fabrikamId}/authorization`]: { status: 200, body: { ...started, redirectUri: 'http://localhost:8080/cretflow/oauth/callback' } },
+    });
+  }
+
+  function shape(name: 'web' | 'public'): HTMLInputElement {
+    return dialog().querySelector<HTMLInputElement>(`input[type="radio"][value="${name}"]`) as HTMLInputElement;
+  }
+
+  it('appDetails_PublicUrlOnLocalhost_PreselectsMobileAndDesktopWithoutASecretField', async () => {
+    // Arrange
+    serve(atLocalhost);
+    const page = await renderAt('/connections');
+
+    // Act
+    await openWizardAtDetails(page);
+
+    // Assert
+    expect(shape('public').checked).toBe(true);
+    expect(shape('web').checked).toBe(false);
+    expect(shape('web').disabled).toBe(false);
+    expect(dialog().querySelector('input[type="password"]')).toBeNull();
+    expect(dialog().querySelector('.copy-field code')?.textContent).toBe(localhostRedirect);
+    expect(dialog().textContent).toContain('No secret to store or renew. Sign-in opens Microsoft in your browser, and you return here automatically.');
+  });
+
+  it('appDetails_PublicUrlOnLocalhost_WebIsOneClickAwayWithItsSecretField', async () => {
+    // Arrange
+    serve(atLocalhost);
+    const page = await renderAt('/connections');
+    await openWizardAtDetails(page);
+
+    // Act
+    await chooseShape('web');
+
+    // Assert
+    expect(shape('web').checked).toBe(true);
+    expect(field(dialog(), 'Client secret').type).toBe('password');
+    expect(dialog().querySelector('.copy-field code')?.textContent).toBe('http://localhost:8080/oauth/callback');
+  });
+
+  it('appDetails_PublicUrlOnLocalhost_CreatesTheConnectionWithoutASecret', async () => {
+    // Arrange
+    serve(atLocalhost);
+    const page = await renderAt('/connections');
+    await openWizardAtDetails(page);
+    await fillDetails({ label: 'Fabrikam' });
+
+    // Act
+    await submitDetails();
+
+    // Assert
+    expect(calls('POST /api/connections')).toEqual([
+      expect.objectContaining({ provider: 'microsoft365', secret: null, secretExpiresOn: null, providerSettings: expect.objectContaining({ shape: 'public', redirectChoice: 'localhost' }) }),
+    ]);
+    expect(calls(`POST /api/connections/${fabrikamId}/authorization`)).toEqual([{ redirectChoice: 'localhost' }]);
+  });
+
+  it('appDetails_ShapeChosenThenBackAndContinue_KeepsTheChosenShape', async () => {
+    // Arrange
+    serve(atLocalhost);
+    const page = await renderAt('/connections');
+    await openWizardAtDetails(page);
+    await chooseShape('web');
+
+    // Act
+    await click(button(dialog(), 'Back'));
+    await click(button(dialog(), 'Continue'));
+
+    // Assert
+    expect(shape('web').checked).toBe(true);
+    expect(field(dialog(), 'Client secret').type).toBe('password');
+  });
+
+  it.each([
+    ['an HTTPS public URL', setup],
+    ['https://localhost:8443, where Mobile and desktop does not return by itself', setupFor({ allowed: true, redirectUri: 'https://localhost:8443/oauth/callback' }, 'pasteBack')],
+    ['http://localhost:8080/cretflow, a path CretFlow does not run at the localhost redirect under', setupFor({ allowed: true, redirectUri: 'http://localhost:8080/cretflow/oauth/callback' }, 'pasteBack')],
+  ])('appDetails_%s_PreselectsWebWithItsSecretField', async (_name, facts) => {
+    // Arrange
+    serve(facts);
+    const page = await renderAt('/connections');
+
+    // Act
+    await openWizardAtDetails(page);
+
+    // Assert
+    expect(shape('web').checked).toBe(true);
+    expect(field(dialog(), 'Client secret').type).toBe('password');
+  });
+
+  it.each([
+    ['http://127.0.0.1:8080', 'http://127.0.0.1:8080/oauth/callback'],
+    ['http://[::1]:8080', 'http://[::1]:8080/oauth/callback'],
+  ])('appDetails_LoopbackAddress%s_PreselectsMobileAndDesktopTheOnlyAllowedShape', async (_publicUrl, webRedirect) => {
+    // Arrange: the server treats only the name localhost as local, so Web is not allowed and the sign-in is pasted back.
+    serve(setupFor({ allowed: false, redirectUri: webRedirect }, 'pasteBack'));
+    const page = await renderAt('/connections');
+
+    // Act
+    await openWizardAtDetails(page);
+
+    // Assert
+    expect(shape('public').checked).toBe(true);
+    expect(shape('web').disabled).toBe(true);
+    expect(dialog().textContent).toContain('No secret to store or renew. Sign-in opens Microsoft in your browser and lands on a localhost address that does not load');
+  });
+
+  it('reauthorize_WebConnectionAtLocalhost_KeepsItsShape', async () => {
+    // Arrange
+    serve(atLocalhost, [northwind]);
+    routes[`POST /api/connections/${northwindId}/authorization`] = { status: 200, body: started };
+    const page = await renderAt('/connections');
+
+    // Act
+    await click(button(rowOf(page, 'Northwind Traders'), 'Re-authorize'));
+    const web = shape('web').checked;
+    const secret = field(dialog(), 'Client secret').value;
+    await submitDetails();
+
+    // Assert
+    expect(web).toBe(true);
+    expect(secret).toBe('');
+    expect(calls(`POST /api/connections/${northwindId}/authorization`)).toEqual([{ redirectChoice: 'public' }]);
+  });
+
+  it('reauthorize_DesktopConnectionAtAnHttpsPublicUrl_KeepsItsShape', async () => {
+    // Arrange
+    const desktop = connection({ id: northwindId, label: 'Northwind Traders', state: 'reauthorizationRequired', reason: 'grantRejected', secretSet: false, secretExpiresOn: null, providerSettings: { clientId, tenantId, shape: 'public', calendarAccess: null, redirectChoice: 'localhost' } });
+    serve(setup, [desktop]);
+    routes[`POST /api/connections/${northwindId}/authorization`] = { status: 200, body: started };
+    const page = await renderAt('/connections');
+
+    // Act
+    await click(button(rowOf(page, 'Northwind Traders'), 'Re-authorize'));
+    const chosen = shape('public').checked;
+    await submitDetails();
+
+    // Assert
+    expect(chosen).toBe(true);
+    expect(dialog().querySelector('input[type="password"]')).toBeNull();
+    expect(calls(`POST /api/connections/${northwindId}/authorization`)).toEqual([{ redirectChoice: 'localhost' }]);
   });
 });
 
