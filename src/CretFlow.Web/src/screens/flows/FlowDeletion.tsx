@@ -294,7 +294,8 @@ export function DeleteFlowDialog({ flowId, name, count, opener, onClose, onOutco
 
 type KeepRestProps = { flowId: string; name: string; remaining: number; opener: HTMLElement | null; onClose: () => void; onOutcome: (outcome: DeletionOutcome) => void };
 
-// "Keep the rest" deletes the flow at once: it asks first, naming the events that stay.
+// "Keep the rest" deletes the flow at once: it asks first, naming the events that stay. A removal that stopped with no
+// event left stopped at the flow's stop marker, which goes last: then it says what happens to the marker.
 export function KeepRestDialog({ flowId, name, remaining, opener, onClose, onOutcome }: KeepRestProps) {
   const { busy, blocked, error, send } = useDeletionRequest(onOutcome);
   const [left, setLeft] = useState(false);
@@ -304,16 +305,23 @@ export function KeepRestDialog({ flowId, name, remaining, opener, onClose, onOut
       () => keepRemainingMirrors(flowId),
       (value) => (markerLeft(value) ? setLeft(true) : deleted()),
     );
+  const onlyMarker = remaining === 0;
 
   return (
-    <Dialog title={t('flows.delete.keepRest.title')} size="narrow" onClose={left ? deleted : onClose} opener={opener}>
+    <Dialog title={t(onlyMarker ? 'flows.delete.keepRest.title.marker' : 'flows.delete.keepRest.title')} size="narrow" onClose={left ? deleted : onClose} opener={opener}>
       {() =>
         left ? (
           <MarkerLeft name={name} onClose={deleted} />
         ) : (
           <>
             <DialogBody blocked={blocked} busy={busy} failedText="flows.delete.failed" onRetry={keep}>
-              <p className="small">{remaining === 1 ? t('flows.delete.keepRest.body.one', { name }) : t('flows.delete.keepRest.body', { name, remaining })}</p>
+              <p className="small">
+                {onlyMarker
+                  ? t('flows.delete.keepRest.body.marker', { name })
+                  : remaining === 1
+                    ? t('flows.delete.keepRest.body.one', { name })
+                    : t('flows.delete.keepRest.body', { name, remaining })}
+              </p>
               {error === null ? null : (
                 <p className="form-error" role="alert">
                   {error}
@@ -327,7 +335,7 @@ export function KeepRestDialog({ flowId, name, remaining, opener, onClose, onOut
               </button>
               <button type="button" className="btn danger" onClick={keep} disabled={busy || blocked !== null}>
                 {busy ? <span className="spin" aria-hidden="true" /> : null}
-                {t('flows.delete.keepRest.confirm')}
+                {t(onlyMarker ? 'flows.delete.keepRest.confirm.marker' : 'flows.delete.keepRest.confirm')}
               </button>
             </footer>
           </>

@@ -725,6 +725,34 @@ describe('Attention actions', () => {
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
   });
 
+  // S-056: a removal stuck with only the flow's stop marker left has no events that could stay: the dialog asks to delete
+  // the flow, and the item then says only that it is deleted.
+  it('keepRemaining_OnlyTheStopMarkerLeft_AsksToDeleteTheFlowAndSaysItIsDeleted', async () => {
+    // Arrange
+    let items = [{ ...deletion, details: { ...deletion.details, reason: 'deletion.markerNotRemoved', count: 0 } }];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${oldFlow}/deletion/keep`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /deletion incomplete/), 'Keep the rest'));
+    const asked = [dialog().querySelector('h2')?.textContent, dialog().querySelector('.body')?.textContent];
+
+    // Act
+    await click(button(dialog(), 'Delete the flow'));
+
+    // Assert
+    expect(asked).toEqual([
+      'Delete the flow now?',
+      'Old flow is deleted now. Its events are already removed from Google; CretFlow removes its stop marker too, or tells you when the marker has to stay.',
+    ]);
+    expect(calls(`POST /api/flows/${oldFlow}/deletion/keep`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted.');
+  });
+
   // S-039: the flow is deleted, and its stop marker stays because the Google connection must be signed in again.
   it('keepRemaining_AnsweredMarkerLeft_SaysToDeleteTheMarkerInGoogleBeforeTheItemResolves', async () => {
     // Arrange

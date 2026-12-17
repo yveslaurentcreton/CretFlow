@@ -1573,6 +1573,29 @@ describe('Deleting a flow', () => {
     expect(page.textContent).not.toContain('0 left');
   });
 
+  // Its "Keep the rest" asks before it deletes the flow, and says what happens to the stop marker rather than to
+  // "0 events".
+  it('deleting_StuckWithOnlyTheStopMarkerLeftKeepTheRest_AsksAboutTheMarkerNotZeroEvents', async () => {
+    // Arrange
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 0, deletionStuck: true }), {
+      [`POST /api/flows/${flowId}/deletion/keep`]: { status: 204 },
+    });
+    const page = await renderAt(`/flows/${flowId}`);
+
+    // Act
+    await click(button(page.querySelector('.flow-deleting') ?? page, 'Keep the rest'));
+
+    // Assert
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]') ?? document.body;
+    expect([dialog.querySelector('h2')?.textContent, dialog.querySelector('.body')?.textContent]).toEqual([
+      'Delete the flow now?',
+      'Contoso to Clients is deleted now. Its events are already removed from Google; CretFlow removes its stop marker too, or tells you when the marker has to stay.',
+    ]);
+    expect(dialog.textContent).not.toContain('0 events');
+    await click(button(dialog, 'Delete the flow'));
+    expect(calls(`POST /api/flows/${flowId}/deletion/keep`)).toHaveLength(1);
+  });
+
   it('deleting_KeepTheRestConfirmed_SendsKeepAndGoesToTheFlows', async () => {
     // Arrange
     flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25, deletionStuck: true }), {
