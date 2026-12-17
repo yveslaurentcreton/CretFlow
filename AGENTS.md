@@ -1013,7 +1013,10 @@ catalogue and the endpoints.
   newest first, 50 a page (at most 100), with `nextBefore`. No count limits
   the earlier versions; S-028's retention removes them by age.
 - The flows group reads at most 256 KB of a request body
-  (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
+  (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`. An
+  endpoint that reads its body itself (the delete, the answers to held
+  removals) answers that `413` itself for a body sent without its length,
+  which fails while it is read.
   The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and
   `UseRequestBodyLimit()` enforces on any server, the in-memory test server
   included.
