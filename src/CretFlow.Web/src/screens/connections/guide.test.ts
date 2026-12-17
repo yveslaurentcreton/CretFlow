@@ -192,6 +192,12 @@ function boldTexts(markdown: string): string[] {
   return [...proseOf(markdown).matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1]);
 }
 
+// The texts of a page between quotation marks, "…" or “…”, outside fenced code and code spans, each on one line. A
+// quotation inside another one is part of it.
+function quotedTexts(markdown: string): string[] {
+  return [...proseOf(markdown).matchAll(/"([^"]+)"|“([^”]+)”/g)].map((match) => match[1] ?? match[2]);
+}
+
 // Every text the setup guides quote from the wizard, at each place they quote it (S-053): the labels in bold, the hints
 // and messages between quotation marks, and the hints a page repeats in a sentence of its own. Each entry is a piece of
 // the page with the catalogue's text in its place, so a change of the text on either side fails it. What the pages
@@ -463,9 +469,46 @@ describe('every text the setup guides quote from the wizard', () => {
     'not yet verified',
   ];
 
+  // Texts of the pages between quotation marks that are not the catalogue's, and so are held by the .NET tests: the
+  // server's own refusals and the calendar step's messages (SetupGuideMessagesTests), the connectors' texts and their
+  // troubleshooting tables (Microsoft365SetupGuideTests, GoogleSetupGuideTests); and words of a provider's own page. A
+  // quoted text that is neither one of these nor quoted above fails, so a new one is sorted out when it is written.
+  const ownRefusals = [
+    'You signed in with another account than the one this connection uses.',
+    'The provider answered for an account this connection cannot use: …',
+    'Another connection already uses this account with the same client ID.',
+    'The sign-in did not grant every permission CretFlow needs. Missing: …',
+    'The provider issued no refresh token, so CretFlow could not keep the connection.',
+  ];
+  const microsoft365NotTheCatalogues = [
+    ...ownRefusals,
+    'Microsoft accepts an http redirect URI only for localhost. Give CretFlow an https public URL, or choose Mobile and desktop.',
+    // Words of the troubleshooting table's actions
+    'Mobile and desktop',
+    'Web',
+  ];
+  const googleNotTheCatalogues = [
+    ...ownRefusals,
+    'Web application',
+    "The client id of a Google OAuth client ends in .apps.googleusercontent.com, as the client's page in the Google Cloud console shows it.",
+    "Google accepts an http redirect URI only for localhost, and CretFlow's public URL cretflow.example.com is not https.",
+    'Google does not accept an IP address such as 192.0.2.1 in a redirect URI.',
+    'Google accepts a redirect URI only on a host under a public top-level domain, and cretflow.home.arpa is not one.',
+    'Google cannot be reached right now. Try again in a moment.',
+    "Google refused CretFlow's access to the calendars. Try again; if this persists, re-authorize the connection.",
+    'The connection must be re-authorized.',
+    'The connection is not connected yet. Authorize it first.',
+    'Google did not answer in a usable way, but it may have created the calendar all the same. Look in Google Calendar before you try again.',
+    'Google created the calendar, but CretFlow could not store it. Find it in Google Calendar before you try again.',
+    'Google created the calendar, but the connection changed while CretFlow stored it. Delete the calendar in Google Calendar and try again.',
+    'The connection changed while this request ran. Reload it and try again.',
+    // Google's own words, on its onboarding page
+    'Some requested APIs could not be auto-enabled',
+  ];
+
   const pages = [
-    { name: 'Microsoft 365', page: guide, quotes: microsoft365Quotes, notTheWizards: microsoft365NotTheWizards },
-    { name: 'Google', page: googleGuidePage, quotes: googleQuotes, notTheWizards: googleNotTheWizards },
+    { name: 'Microsoft 365', page: guide, quotes: microsoft365Quotes, notTheWizards: microsoft365NotTheWizards, notTheCatalogues: microsoft365NotTheCatalogues },
+    { name: 'Google', page: googleGuidePage, quotes: googleQuotes, notTheWizards: googleNotTheWizards, notTheCatalogues: googleNotTheCatalogues },
   ];
 
   it.each(microsoft365Quotes)('the Microsoft 365 guide quotes %s', (quote) => {
@@ -482,6 +525,14 @@ describe('every text the setup guides quote from the wizard', () => {
 
     expect([...new Set(onThePage.filter((bold) => !quotedLabels.has(bold) && !notTheWizards.includes(bold)))]).toEqual([]);
     expect(notTheWizards.filter((bold) => !onThePage.includes(bold))).toEqual([]);
+  });
+
+  it.each(pages)('the $name guide has no text between quotation marks that is neither quoted above nor listed as held elsewhere', ({ page, quotes, notTheCatalogues }) => {
+    const quotedAbove = (quotation: string) => quotes.some((quote) => quote.includes(`"${quotation}"`) || quote.includes(`“${quotation}”`));
+    const onThePage = quotedTexts(page);
+
+    expect([...new Set(onThePage.filter((quotation) => !quotedAbove(quotation) && !notTheCatalogues.includes(quotation)))]).toEqual([]);
+    expect(notTheCatalogues.filter((quotation) => !onThePage.includes(quotation))).toEqual([]);
   });
 });
 
