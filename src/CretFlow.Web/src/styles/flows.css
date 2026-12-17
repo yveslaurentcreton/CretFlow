@@ -47,7 +47,8 @@
 .switch[aria-pressed="true"] .switch-track::after { transform: translateX(14px); }
 
 /* Notices */
-.flow-notices:empty { display: none; }
+/* The region of the page's notices (aria-live) is never hidden while empty, so that its first notice is announced: a
+   hidden element is not in the accessibility tree. Empty, it takes no room. */
 .flow-notice:focus { outline: none; }
 .flow-notice:focus-visible { box-shadow: var(--cf-focus-ring); }
 .banner.ok { background: var(--cf-ok-soft); border-color: var(--cf-ok-line); }

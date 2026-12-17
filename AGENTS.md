@@ -84,7 +84,10 @@ Chromium through first start (with the setup code read from the container
 log, after a wrong code), sign-out, sign-in and a reload on a deep route, the
 version and **Back up now** on the Settings page (a backup written into the
 image's data volume), and the connection wizard of both providers up to their
-sign-in links:
+sign-in links, with no field error on arriving at "App details".
+`flow-page.spec.mjs` opens a flow page of the image's build with the API
+answered in the browser (the image holds no flow) and asks Chromium's
+accessibility tree for the empty notices region:
 
 ```sh
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
@@ -332,6 +335,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   opens that connection's re-authorization asking for `Calendars.Read`; the
   sign-in starts only when the owner continues, and no other value is taken
   from the address.
+- The flow page's notices stand in an `aria-live` region (`.flow-notices`)
+  that is on the page from the start and never hidden while empty (no
+  `display: none`), so that its first notice is announced; the end-to-end test
+  holds it.
 - The flow page's menu beside **Run now** holds **Delete** (`FlowDeletion.tsx`):
   a dialog with "remove" or "keep" for the flow's events and their count
   (`linkCount`), nothing chosen at first and nothing sent until a choice is
