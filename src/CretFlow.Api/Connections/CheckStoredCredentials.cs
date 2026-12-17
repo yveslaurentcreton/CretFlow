@@ -8,7 +8,7 @@ namespace CretFlow.Api.Connections;
 // A connected connection whose stored values the key ring cannot decrypt needs re-authorization for missing keys, and
 // one set aside for missing keys whose values decrypt again is connected again; its attention item is raised or
 // resolved in the same save. Stored values are never deleted or
-// overwritten, so a wrong mount on one start does not cost the owner his authorizations. The access token in memory of
+// overwritten, so a wrong mount on one start does not cost the owner their authorizations. The access token in memory of
 // a connection set aside is revoked with the save. A save that loses to another writer of a connection is checked once
 // more on fresh data; a second loss is left to the next check.
 internal sealed partial class CheckStoredCredentials(

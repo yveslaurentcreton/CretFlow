@@ -12,7 +12,7 @@ import { calendarPermission } from './values';
 //
 // What happened at Google decides what the owner may do next. An insert that Google may have carried out
 // (calendarMayExist), or one it carried out that CretFlow could not store (calendarCreated, or a 409 without a state),
-// is never sent again until the owner ticks that he looked in Google Calendar. Nothing is retried by itself, and a
+// is never sent again until the owner ticks that they looked in Google Calendar. Nothing is retried by itself, and a
 // request that runs disables its button: the server does not guard against two inserts sent at the same moment.
 
 const googleCalendarAddress = 'https://calendar.google.com/';

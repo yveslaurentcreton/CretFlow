@@ -167,7 +167,7 @@ public sealed class ReauthorizationSecretTests : IDisposable
         return connectionId;
     }
 
-    // As the owner does after he made a new secret at the provider, which then accepts only that one.
+    // As the owner does after making a new secret at the provider, which then accepts only that one.
     private async Task<HttpStatusCode> ReplaceSecretAsync(Browser browser, Guid connectionId)
     {
         _tokenEndpoint.ExpectSecret(ClientId, ReplacedSecret);
