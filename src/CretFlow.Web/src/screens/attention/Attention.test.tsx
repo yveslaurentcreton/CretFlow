@@ -359,6 +359,16 @@ describe('Attention list', () => {
       href: `/flows/${oldFlow}`,
     },
     {
+      // S-056: a removal stopped with only the flow's stop marker left: no event stays, whatever the owner chooses.
+      name: 'render_DeletionIncompleteAtTheStopMarker_SaysWhatHappensToTheMarker',
+      item: { ...deletion, details: { ...deletion.details, reason: 'deletion.markerNotRemoved', count: 0 } },
+      title: 'Old flow: deletion incomplete',
+      body: "The flow's events are removed, but its stop marker is still on the Google calendar. CretFlow keeps the flow until it can remove the marker or you decide.",
+      next: 'Retry to remove the marker again, for example once the Google connection is signed in again, or keep the rest: the flow is deleted, and CretFlow removes the marker too or tells you to delete it yourself.',
+      actions: ['Retry', 'Keep the rest'],
+      href: `/flows/${oldFlow}`,
+    },
+    {
       name: 'render_OrphansKept_ShowsTitleBodyFirstAndLastSeenAndOnlyTheLinkToItsFlow',
       item: orphans,
       title: 'Contoso to Clients: 23 events left on Google',
