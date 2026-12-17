@@ -46,7 +46,7 @@ Then follow [Start CretFlow](#start-cretflow). Its step 2 replaces this line
 of `compose.yaml`
 
 ```yaml
-    image: ghcr.io/yveslaurentcreton/cretflow:0.1.0 # x-release-please-version
+    image: ghcr.io/yveslaurentcreton/cretflow:0.2.0 # x-release-please-version
 ```
 
 with
@@ -92,7 +92,7 @@ code has upgraded
    ```sh
    mkdir ~/cretflow-run
    cd ~/cretflow-run
-   curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.1.0/compose.yaml # x-release-please-version
+   curl -fsSLO https://raw.githubusercontent.com/yveslaurentcreton/CretFlow/v0.2.0/compose.yaml # x-release-please-version
    ```
 
    With the clone from [Build the image yourself](#build-the-image-yourself),

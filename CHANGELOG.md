@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/yveslaurentcreton/CretFlow/compare/v0.1.0...v0.2.0) (2026-12-17)
+
+
+### Features
+
+* "Back up now" on the Settings page, and no daily backup before the owner exists (S-003) ([#53](https://github.com/yveslaurentcreton/CretFlow/issues/53)) ([95f373a](https://github.com/yveslaurentcreton/CretFlow/commit/95f373a146cb1f141b321b944271d8cdc734e00b))
+* **docs:** documentation site, landing page and a general README (S-059) ([#52](https://github.com/yveslaurentcreton/CretFlow/issues/52)) ([baedfe1](https://github.com/yveslaurentcreton/CretFlow/commit/baedfe16644af0823732d1212f462bf6655cb059))
+* general wording in the documentation, the screens and the error texts (S-058) ([#51](https://github.com/yveslaurentcreton/CretFlow/issues/51)) ([62910c0](https://github.com/yveslaurentcreton/CretFlow/commit/62910c04b8d57366e3a98ce6048b076178510de9))
+
+
+### Bug Fixes
+
+* an answer to an attention item applies only to what was shown, and survives a run at the same moment (S-055) ([#54](https://github.com/yveslaurentcreton/CretFlow/issues/54)) ([d8d7e59](https://github.com/yveslaurentcreton/CretFlow/commit/d8d7e59d9038c96bc74ad99a7ee96e4a27dc39d9))
+* screens that fit a phone, a wizard step without early errors, and exact answers while a flow is deleted (S-056) ([#57](https://github.com/yveslaurentcreton/CretFlow/issues/57)) ([8b63ef0](https://github.com/yveslaurentcreton/CretFlow/commit/8b63ef0a0b19d140a210db471635ec158530035f))
+* the wizard names Google's console as it is today, and Microsoft 365 at a localhost address starts without a secret (S-053) ([#56](https://github.com/yveslaurentcreton/CretFlow/issues/56)) ([bdc6fef](https://github.com/yveslaurentcreton/CretFlow/commit/bdc6fef6a1efb1a1e1dd20d5425451060cfca64b))
+
 ## 0.1.0 (2026-12-14)
 
 
