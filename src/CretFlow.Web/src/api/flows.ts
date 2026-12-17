@@ -1,5 +1,5 @@
 import { call, get, json, nothing, type ApiAnswer } from './connections';
-import { sendJson } from './http';
+import { discardBody, sendJson } from './http';
 
 // Typed wrappers for the flow endpoints (S-027, S-021, S-050, S-054): the template, the list, one flow, creating it,
 // saving its definition and name, enabling, disabling, "Run now" and deleting it. Every call answers an ApiAnswer, as the connection calls
@@ -177,7 +177,12 @@ export type MirrorsChoice = 'remove' | 'keep';
 export type FlowDeleted = { remaining?: number; markerLeft?: boolean } | null;
 
 async function deleted(response: Response): Promise<FlowDeleted> {
-  return response.status === 202 || response.status === 200 ? ((await response.json()) as FlowDeleted) : null;
+  if (response.status === 202 || response.status === 200) {
+    return (await response.json()) as FlowDeleted;
+  }
+
+  discardBody(response);
+  return null;
 }
 
 export function deleteFlow(id: string, mirrors: MirrorsChoice): Promise<ApiAnswer<FlowDeleted>> {

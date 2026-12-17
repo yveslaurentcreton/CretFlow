@@ -1,4 +1,4 @@
-import { invalidFields, sendJson } from './http';
+import { discardBody, invalidFields, sendJson } from './http';
 
 export type SetupStatus = 'open' | 'done';
 
@@ -20,6 +20,7 @@ export type CreateOwnerOutcome =
 // GET /api/setup answers 204 while no owner exists, and 404 for good once one does.
 export async function getSetupStatus(): Promise<SetupStatus> {
   const response = await fetch('/api/setup', { headers: { Accept: 'application/json' } });
+  discardBody(response);
   if (response.status === 204) {
     return 'open';
   }
@@ -34,6 +35,10 @@ export async function getSetupStatus(): Promise<SetupStatus> {
 export async function createOwner(owner: NewOwner): Promise<CreateOwnerOutcome> {
   try {
     const response = await sendJson('POST', '/api/setup', owner);
+    if (response.status !== 400) {
+      discardBody(response);
+    }
+
     if (response.ok) {
       return { kind: 'created' };
     }

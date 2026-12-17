@@ -310,6 +310,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   sends the anti-forgery token from the `XSRF-TOKEN` cookie in the
   `X-XSRF-TOKEN` header. `GET /api/session` renews that cookie, so check the
   session again after signing in or out.
+- A wrapper in `src/api` that answers from the status alone still uses the
+  body of the answer (`discardBody`, without waiting for it): a browser keeps
+  a request unfinished, and its connection busy, while that body is unread.
+  `bodies.test.ts` holds every wrapper and status that does so.
 - The router is a small module over the History API (`src/app/router.ts`);
   no router package. Links use the `Link` component.
 - Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The

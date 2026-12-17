@@ -1,4 +1,4 @@
-import { sendJson } from './http';
+import { discardBody, sendJson } from './http';
 
 export type PublicUrl = {
   publicUrl: string;
@@ -8,6 +8,7 @@ export type PublicUrl = {
 export async function getPublicUrl(): Promise<PublicUrl> {
   const response = await fetch('/api/settings/public-url', { headers: { Accept: 'application/json' } });
   if (!response.ok) {
+    discardBody(response);
     throw new Error(`GET /api/settings/public-url answered ${response.status}`);
   }
 
@@ -21,6 +22,7 @@ export type Version = {
 export async function getVersion(): Promise<Version> {
   const response = await fetch('/api/settings/version', { headers: { Accept: 'application/json' } });
   if (!response.ok) {
+    discardBody(response);
     throw new Error(`GET /api/settings/version answered ${response.status}`);
   }
 
@@ -49,10 +51,8 @@ export async function backUpNow(): Promise<BackUpNowOutcome> {
         : { kind: 'unconfirmed' };
     }
 
-    // Only the status of such an answer is needed, but its body is read all the same, without waiting for it: while
-    // a body is unread, a browser keeps the request unfinished and its connection busy. Cancelling the body does not
-    // finish the request in Chromium; reading it does.
-    void response.text().catch(() => undefined);
+    // Only the status of such an answer is needed, but its body is read all the same.
+    discardBody(response);
     switch (response.status) {
       case 401:
         return { kind: 'signed-out' };
