@@ -9,7 +9,7 @@ import { t } from '../../messages/messages';
 import { failureReason } from '../activity/describe';
 import { KeepRestDialog, type DeletionOutcome } from '../flows/FlowDeletion';
 import { FailedNotice } from '../flows/parts';
-import { actionLabels, confirmedActions, doneText, failedText, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type Later } from './actions';
+import { actionLabels, confirmedActions, doneText, failedText, heldRefusalOf, isFlowAction, laterOf, laterText, refusalText, sendFlowAction, type FlowActionKind, type HeldAnswer, type HeldRefusal, type Later } from './actions';
 import { formatEventStart, HeldEventList, HeldRemovalsDialog, heldCount } from './HeldRemovals';
 import { correctedOnTheFlow, describeItem, flowKinds, subjectHref, withNodes } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
@@ -75,34 +75,44 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
     announceFlowsChanged();
   };
 
-  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null) => {
+  // held: for the held removals' two answers, the links their dialog listed. The answer is the refusal that dialog
+  // shows itself while it is still open (S-055: other links are held, or a run of the flow is in progress), else null.
+  const run = async (item: AttentionItem, kind: FlowActionKind, flowId: string, count: number | null, held?: HeldAnswer): Promise<HeldRefusal | null> => {
     if (running.current) {
-      return;
+      return null;
     }
 
     running.current = true;
     setBusy({ id: item.id, kind });
     notice(item.id, null);
     try {
-      const answer = await sendFlowAction(kind, flowId);
+      const answer = await sendFlowAction(kind, flowId, held?.linkIds);
       if (!mounted.current) {
-        return;
+        return null;
       }
 
       switch (answer.kind) {
         case 'ok':
           markResolved(item, doneText(kind, count, later(item)));
           changed();
-          return;
+          return null;
         case 'not-found':
           markResolved(item, t('attention.alreadyResolved'));
           changed();
-          return;
+          return null;
         case 'conflict': {
-          // The item may have been resolved meanwhile; otherwise the refusal says why nothing changed.
+          const refusal = heldRefusalOf(answer.problem, held);
+          if (refusal !== null) {
+            // The dialog shows it: the events held now, or that a run is in progress. The list follows when the dialog
+            // closes; read here, a list without the item would take the dialog away before it could say so.
+            return refusal;
+          }
+
+          // The item may have been resolved meanwhile; otherwise the refusal says why nothing changed. A dialog closed
+          // while its request was on its way is answered here too.
           const fresh = await reload();
           if (!mounted.current) {
-            return;
+            return null;
           }
 
           if (fresh.kind === 'ok' && !fresh.value.some((candidate) => candidate.id === item.id)) {
@@ -112,16 +122,17 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             notice(item.id, { tone: 'warn', text: refusalText(answer.problem, flowState(item)) });
           }
 
-          return;
+          return null;
         }
         case 'inactive':
           notice(item.id, { tone: 'danger', text: t('attention.inactive') });
-          return;
+          return null;
         case 'signed-out':
           onSessionEnded();
-          return;
+          return null;
         default:
           notice(item.id, { tone: 'danger', text: failedText(kind) });
+          return null;
       }
     } finally {
       running.current = false;
@@ -207,10 +218,14 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             markResolved(dialog.item, t('attention.alreadyResolved'));
             changed();
           }}
-          onConfirm={(count) => {
+          onConfirm={async (count, held) => {
             const { item, kind } = dialog;
-            setDialog(null);
-            void run(item, kind, item.subject.id, count);
+            const refusal = await run(item, kind, item.subject.id, count, held);
+            if (refusal === null) {
+              setDialog(null);
+            }
+
+            return refusal;
           }}
           onSessionEnded={onSessionEnded}
         />

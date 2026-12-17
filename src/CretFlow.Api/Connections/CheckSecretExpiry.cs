@@ -6,8 +6,10 @@ namespace CretFlow.Api.Connections;
 
 // Raises the secret's expiry item of each connection from 30 days before the secret's expiry date and resolves it when
 // the date moved or went (REQ-012). A connection whose item opens or resolves is saved under its version check, so a
-// check that read a secret just replaced loses instead of raising an item for the old date; the next check reads the
-// new one.
+// check that read a secret just replaced loses instead of raising an item for the old date. An item that stays open is
+// only seen again, without its connection; that save loses on the item's version when the item changed since it was
+// read, as when the owner replaced the secret at that moment (S-055). A check that loses is made once more on what is
+// stored then; one that loses again is left to the next hour.
 internal sealed partial class CheckSecretExpiry(
     IConnectionRepository connections,
     IUnitOfWork unitOfWork,
@@ -22,6 +24,19 @@ internal sealed partial class CheckSecretExpiry(
     private readonly ILogger<CheckSecretExpiry> _logger = logger;
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CheckAsync(cancellationToken);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _unitOfWork.DiscardChanges();
+            await CheckAsync(cancellationToken);
+        }
+    }
+
+    private async Task CheckAsync(CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var changed = 0;

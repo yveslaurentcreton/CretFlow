@@ -121,8 +121,8 @@ is read again every 30 seconds.
 
 | Item | What you can do |
 | --- | --- |
-| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. When the held events changed while the dialog was open, it shows the new ones and asks again. |
-| Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. |
+| Removals held | Show the events, grouped by series. **Remove them** deletes them from Google at the flow's next run, which starts at once; **Keep them** leaves them on Google as events CretFlow no longer changes. Both ask first and name the events; removing also asks you to tick a box. Your answer covers exactly the events the dialog listed: when the held events changed while the dialog was open, or in the moment you confirmed, nothing is changed, and the dialog shows the new ones and asks again. While a run of the flow is under way, nothing is changed either, and the dialog asks you to confirm again when it has ended. |
+| Events could not be mirrored | Each with its date, the reason in words and the code. **Retry now** tries them again at the flow's next run. An event that fails for the last time in the moment you choose it is either tried again with the others, or listed in a new item; it is never left out of both. |
 | Google usage limit reached | **Resume** once Google accepts changes again. |
 | Deletion incomplete | **Retry** the removal, or **Keep the rest** (asks first). |
 | No successful run for over an hour | The flow has been late for an hour. There is no button: **Open flow** and its activity show why its runs fail. The item closes by itself after the next successful run, or when you disable the flow. |

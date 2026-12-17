@@ -22,7 +22,7 @@ import { navigate, replace } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { formatMoment } from '../../messages/format';
 import { t, type MessageKey } from '../../messages/messages';
-import { doneText, failedTexts, refusalText, sendFlowAction, type FlowActionKind, type Later } from '../attention/actions';
+import { doneText, failedTexts, heldRefusalOf, refusalText, sendFlowAction, type FlowActionKind, type HeldAnswer, type HeldRefusal, type Later } from '../attention/actions';
 import { FlowOpenItems } from '../attention/FlowOpenItems';
 import { FlowPauseActions } from '../attention/FlowPauseActions';
 import { InactiveNotice } from '../connections/parts';
@@ -147,16 +147,17 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     [focusAfterRender, onSessionEnded],
   );
 
-  // One request at a time: a second click while one runs sends nothing.
-  const act = useCallback(async (action: Action, work: () => Promise<void>) => {
+  // One request at a time: a second click while one runs sends nothing. The answer is the work's, or undefined when
+  // nothing was sent.
+  const act = useCallback(async <T,>(action: Action, work: () => Promise<T>): Promise<T | undefined> => {
     if (running.current) {
-      return;
+      return undefined;
     }
 
     running.current = true;
     setBusy(action);
     try {
-      await work();
+      return await work();
     } finally {
       running.current = false;
       if (mounted.current) {
@@ -540,12 +541,22 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
     }
   };
 
-  // "Remove them", "Keep them" and "Resume" on the pause notice (S-051), as the attention list sends them.
-  const resolvePause = async (kind: FlowActionKind, count: number | null, later: Later = null) => {
+  // "Remove them", "Keep them" and "Resume" on the pause notice (S-051), as the attention list sends them. held: for
+  // the held removals' two answers, the links their dialog listed. The answer is the refusal that dialog shows itself
+  // while it is still open (S-055: other links are held, or a run of the flow is in progress), else null.
+  const resolvePause = async (kind: FlowActionKind, count: number | null, later: Later = null, held?: HeldAnswer): Promise<HeldRefusal | null> => {
     setNotice(null);
-    const answer = await sendFlowAction(kind, flow.id);
+    const answer = await sendFlowAction(kind, flow.id, held?.linkIds);
     if (!mounted.current) {
-      return;
+      return null;
+    }
+
+    // The dialog shows it: the events held now, or that a run is in progress; the lists follow when it closes. Without
+    // an open dialog, as when it was closed while the request was on its way, the page says below that nothing was
+    // changed.
+    const refusal = answer.kind === 'conflict' ? heldRefusalOf(answer.problem, held) : null;
+    if (refusal !== null) {
+      return refusal;
     }
 
     if (answer.kind === 'ok' || answer.kind === 'conflict') {
@@ -557,12 +568,16 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         showNotice(answer.kind === 'ok' ? { kind: 'done', text: doneText(kind, count, later) } : { kind: 'refused', text: refusalText(answer.problem, state) });
       }
 
-      return;
+      return null;
     }
 
-    if (!common(answer, () => void act(kind, () => resolvePause(kind, count, later)), failedTexts[kind])) {
+    // "Try again" repeats the request with the links the dialog listed. Its dialog is closed by then, so the page says
+    // it when other links are held.
+    if (!common(answer, () => void act(kind, () => resolvePause(kind, count, later, held)), failedTexts[kind])) {
       refusedNotice(answer, false);
     }
+
+    return null;
   };
 
   const clickRun = () => {
@@ -651,7 +666,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
             reason={pauseReason}
             busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
             disabled={busy !== null}
-            onAct={(kind, count) => void act(kind, () => resolvePause(kind, count))}
+            onAct={async (kind, count, held) => (await act(kind, () => resolvePause(kind, count, null, held))) ?? null}
             onGone={() => void act('load', () => load(true))}
             onSessionEnded={onSessionEnded}
           />
@@ -663,7 +678,7 @@ export function FlowPage({ flowId, onSessionEnded }: { flowId: string; onSession
         flow={{ state, pauseReason }}
         busy={busy !== null && busy in failedTexts ? (busy as FlowActionKind) : null}
         disabled={busy !== null}
-        onAct={(kind, count, later) => void act(kind, () => resolvePause(kind, count, later))}
+        onAct={async (kind, count, later, held) => (await act(kind, () => resolvePause(kind, count, later, held))) ?? null}
         onGone={() => void act('load', () => load(true))}
         onSessionEnded={onSessionEnded}
       />

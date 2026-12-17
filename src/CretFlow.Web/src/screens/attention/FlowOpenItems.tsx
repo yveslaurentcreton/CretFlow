@@ -1,7 +1,7 @@
 import type { PauseReason } from '../../api/flows';
 import { Icon, type IconName } from '../../app/Icon';
 import { t, type MessageKey } from '../../messages/messages';
-import { laterOf, laterText, type FlowActionKind, type Later } from './actions';
+import { laterOf, laterText, type FlowActionKind, type HeldAnswer, type HeldRefusal, type Later } from './actions';
 import { FlowPauseActions } from './FlowPauseActions';
 import { flowKinds } from './kinds';
 import { useAttentionItems } from './useAttentionItems';
@@ -12,7 +12,7 @@ type Props = {
   flow: { state: string; pauseReason: string | null };
   busy: FlowActionKind | null;
   disabled: boolean;
-  onAct: (kind: FlowActionKind, count: number | null, later: Later) => void;
+  onAct: (kind: FlowActionKind, count: number | null, later: Later, held?: HeldAnswer) => Promise<HeldRefusal | null>;
   onGone: () => void;
   onSessionEnded: () => void;
 };
@@ -70,7 +70,7 @@ export function FlowOpenItems({ flowId, flowName, flow, busy, disabled, onAct, o
           later={later}
           busy={busy}
           disabled={disabled}
-          onAct={(kind, shown) => onAct(kind, shown, later)}
+          onAct={(kind, shown, held) => onAct(kind, shown, later, held)}
           onGone={onGone}
           onSessionEnded={onSessionEnded}
         />

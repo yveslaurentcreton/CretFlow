@@ -18,6 +18,9 @@ internal sealed class FlowFailureAttention(IAttentionItemRepository items, Atten
     private readonly IRetryItemRepository _retryItems = retryItems;
 
     // A retry item failed once more: once it is abandoned, the flow's item counts it among the flow's abandoned items.
+    // The open item is read before the abandoned items are counted (S-055): the owner's "Retry" resolves the item and
+    // resets those items in one save, so one that lands in between changes the very item this save writes. The save then
+    // loses on the item's version and is made again, instead of opening an item with a count from before that answer.
     public async Task FailedAsync(RetryItem retry, DateTime now, CancellationToken cancellationToken)
     {
         if (!retry.Abandoned)
@@ -25,9 +28,26 @@ internal sealed class FlowFailureAttention(IAttentionItemRepository items, Atten
             return;
         }
 
+        var subject = AttentionSubject.Flow(retry.FlowId);
+        var open = await _items.FindOpenAsync(AttentionKinds.FlowItemFailed, subject, cancellationToken);
         var count = await _retryItems.CountAbandonedAsync(retry.FlowId, retry.Id, cancellationToken) + 1;
         var details = new AttentionDetails { Action = AttentionActions.RetryItems, Count = count };
-        await _attention.RaiseAsync(AttentionKinds.FlowItemFailed, AttentionSubject.Flow(retry.FlowId), details, now, cancellationToken);
+        if (open is null)
+        {
+            _items.Add(AttentionItem.Open(AttentionKinds.FlowItemFailed, subject, details, now));
+        }
+        else
+        {
+            open.SeeAgain(details, now);
+        }
+    }
+
+    // Forgets what this unit of work read of the retry set and of the attention items, without saving it, so that what
+    // an item of a run does to them is decided again on what is stored now (ApplyStep, after a save that lost).
+    public void Forget()
+    {
+        _retryItems.Forget();
+        _items.Forget();
     }
 
     // A retry item leaves the retry set: an abandoned one is no longer counted, and the last one resolves the item.
@@ -55,8 +75,8 @@ internal sealed class FlowFailureAttention(IAttentionItemRepository items, Atten
         }
     }
 
-    // The owner asked to try every abandoned item again.
-    public Task RetriedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken) =>
+    // The owner asked to try every abandoned item again. True when the flow's item was open and is resolved.
+    public Task<bool> RetriedAsync(Guid flowId, DateTime now, CancellationToken cancellationToken) =>
         _attention.ResolveAsync(AttentionKinds.FlowItemFailed, AttentionSubject.Flow(flowId), now, cancellationToken);
 
     // The run paused the flow: a Google usage limit, a missing target calendar and a definition that cannot run raise

@@ -73,10 +73,16 @@ export function announceAttentionChanged(): void {
 const flows = '/api/flows';
 
 // "Remove them" waives the guard for the held removals until a run applied them; "Keep them" retires the held links, so
-// their events stay on Google and are no longer changed. Either resumes the flow and makes it due now. A flow that is
-// not paused for held removals answers 409 nothingHeld.
-export function resolveHeldRemovals(flowId: string, choice: 'remove' | 'keep'): Promise<ApiAnswer<void>> {
-  return call(() => sendJson('POST', `${flows}/${flowId}/held-removals/${choice}`), nothing);
+// their events stay on Google and are no longer changed. Either resumes the flow and makes it due now. The request
+// names the held links that were shown, by id (S-055): when other links are held by then, the server changes nothing
+// and answers 409 heldRemovalsChanged. A flow that is not paused for held removals answers 409 nothingHeld.
+export function resolveHeldRemovals(flowId: string, choice: 'remove' | 'keep', linkIds: string[]): Promise<ApiAnswer<void>> {
+  return call(() => sendJson('POST', `${flows}/${flowId}/held-removals/${choice}`, { linkIds }), nothing);
+}
+
+// The held links an item lists, by id, as the API gave them.
+export function heldLinkIds(item: AttentionItem): string[] {
+  return (item.heldRemovals ?? []).flatMap((group) => group.events.map((event) => event.linkId));
 }
 
 // Tries every abandoned item of the flow again from attempt 0; a flow being deleted answers 409 flowDeleting.

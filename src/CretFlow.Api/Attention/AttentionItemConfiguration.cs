@@ -25,6 +25,7 @@ internal sealed class AttentionItemConfiguration : IEntityTypeConfiguration<Atte
         builder.ToTable("AttentionItems");
         builder.HasKey(item => item.Id);
         builder.Property(item => item.Id).ValueGeneratedNever();
+        builder.Property(item => item.Version).IsConcurrencyToken();
         builder.Property(item => item.Kind).HasMaxLength(AttentionItem.KindMaximumLength);
         builder.Property(item => item.SubjectKind).HasMaxLength(AttentionSubject.KindMaximumLength);
         builder.Property(item => item.Details)

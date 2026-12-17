@@ -15,12 +15,41 @@ export function isFlowAction(kind: string): kind is FlowActionKind {
 // These ask first: they delete events on Google, or stop CretFlow from changing them, or delete the flow.
 export const confirmedActions: ReadonlySet<FlowActionKind> = new Set<FlowActionKind>(['removeHeld', 'keepHeld', 'keepRemaining']);
 
-export function sendFlowAction(kind: FlowActionKind, flowId: string): Promise<ApiAnswer<unknown>> {
+// The reason of the 409 that says other links are held than the request named: nothing was changed (S-055).
+export const heldChangedReason = 'heldRemovalsChanged';
+
+// What the confirmation of held removals gives with its answer: the ids of the links it listed, and whether it is still
+// open. While it is, it shows the server's refusal itself; once it is closed, the screen behind it says that nothing was
+// changed.
+export type HeldAnswer = { linkIds: string[]; dialogOpen: () => boolean };
+
+// The refusals of an answer to held removals that its dialog shows while it is open (S-055): other links are held than
+// the ones it listed, or a run of the flow is in progress. Nothing was changed either way.
+export type HeldRefusal = 'changed' | 'runInProgress';
+
+// The refusal the dialog that sent the answer shows, or null when it is closed or the refusal is another one.
+export function heldRefusalOf(problem: Problem, held: HeldAnswer | undefined): HeldRefusal | null {
+  if (held === undefined || !held.dialogOpen()) {
+    return null;
+  }
+
+  switch (problem.reason) {
+    case heldChangedReason:
+      return 'changed';
+    case 'runInProgress':
+      return 'runInProgress';
+    default:
+      return null;
+  }
+}
+
+// heldLinks: for "Remove them" and "Keep them", the ids of the held links the dialog listed.
+export function sendFlowAction(kind: FlowActionKind, flowId: string, heldLinks: string[] = []): Promise<ApiAnswer<unknown>> {
   switch (kind) {
     case 'removeHeld':
-      return resolveHeldRemovals(flowId, 'remove');
+      return resolveHeldRemovals(flowId, 'remove', heldLinks);
     case 'keepHeld':
-      return resolveHeldRemovals(flowId, 'keep');
+      return resolveHeldRemovals(flowId, 'keep', heldLinks);
     case 'retryItems':
       return retryFailedItems(flowId);
     case 'resumeFlow':
@@ -134,6 +163,8 @@ export function refusalText(problem: Problem, flowState: string | null): string 
   switch (problem.reason) {
     case 'nothingHeld':
       return t('attention.refused.nothingHeld');
+    case heldChangedReason:
+      return t('attention.refused.heldChanged');
     case 'notPaused':
       return t('attention.refused.notPaused', { state: stateName(problem.state ?? flowState) });
     case 'flowDeleting':

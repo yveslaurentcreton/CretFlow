@@ -369,7 +369,16 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   rest" ask first (`HeldRemovalsDialog` reads the held events fresh, starts on
   Cancel, ignores the second click of a double click and needs a ticked box to
   remove; right before it sends it reads the item again and, when the held links
-  changed, shows the new ones and sends nothing). An item resolved on the screen stays in place as resolved; a 409
+  changed, shows the new ones and sends nothing). The request names the links
+  the dialog listed (`heldLinkIds`, S-055); the dialog stays open until the
+  answer, with its confirmation marked unavailable (not disabled, so it keeps
+  the focus). A `409` `heldRemovalsChanged` is shown as a changed set: it
+  reads once more and asks again, and the lists read again when it closes. A
+  `409` `runInProgress` is said in the dialog with the text the screens use for
+  that refusal, and the dialog keeps its events, its tick and the focus, to be
+  confirmed again once the run has ended (`heldRefusalOf`). A dialog closed
+  while its request is on its way leaves either refusal to the screen behind
+  it. An item resolved on the screen stays in place as resolved; any other 409
   reloads the list and either marks it resolved or says why nothing changed.
   An open item can always be answered (S-054): for a flow that is disabled or
   paused for another reason (`laterOf`) the item and the dialog say that the
@@ -580,7 +589,18 @@ endpoints under `/api/connections`.
   `connection.secretExpiresSoon` in the unit of work of the change it
   records, so an item changes in the same save as the connection's state.
   One open item per kind and subject, backed by the partial unique index
-  `IX_AttentionItems_Open`. Details hold only reasons, provider codes and
+  `IX_AttentionItems_Open`. `AttentionItem.Version` is a concurrency token
+  (S-055) that the database context advances when an item is resolved, opened
+  again or says something else; a change of when it was last seen alone keeps
+  it, so that update costs no other writer its save and loses itself to a
+  change. A writer whose save loses throws `ConcurrentUpdateException` and
+  decides again on what is stored: the answers of the owner, the finish of a
+  run, the clean-up, the secret expiry check and the token request's last-seen
+  note make their whole change once more; a run's item reads the retry set and
+  the attention item again within its save (`ApplyStep.SaveAsync`,
+  `FlowFailureAttention.Forget`), since its write to the target is not
+  repeated. A new writer of attention items handles a lost save the same way,
+  and reads the item before whatever it counts or lists for it. Details hold only reasons, provider codes and
   OAuth error values, a scope, the Testing hint and a date: never a provider's
   free text, a token, a secret or anything of an account's credentials.
   `SecretExpiryCheck` (hourly) and `ResolvedAttentionCleanup` (daily, items
@@ -960,7 +980,8 @@ catalogue and the endpoints.
   that became due less than one interval ago waits for its run first
   (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
   (`TryHold`, which shows no progress) while it looks at it, so no run, delete
-  or removal meets a marker write; a delete then answers `409 runInProgress`. `StopMarker` keeps the stop marker on the Google target calendar
+  or removal meets a marker write; a delete then answers `409 runInProgress`,
+  and an answer to held removals waits for the hold. `StopMarker` keeps the stop marker on the Google target calendar
   (REQ-078): one all-day, transparent event for today in the calendar's time
   zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
   attendees, tagged `MirrorTags.ForMarker`, id
@@ -1097,7 +1118,12 @@ catalogue and the endpoints.
   applied or settled is no longer counted, and the last one resolves the
   item. `POST /api/flows/{id}/retry-items/retry` resets every abandoned item
   to attempt 0, due now, resolves the item and makes an active flow due now
-  (`204`, `404`; a flow being deleted `409` `flowDeleting`).
+  (`204`, `404`; a flow being deleted `409` `flowDeleting`). A run that
+  abandons another item at that moment and this answer both write the flow's
+  item (S-055): whichever saves second loses on the item's version and is made
+  again, so the newly abandoned item is tried again with the others or listed
+  in a new open item, never left abandoned behind a resolved one
+  (`AttentionAnswerRaceTests`).
 - The source-side reconcile and the mass-deletion guard (REQ-027, REQ-028):
   for a snapshot, `ReconcileStep` splits the active links the snapshot lacks
   by the batch's window (ended before it: retire; inside: candidate; at or
@@ -1123,7 +1149,26 @@ catalogue and the endpoints.
   removals until a run moved the cursor) and `.../keep` (retires the held
   links) resolve the item: `204`, `404`, or `409` `nothingHeld` when the
   flow is neither paused for held removals nor has an open item for them, or
-  is being deleted. A flow paused for them is resumed and due now, an active
+  is being deleted. Both take `{ "linkIds": [...] }`, the held links that were
+  shown (S-055): the answer covers exactly those, so unless they are the
+  links marked held now (as a set; an unknown id or another flow's link is
+  never among them) the answer is `409` `heldRemovalsChanged` and nothing
+  changes. The marks are compared, not the item's version: a run that applies
+  or retires a held link changes the set without touching the item. An answer
+  does not cross a run: it claims the flow in `RunProgress` (`TryHold`, under
+  the instance lease) for its read, its comparison and its save, so no run
+  starts meanwhile, and while a run of the flow is under way it is refused with
+  `409` `runInProgress` and changes nothing, since a run writes the links it
+  applies in saves of its own. A hold that is not a run (the stop-marker check,
+  another answer, a deletion that starts) makes it wait (`RunProgress.Holder`,
+  at most `ResolveHeldRemovals.MaximumWait`), and the claim is released however
+  the answer ends. The answer is still saved under the flow's version
+  (`IFlowRepository.MarkChanged`), so marks that a run's end writes without this
+  instance's claim, as around a handover of the lease, make it lose and compare
+  again. A request
+  without the ids, or with more than 20,000, is `400` at `linkIds`; the two
+  endpoints read up to 1 MB (`HeldRemovalsEndpoints.MaximumRequestBodySize`),
+  since a whole window can be held. A flow paused for them is resumed and due now, an active
   one due now; a disabled flow, or one paused for another reason, stays as it
   is and applies the decision at its next run. The attention list adds
   `heldRemovals` to an open item: the held links grouped by series id (single

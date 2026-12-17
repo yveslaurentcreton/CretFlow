@@ -31,7 +31,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         var dueBefore = (await _world.FlowAsync(flowId)).NextDueAt;
 
         // Act
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, flowId, choice);
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, status);
@@ -50,7 +50,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove"));
         Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/enable"));
 
         // Act
@@ -78,7 +78,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         _world.Source.Snapshot("cursor-1", "cursor-2", SnapshotReason.Scheduled, events[30..]);
         Assert.Equal(RunOutcome.Held, Assert.IsType<RunExecution.Finished>(await _world.RunAsync(flowId)).Outcome);
         await _world.ChangeFlowAsync(flowId, flow => flow.Disable());
-        Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove"));
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove"));
         Assert.Equal(HttpStatusCode.NoContent, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/enable"));
         _world.Source.Snapshot("cursor-1", "cursor-3", SnapshotReason.Scheduled);
 
@@ -105,7 +105,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         await _world.ChangeFlowAsync(flowId, flow => flow.Enable(_world.Clock.GetUtcNow().UtcDateTime));
 
         // Act
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/keep");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, flowId, "keep");
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, status);
@@ -130,7 +130,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         Assert.Equal(2, (await OpenItemsAsync(flowId)).Count);
 
         // Act
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/remove");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, flowId, "remove");
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, status);
@@ -217,9 +217,17 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         Assert.Equal(FlowState.Deleting, (await _world.FlowAsync(flowId)).State);
         Assert.Empty(await OpenItemsAsync(flowId));
         Assert.Single(await OpenItemsAsync(otherId));
-        foreach (var action in new[] { "held-removals/remove", "held-removals/keep", "resume", "retry-items/retry" })
+        foreach (var action in new[] { "resume", "retry-items/retry" })
         {
             Assert.Equal(HttpStatusCode.Conflict, await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/{action}"));
+        }
+
+        // The held links are still marked, and naming them changes nothing for a flow being deleted.
+        var held = (await _world.LinksAsync(flowId)).Where(link => link.HeldForRemovalAt is not null).Select(link => link.Id).ToList();
+        foreach (var choice in new[] { "remove", "keep" })
+        {
+            using var response = await HeldRemovalsApi.SendAsync(browser, flowId, choice, held);
+            Assert.Equal((HttpStatusCode.Conflict, "nothingHeld", 30), (response.StatusCode, await HeldRemovalsApi.ReasonAsync(response), held.Count));
         }
     }
 
@@ -250,7 +258,7 @@ public sealed class FlowAttentionAnswerTests : IDisposable
         var flowId = await _world.ActiveFlowAsync();
 
         // Act
-        var held = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/keep");
+        var held = await HeldRemovalsApi.AnswerAsync(browser, flowId, "keep");
         var resume = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{flowId}/resume");
 
         // Assert
