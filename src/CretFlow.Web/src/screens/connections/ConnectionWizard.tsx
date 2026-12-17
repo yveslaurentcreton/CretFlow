@@ -768,9 +768,19 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
             <span className="spacer" />
             <span className="xsmall muted">{t('connections.wizard.stepOf', { step, count: stepKeys.length })}</span>
             {/* Each step's button is an element of its own (key): one element would become the next step's submit button
-                while its click is handled, and the browser would then send the next step's empty form. */}
+                while its click is handled, and the browser would then send the next step's empty form. The focus the
+                first step's button held goes to the next step, since that button goes with its step. */}
             {step === 1 ? (
-              <button key="choose" type="button" className="btn primary" onClick={() => setStep(2)} disabled={!canContinue}>
+              <button
+                key="choose"
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  setStep(2);
+                  focusFirstInBody();
+                }}
+                disabled={!canContinue}
+              >
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />
               </button>

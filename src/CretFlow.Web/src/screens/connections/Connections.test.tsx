@@ -499,6 +499,22 @@ describe('Add connection wizard', () => {
     expect(dialog().querySelectorAll('.field-error')).toHaveLength(0);
   });
 
+  // Since the first step's button goes with its step, the focus it held would fall to the page behind the dialog. It
+  // goes to the first control of "App details", as at every other change of step.
+  it('appDetails_ReachedFromTheFirstStep_TheFocusGoesToItsFirstControl', async () => {
+    // Arrange
+    const page = await renderAt('/connections');
+    await click(button(page, 'Add connection'));
+    const leaving = button(dialog(), 'Continue');
+    act(() => leaving.focus());
+
+    // Act
+    await click(leaving);
+
+    // Assert
+    expect(document.activeElement).toBe(field(dialog(), 'Connection name'));
+  });
+
   it('appDetails_PublicShape_HasNoSecretFieldAndShowsItsRedirectUri', async () => {
     // Arrange
     const page = await renderAt('/connections');

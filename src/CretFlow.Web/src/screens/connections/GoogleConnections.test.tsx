@@ -326,6 +326,22 @@ describe('Google app details', () => {
     expect([...dialog().querySelectorAll('.stepper li')].map((step) => step.textContent?.replace(/\(completed\)|\d/g, ''))).toEqual(['Provider', 'App details', 'Sign in', 'Calendar']);
   });
 
+  // The first step's button goes with its step, so the focus it held goes to the first control of "App details".
+  it('appDetails_GoogleReachedFromTheFirstStep_TheFocusGoesToItsFirstControl', async () => {
+    // Arrange
+    const page = await renderAt('/connections');
+    await click(button(page, 'Add connection'));
+    await click(radio(dialog(), 'Google'));
+    const leaving = button(dialog(), 'Continue');
+    act(() => leaving.focus());
+
+    // Act
+    await click(leaving);
+
+    // Assert
+    expect(document.activeElement).toBe(field(dialog(), 'Connection name'));
+  });
+
   it('appDetails_Google_ShowsTheBannerFirstPreselectsCreateAndListsTheScopesOfTheChosenAccess', async () => {
     // Arrange
     const page = await renderAt('/connections');
