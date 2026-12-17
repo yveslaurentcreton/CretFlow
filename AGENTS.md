@@ -1004,8 +1004,11 @@ catalogue and the endpoints.
   the target connection cannot be used the flow is deleted and the answer is
   `200 { "markerLeft": true }` instead of `204`, which the dialogs show), and
   `DeletionRun` before the flow goes (stuck with
-  `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`). Tests use
-  `MarkerWorld` over `MirrorWorld`.
+  `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`; a rate limit
+  on that delete waits within the removal's throttle budget, as a mirror's
+  does, through `GoogleRateLimitWait`, and a spent budget makes the removal
+  due again after an interval, S-056). Tests use `MarkerWorld` over
+  `MirrorWorld`.
 - `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
   newest first, 50 a page (at most 100), with `nextBefore`. No count limits
   the earlier versions; S-028's retention removes them by age.

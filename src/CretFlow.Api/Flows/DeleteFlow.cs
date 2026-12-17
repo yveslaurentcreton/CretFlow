@@ -93,8 +93,8 @@ internal sealed partial class DeleteFlow(
             flow.Disable();
         }
 
-        var marker = await _marker.RemoveForDeletionAsync(flow, cancellationToken);
-        if (marker is MarkerRemoval.Failed)
+        var marker = await _marker.RemoveForDeletionAsync(flow, throttle: null, cancellationToken);
+        if (marker is MarkerRemoval.Failed or MarkerRemoval.Throttled)
         {
             _unitOfWork.DiscardChanges();
             return new FlowDeletionOutcome.MarkerNotRemoved();

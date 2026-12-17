@@ -310,7 +310,9 @@ events that nothing changes any more. The stop marker is removed too: by
 **Keep** before the flow is deleted, by **Remove** after the events and before
 the flow. When Google does not accept that removal just then, **Keep** deletes
 nothing and asks you to try again in a minute, and **Remove** stops with the
-flow's attention item like a removal of its events. A flow whose Google
+flow's attention item like a removal of its events. When Google only asks
+CretFlow to slow down, **Remove** waits and goes on by itself, as it does for
+the events. A flow whose Google
 connection must be signed in again cannot remove its marker; deleted with
 **Keep** (or **Keep the rest**), the flow is deleted and the marker stays on
 the calendar: the dialog says so, and you delete that event in Google
