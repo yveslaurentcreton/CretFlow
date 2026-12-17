@@ -767,13 +767,15 @@ export function ConnectionWizard({ start, opener, onClose, onGone, onInvalidSign
             ) : null}
             <span className="spacer" />
             <span className="xsmall muted">{t('connections.wizard.stepOf', { step, count: stepKeys.length })}</span>
+            {/* Each step's button is an element of its own (key): one element would become the next step's submit button
+                while its click is handled, and the browser would then send the next step's empty form. */}
             {step === 1 ? (
-              <button type="button" className="btn primary" onClick={() => setStep(2)} disabled={!canContinue}>
+              <button key="choose" type="button" className="btn primary" onClick={() => setStep(2)} disabled={!canContinue}>
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />
               </button>
             ) : step === 2 ? (
-              <button type="submit" form={formId} className="btn primary" disabled={!canContinue || !setupReady}>
+              <button key="details" type="submit" form={formId} className="btn primary" disabled={!canContinue || !setupReady}>
                 {busy ? <span className="spin" aria-hidden="true" /> : null}
                 {t('connections.wizard.continue')}
                 <Icon name="arrow-right" size="sm" />

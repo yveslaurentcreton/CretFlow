@@ -77,6 +77,9 @@ test('the connections screen adds a Microsoft 365 and a Google connection up to 
   const wizard = page.getByRole('dialog', { name: 'Add connection' });
   await expect(wizard).toBeVisible();
   await wizard.getByRole('button', { name: 'Continue' }).click();
+  // Arriving at "App details" shows no field error: nothing was typed or sent yet (S-056).
+  await expect(wizard.getByLabel('Connection name')).toBeVisible();
+  await expect(wizard.locator('.field-error, [aria-invalid="true"]')).toHaveCount(0);
 
   // The redirect URI comes from the server, built from the public URL of this instance.
   await expect(wizard.locator('.copy-field code')).toHaveText(`http://localhost:${port}/oauth/callback`);
@@ -109,6 +112,8 @@ test('the connections screen adds a Microsoft 365 and a Google connection up to 
   await google.locator('label', { has: page.getByRole('radio', { name: /^Google/ }) }).click();
   await expect(googleCard).toBeChecked();
   await google.getByRole('button', { name: 'Continue' }).click();
+  await expect(google.getByLabel('Connection name')).toBeVisible();
+  await expect(google.locator('.field-error, [aria-invalid="true"]')).toHaveCount(0);
 
   // The redirect URI and the scopes come from the server; at localhost Google accepts the public redirect.
   await expect(google.getByText('Consent screen first.')).toBeVisible();
