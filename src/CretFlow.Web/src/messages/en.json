@@ -61,7 +61,6 @@
   "attention.reason.secretExpiresSoon": "The client secret expires on {date}. Create a new secret and update it in CretFlow.",
   "attention.reason.secretExpired": "The client secret expired on {date}. Create a new secret and update it in CretFlow.",
   "attention.testingHint": "This happened about seven days after signing in, which suggests the Google project is in Testing.",
-  "attention.providerCode": "Provider code",
   "attention.subject.flowGone": "A deleted flow",
   "attention.seen": "Since {first} · last seen {last}",
   "attention.seen.once": "Since {first}",

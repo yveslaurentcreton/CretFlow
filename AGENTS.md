@@ -294,6 +294,9 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
   written straight into JSX: text between tags and strings in attributes a
   user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
+  `messages.test.ts` fails on a key that no source of the product names, whole
+  or by the literal prefix it is built from (`'flows.state.' + state`), so
+  remove a key with the last screen that uses it.
 - A text of the wizard that a page in `docs/` quotes, as a label in bold or
   as a sentence between quotation marks, changes on both sides at once:
   `src/screens/connections/guide.test.ts` compares the setup guides and
