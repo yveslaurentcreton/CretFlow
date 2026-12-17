@@ -672,6 +672,40 @@ describe('Template form', () => {
     expect(groupErrorOf(page, 'Microsoft 365 connection')).toBe('Finish connecting Contoso first.');
   });
 
+  // S-056: a connection whose wizard was closed before the sign-in stays pending. When it is the only one of its kind,
+  // the form says that its sign-in must be finished and links to it, rather than only asking to choose a connection.
+  it('render_OnlyConnectionOfEachKindPending_SaysItsSignInMustBeFinishedAndLinksToIt', async () => {
+    // Arrange
+    const pendingSource = connection({ state: 'pending', accountName: null });
+    const pendingTarget = { ...google, state: 'pending' as const, accountName: null, targetCalendarId: null, targetCalendarName: null };
+    templateServer([pendingSource, pendingTarget]);
+
+    // Act
+    const page = await renderAt('/flows/new');
+    await submit(page.querySelector('form') as HTMLFormElement);
+
+    // Assert
+    const groups = [...page.querySelectorAll<HTMLFieldSetElement>('.flow-connections fieldset')];
+    expect(groups.map((group) => group.querySelector('.flow-choice-hint')?.textContent)).toEqual([
+      'Contoso cannot be chosen until its sign-in is finished. Finish it on the Connections page.',
+      'Personal Google cannot be chosen until its sign-in is finished. Finish it on the Connections page.',
+    ]);
+    expect(groups.map((group) => group.querySelector('.flow-choice-hint a')?.getAttribute('href'))).toEqual([`/connections/${contosoId}`, `/connections/${googleId}`]);
+    expect(groupErrorOf(page, 'Microsoft 365 connection')).toBe('Choose the Microsoft 365 connection to mirror.');
+  });
+
+  it('render_APendingConnectionBesideOneThatCanBeChosen_AddsNoHint', async () => {
+    // Arrange
+    const pendingSource = connection({ id: '00000000-0000-0000-0000-000000000015', label: 'Fabrikam', state: 'pending', accountName: null });
+    templateServer([contoso, pendingSource, google]);
+
+    // Act
+    const page = await renderAt('/flows/new');
+
+    // Assert
+    expect(page.querySelector('.flow-choice-hint')).toBeNull();
+  });
+
   it('create_FullDetailWithoutCalendarsRead_ShowsTheReauthorizeNotice', async () => {
     // Arrange
     templateServer([contoso, google], {

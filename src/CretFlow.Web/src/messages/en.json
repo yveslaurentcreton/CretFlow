@@ -891,6 +891,8 @@
   "flows.form.connection.calendar": "Target calendar: {calendar}",
   "flows.form.connection.needsReauthorization": "Needs re-authorization first",
   "flows.form.connection.pending": "Not connected yet",
+  "flows.form.connection.signInPending": "{connection} cannot be chosen until its sign-in is finished.",
+  "flows.form.connection.signInLink": "Finish it on the Connections page.",
   "flows.form.connection.usedBy": "Used by {flow}",
   "flows.form.connection.noCalendar": "No target calendar yet",
   "flows.form.connections.fixed": "This flow has events on Google, so its connections and calendar stay as they are. To mirror another calendar, delete this flow and create a new one.",

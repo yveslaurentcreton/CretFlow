@@ -16,6 +16,9 @@ defaults:
 - **Microsoft 365 connection**: the calendar to mirror. A connection feeds one
   flow only, so a connection that another flow reads cannot be chosen ("Used
   by …"); neither can one that needs re-authorization or is not connected yet.
+  When no connection of a kind can be chosen and one of them waits for its
+  sign-in, because its wizard was closed before it, the form names it and
+  links to it on the **Connections** page, where **Sign in** finishes it.
 - **Google connection**: the target. Its target calendar is shown; a Google
   connection without a target calendar cannot be chosen until you choose one
   on the **Connections** page.
