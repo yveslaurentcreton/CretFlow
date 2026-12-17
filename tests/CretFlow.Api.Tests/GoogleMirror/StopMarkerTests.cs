@@ -545,38 +545,43 @@ public sealed class StopMarkerTests
     }
 
     // A delete with "keep" that the owner sends while the check writes the marker (its id saved, the insert not yet
-    // sent) must not leave a marker that nothing knows of: the check holds the flow as a run does, so the delete waits for
-    // it, and the delete that follows removes the marker.
+    // sent) must not leave a marker that nothing knows of: the check holds the flow, so the delete cannot meet the
+    // write. It is not refused either, as if a run were in progress (S-056): it waits for the check's hold, and then
+    // removes the marker the check wrote, and the flow.
     [Fact]
-    public async Task DeleteKeep_WhileTheCheckWritesTheMarker_NoMarkerStaysBehind()
+    public async Task DeleteKeep_WhileTheCheckWritesTheMarker_WaitsForTheCheckAndLeavesNoMarkerBehind()
     {
         // Arrange
         using var world = await MirrorWorld.StartAsync();
         await world.PauseAsync(PauseReason.RemovalsHeld);
         using var browser = await Browser.WithOwnerAsync(world.World.Application);
-        HttpStatusCode? duringTheWrite = null;
+        Task<HttpResponseMessage>? sent = null;
         world.World.AtHook = async (hook, _) =>
         {
-            if (hook == RunHook.MarkerIntended && duringTheWrite is null)
+            if (hook == RunHook.MarkerIntended && sent is null)
             {
-                using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
-                duringTheWrite = response.StatusCode;
+                sent = browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
+                await Eventually.WaitUntilAsync("the delete waiting for the check's hold", () => world.World.Application.Logs.Entries.Any(entry =>
+                    entry.Category == typeof(FlowRunClaim).FullName && entry.Message.Contains("waits", StringComparison.Ordinal)));
             }
         };
 
         // Act
         await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
         world.World.AtHook = null;
-        if (duringTheWrite != HttpStatusCode.NoContent)
+        Assert.NotNull(sent);
+        while (await Task.WhenAny(sent, Task.Delay(TimeSpan.FromMilliseconds(10), Token)) != sent)
         {
-            using var again = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
-            Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+            world.PacerTime.AdvanceToNextDue(world.World.Clock);
         }
 
+        using var response = await sent.WaitAsync(Eventually.Timeout, Token);
+
         // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Single(world.Markers());
         Assert.Empty(world.VisibleMarkers());
         Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
-        Assert.Equal(HttpStatusCode.Conflict, duringTheWrite);
     }
 
     // "Remove" whose marker Google does not remove stops like a removal of its events: the flow stays, its item says the

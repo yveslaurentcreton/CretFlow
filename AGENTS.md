@@ -969,8 +969,12 @@ catalogue and the endpoints.
   rest kept (`204`); both answer `409 notDeleting` for any other flow. Each
   claims the flow in `RunProgress` (`FlowRunClaim`) under the instance lease
   before it reads it, so no run starts between the check and the change and
-  a run in progress makes it answer `409 runInProgress`; delete and keep run
-  under `ConnectionUseGate`. The list answers `linkCount` (every link, active
+  a run in progress, or the removal of the mirrors (`TryStartRemoval`), makes
+  it answer `409 runInProgress` at once; a hold that is neither (the
+  stop-marker check, an answer to held removals) is waited for, up to
+  `FlowRunClaim.MaximumWait` (10 s, as an answer waits), and refused as during
+  a run when it lasts longer (S-056); delete and keep run under
+  `ConnectionUseGate`. The list answers `linkCount` (every link, active
   or retired) and `deletionStuck`. Runs keep the deleted flow's name until
   their retention.
 - Stopped flows (S-039): `StopMarkerService` checks every flow once a minute
@@ -980,8 +984,8 @@ catalogue and the endpoints.
   that became due less than one interval ago waits for its run first
   (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
   (`TryHold`, which shows no progress) while it looks at it, so no run, delete
-  or removal meets a marker write; a delete then answers `409 runInProgress`,
-  and an answer to held removals waits for the hold. `StopMarker` keeps the stop marker on the Google target calendar
+  or removal meets a marker write; a delete and an answer to held removals
+  wait for the hold. `StopMarker` keeps the stop marker on the Google target calendar
   (REQ-078): one all-day, transparent event for today in the calendar's time
   zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
   attendees, tagged `MirrorTags.ForMarker`, id

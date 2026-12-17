@@ -76,7 +76,7 @@ internal sealed partial class DeletionRun(
 
     public async Task<DeletionRunEnd> ExecuteAsync(Guid flowId, CancellationToken cancellationToken)
     {
-        if (!_lease.IsHeld || !_progress.TryStart(flowId))
+        if (!_lease.IsHeld || !_progress.TryStartRemoval(flowId))
         {
             return DeletionRunEnd.NotStarted;
         }
