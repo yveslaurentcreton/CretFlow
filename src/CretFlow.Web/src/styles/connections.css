@@ -50,6 +50,14 @@
 .provider-pick small { display: block; color: var(--cf-text-muted); font-size: var(--cf-text-xs); margin-top: 2px; }
 .provider-pick small.provider-where { margin-top: var(--cf-space-2); }
 
+/* On a narrow screen the step bar names the current step only: the other names stay for a screen reader, and the
+   numbers and the bar keep the order. The provider cards stand one above the other. */
+@media (max-width: 600px) {
+  .stepper li:not(.current) > span:not(.n):not(.sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .stepper li.current { flex: 0 0 auto; }
+  .provider-pick { grid-template-columns: minmax(0, 1fr); }
+}
+
 .wiz-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: var(--cf-space-6); align-items: start; }
 .secret-fields { margin-top: var(--cf-space-4); }
 .secret-fields + .field-error { margin-top: 6px; }
