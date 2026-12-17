@@ -50,6 +50,7 @@ of them are unanswered invitations. The states:
 | **Disabled** | Switched off. It keeps its mirrors and continues where it stopped when you enable it again. |
 | **Deleting: 25 events left** | Being deleted: its events are being removed from Google, and the flow goes once they are. |
 | **Deletion stopped: 25 events left** | The removal stopped; the flow page offers **Retry** and **Keep the rest**. |
+| **Deletion stopped: stop marker left** | The flow's events are removed, but its stop marker could not be removed from the calendar; the flow page offers **Retry** and **Keep the rest**. |
 
 The list reads the states again every 5 seconds while a run is under way, and
 every 30 seconds otherwise. The **Overview** shows the same cards below its

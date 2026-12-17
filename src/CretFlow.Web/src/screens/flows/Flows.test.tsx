@@ -1513,6 +1513,32 @@ describe('Deleting a flow', () => {
     expect(calls(`POST /api/flows/${flowId}/deletion/retry`)).toHaveLength(1);
   });
 
+  // S-056: a removal stuck with only the flow's stop marker left says so, as the attention item does, on the flow page
+  // and on its card, instead of "0 left".
+  it('deleting_StuckWithOnlyTheStopMarkerLeft_SaysSoOnThePageAndOnItsCard', async () => {
+    // Arrange
+    flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 0, deletionStuck: true }));
+    const page = await renderAt(`/flows/${flowId}`);
+    const notice = page.querySelector<HTMLElement>('.flow-deleting') ?? page;
+    const onThePage = [notice.querySelector('b')?.textContent, notice.querySelector('p')?.textContent, page.querySelector('.flow-head .badge')?.textContent];
+    act(() => root?.unmount());
+    server({ 'GET /api/flows': { status: 200, body: { flows: [summary({ state: 'deleting', linkCount: 0, deletionStuck: true })] } } });
+
+    // Act
+    const list = await renderAt('/flows');
+
+    // Assert
+    expect(onThePage).toEqual([
+      'Removing events stopped: the stop marker is left',
+      "The flow's events are removed, but CretFlow could not remove its stop marker from the Google calendar, for example because the Google connection must be signed in again. Retry once that is resolved, or keep the rest to delete the flow now.",
+      'Deletion stopped: stop marker left',
+    ]);
+    expect(button(notice, 'Retry')).toBeDefined();
+    expect(button(notice, 'Keep the rest')).toBeDefined();
+    expect([...list.querySelectorAll('.flow-card .badge')].map((badge) => badge.textContent)).toEqual(['Deletion stopped: stop marker left']);
+    expect(page.textContent).not.toContain('0 left');
+  });
+
   it('deleting_KeepTheRestConfirmed_SendsKeepAndGoesToTheFlows', async () => {
     // Arrange
     flowServer(flow({ state: 'deleting' }), summary({ state: 'deleting', linkCount: 25, deletionStuck: true }), {

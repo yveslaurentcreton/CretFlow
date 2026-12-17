@@ -354,12 +354,13 @@ export function DeletionNotice({ remaining, stuck, busy, onRetry, onKeepRest }: 
     );
   }
 
+  // A removal that stops with no event left stopped at the flow's stop marker, which goes last (S-039).
   return (
     <div className="banner warn notice-block flow-deleting" role="status">
       <Icon name="alert" />
       <div className="grow">
-        <b>{remaining === 1 ? t('flows.delete.stuck.one') : t('flows.delete.stuck', { remaining })}</b>
-        <p>{t('flows.delete.stuck.body')}</p>
+        <b>{remaining === 0 ? t('flows.delete.stuck.marker') : remaining === 1 ? t('flows.delete.stuck.one') : t('flows.delete.stuck', { remaining })}</b>
+        <p>{remaining === 0 ? t('flows.delete.stuck.markerBody') : t('flows.delete.stuck.body')}</p>
       </div>
       <div className="flow-deleting-actions">
         <button type="button" className="btn sm primary" onClick={onRetry} disabled={busy}>
