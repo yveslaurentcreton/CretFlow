@@ -32,4 +32,11 @@ public interface IAuthorizationProfile
 
     // Explains the error as it reads at the stage where the provider refused; the code shown does not depend on it.
     ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage);
+
+    // What the owner does when a sign-in answers for an account this connection cannot use (an AccountRejected
+    // reading): the reasons, and so the way out, differ per provider.
+    string AccountRejectedAction { get; }
+
+    // What the owner does when a sign-in brought no refresh token: what there is to check is the provider's.
+    string RefreshTokenMissingAction { get; }
 }

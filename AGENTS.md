@@ -301,7 +301,12 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   as a sentence between quotation marks, changes on both sides at once:
   `src/screens/connections/guide.test.ts` compares the setup guides and
   `docs/connections.md` with the catalogue, as the connectors' setup guide
-  tests compare the troubleshooting tables with the resource files.
+  tests compare the troubleshooting tables with the resource files. It holds
+  every catalogue text a setup guide quotes at its place, and fails on a bold
+  text of a guide that is neither such a label nor listed as a console's, and
+  on a text between quotation marks that is neither quoted there nor listed as
+  held by the .NET tests; the server's texts the guides quote are held by
+  `SetupGuideMessagesTests`.
 - The shell asks `GET /api/session` first. Without a session (401) it asks
   `GET /api/setup`: while no owner exists (204) every page shows the
   first-start screen, afterwards (404) the sign-in screen; nothing of the
@@ -699,7 +704,12 @@ endpoints under `/api/connections`.
   from the stored codes and the stage each time an outcome or an attention
   item is read. None of them is stored, so a reworded text or a renamed
   section also reaches what was recorded earlier;
-  `Microsoft365AuthorizationTests` searches the data files for an anchor.
+  `Microsoft365AuthorizationTests` searches the data files for an anchor. So
+  are the actions for an account a connection cannot use and for a sign-in
+  without a refresh token, which are its profile's `AccountRejectedAction` and
+  `RefreshTokenMissingAction` (`GoogleAuthorizationTests` searches for the
+  first); `OwnRefusalTextsTests` keeps each provider's terms out of what
+  CretFlow's own refusals say to the other's owner.
 - `ProviderHttpClients` registers every outbound HTTP client, one named
   client per host, and only for the hosts in
   [`docs/outbound-hosts.md`](docs/outbound-hosts.md); `ProviderHttpClientTests`
@@ -731,7 +741,9 @@ endpoints under `/api/connections`.
   guide must provide; it never decides whether a failure is transient.
   `GET /api/connections/setup/microsoft365` answers the redirect URI, the
   platform and whether each shape is allowed, and the permissions, from the
-  same profile.
+  same profile. The wizard preselects Mobile and desktop where its completion
+  is `automatic` (CretFlow at `http://localhost`, on any port), otherwise the
+  first allowed shape; a chosen or stored shape is kept.
 - `src/CretFlow.Connectors.Google` holds `GoogleAuthorizationProfile`,
   registered by `AddGoogleConnector()`. Endpoints are on `accounts.google.com`
   and `oauth2.googleapis.com`; every authorization asks `access_type=offline`

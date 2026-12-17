@@ -100,6 +100,14 @@ public sealed class GoogleAuthorizationProfile : IAuthorizationProfile
 
     public ProviderErrorExplanation ExplainError(ProviderError providerError, ProviderErrorStage stage) => GoogleErrorCatalogue.Explain(providerError, stage);
 
+    // Google answers for the account that signed in; a rejection means an id_token for another client, from another
+    // issuer, without a subject or unreadable, never an account of the wrong organization.
+    public string AccountRejectedAction => GoogleTexts.Get("AccountRejected.Action");
+
+    // Every authorization asks access_type=offline with prompt=consent, which is what makes Google issue a new refresh
+    // token, so another sign-in is the way out; nothing of the client's settings decides it.
+    public string RefreshTokenMissingAction => GoogleTexts.Get("RefreshTokenMissing.Action");
+
     // What the owner needs to set up the OAuth client, from the same rules as the requests, so the two cannot disagree.
     public GoogleSetupFacts GetSetupFacts(Uri publicUrl)
     {

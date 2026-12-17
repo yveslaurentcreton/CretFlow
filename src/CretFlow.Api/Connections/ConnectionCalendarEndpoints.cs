@@ -8,6 +8,18 @@ namespace CretFlow.Api.Connections;
 // calendarMayExist); Google refusing CretFlow's access, 502.
 internal static class ConnectionCalendarEndpoints
 {
+    // The titles of the refusals, as the step Calendar of the wizard shows them; the Google setup guide quotes each one
+    // the wizard can meet (SetupGuideMessagesTests).
+    internal const string NotCreatedAccessTitle = "This connection uses calendars you own; CretFlow creates calendars only for a connection with created access.";
+    internal const string CreatedButConnectionChangedTitle = "Google created the calendar, but the connection changed while CretFlow stored it. Delete the calendar in Google Calendar and try again.";
+    internal const string CreatedButNotStoredTitle = "Google created the calendar, but CretFlow could not store it. Find it in Google Calendar before you try again.";
+    internal const string TargetChangedTitle = "The connection changed while this request ran. Reload it and try again.";
+    internal const string NotConnectedTitle = "The connection is not connected yet. Authorize it first.";
+    internal const string ReauthorizationRequiredTitle = "The connection must be re-authorized.";
+    internal const string TemporarilyUnavailableTitle = "Google cannot be reached right now. Try again in a moment.";
+    internal const string InsertUnansweredTitle = "Google did not answer in a usable way, but it may have created the calendar all the same. Look in Google Calendar before you try again.";
+    internal const string RefusedTitle = "Google refused CretFlow's access to the calendars. Try again; if this persists, re-authorize the connection.";
+
     public static IEndpointRouteBuilder MapConnectionCalendarEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var connections = endpoints.MapConnectionsGroup();
@@ -53,14 +65,14 @@ internal static class ConnectionCalendarEndpoints
                 new CreateConnectionCalendarResponse(created.Calendar.Id, created.Calendar.Name)),
             CreateConnectionCalendarOutcome.NotFound => TypedResults.NotFound(),
             CreateConnectionCalendarOutcome.NotCreatedAccess => TypedResults.Problem(
-                title: "This connection uses calendars you own; CretFlow creates calendars only for a connection with created access.",
+                title: NotCreatedAccessTitle,
                 statusCode: StatusCodes.Status409Conflict),
             CreateConnectionCalendarOutcome.Failed failed => Problem(failed.Failure),
             CreateConnectionCalendarOutcome.Conflict => TypedResults.Problem(
-                title: "Google created the calendar, but the connection changed while CretFlow stored it. Delete the calendar in Google Calendar and try again.",
+                title: CreatedButConnectionChangedTitle,
                 statusCode: StatusCodes.Status409Conflict),
             CreateConnectionCalendarOutcome.NotStored notStored => TypedResults.Problem(
-                title: "Google created the calendar, but CretFlow could not store it. Find it in Google Calendar before you try again.",
+                title: CreatedButNotStoredTitle,
                 statusCode: StatusCodes.Status500InternalServerError,
                 extensions: new Dictionary<string, object?> { ["calendarCreated"] = true, ["calendarId"] = notStored.CalendarId }),
             _ => throw new System.Diagnostics.UnreachableException(),
@@ -90,7 +102,7 @@ internal static class ConnectionCalendarEndpoints
             }),
             ChooseTargetCalendarOutcome.Failed failed => Problem(failed.Failure),
             ChooseTargetCalendarOutcome.Conflict => TypedResults.Problem(
-                title: "The connection changed while this request ran. Reload it and try again.",
+                title: TargetChangedTitle,
                 statusCode: StatusCodes.Status409Conflict),
             _ => throw new System.Diagnostics.UnreachableException(),
         };
@@ -99,11 +111,11 @@ internal static class ConnectionCalendarEndpoints
     private static ProblemHttpResult Problem(CalendarCallFailure failure) => failure.Kind switch
     {
         CalendarCallFailureKind.NotConnected => TypedResults.Problem(
-            title: "The connection is not connected yet. Authorize it first.",
+            title: NotConnectedTitle,
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?> { ["state"] = ConnectionApiValues.Of(ConnectionState.Pending) }),
         CalendarCallFailureKind.ReauthorizationRequired => TypedResults.Problem(
-            title: "The connection must be re-authorized.",
+            title: ReauthorizationRequiredTitle,
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?>
             {
@@ -111,14 +123,14 @@ internal static class ConnectionCalendarEndpoints
                 ["reason"] = ConnectionApiValues.Of(failure.Reason),
             }),
         CalendarCallFailureKind.TemporarilyUnavailable => TypedResults.Problem(
-            title: "Google cannot be reached right now. Try again in a moment.",
+            title: TemporarilyUnavailableTitle,
             statusCode: StatusCodes.Status503ServiceUnavailable),
         CalendarCallFailureKind.InsertUnanswered => TypedResults.Problem(
-            title: "Google did not answer in a usable way, but it may have created the calendar all the same. Look in Google Calendar before you try again.",
+            title: InsertUnansweredTitle,
             statusCode: StatusCodes.Status503ServiceUnavailable,
             extensions: new Dictionary<string, object?> { ["calendarMayExist"] = true }),
         CalendarCallFailureKind.Refused => TypedResults.Problem(
-            title: "Google refused CretFlow's access to the calendars. Try again; if this persists, re-authorize the connection.",
+            title: RefusedTitle,
             statusCode: StatusCodes.Status502BadGateway),
         _ => throw new System.Diagnostics.UnreachableException(),
     };

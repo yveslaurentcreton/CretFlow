@@ -32,6 +32,11 @@ export const reasonNames: Record<string, MessageKey> = {
   policyBlocked: 'connections.reason.policyBlocked',
 };
 
+// Where a Google row names a reason in Google's own term: its OAuth client, not an app registration (S-053).
+export const googleReasonNames: Record<string, MessageKey> = {
+  clientRejected: 'connections.reason.clientRejected.google',
+};
+
 export const guideSectionNames: Record<string, MessageKey> = {
   registration: 'guide.section.registration',
   'redirect-uri': 'guide.section.redirectUri',

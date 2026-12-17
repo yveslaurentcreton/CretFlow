@@ -225,6 +225,8 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         Assert.Equal("accountRejected", outcome.GetProperty("reason").GetString());
         Assert.Contains(OtherTenantId, outcome.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Contains(OtherTenantId, outcome.GetProperty("explanation").GetString(), StringComparison.Ordinal);
+        Assert.Equal(new Microsoft365AuthorizationProfile().AccountRejectedAction, outcome.GetProperty("action").GetString());
+        Assert.Equal("Sign in with an account of the tenant you entered.", outcome.GetProperty("action").GetString());
         var connection = await OAuthFlow.ConnectionAsync(browser, connectionId);
         Assert.Equal("pending", connection.GetProperty("state").GetString());
         Assert.Equal(JsonValueKind.Null, connection.GetProperty("accountName").ValueKind);
@@ -638,6 +640,34 @@ public sealed class Microsoft365AuthorizationTests : IDisposable
         Assert.False(web.GetProperty("allowed").GetBoolean());
         Assert.Contains("only for localhost", web.GetProperty("notAllowedReason").GetString(), StringComparison.Ordinal);
         Assert.Equal("http://cretflow.example.com/oauth/callback", web.GetProperty("redirectUri").GetString());
+    }
+
+    // S-053: the wizard preselects Mobile and desktop where these facts say that it returns by itself, and the first
+    // allowed shape elsewhere. That is CretFlow at http://localhost, on any port and with the name in any case; another
+    // loopback form is not localhost to CretFlow (Web is not allowed there), and HTTPS or a path makes the sign-in paste
+    // back.
+    [Theory]
+    [InlineData("http://localhost:8080", "automatic", true)]
+    [InlineData("http://LOCALHOST:8080", "automatic", true)]
+    [InlineData("http://localhost", "automatic", true)]
+    [InlineData("http://127.0.0.1:8080", "pasteBack", false)]
+    [InlineData("http://[::1]:8080", "pasteBack", false)]
+    [InlineData("https://localhost:8443", "pasteBack", true)]
+    [InlineData("http://localhost:8080/cretflow", "pasteBack", true)]
+    public async Task SetupFacts_PublicUrlOnLocalhostOrAnotherLoopbackForm_SayWhetherMobileAndDesktopReturnsByItself(string publicUrl, string completion, bool webAllowed)
+    {
+        // Arrange
+        using var application = Application().WithSetting("CRETFLOW_PUBLIC_URL", publicUrl);
+        using var browser = await Browser.WithOwnerAsync(application);
+
+        // Act
+        var facts = await SetupFactsAsync(browser);
+
+        // Assert
+        var shapes = facts.GetProperty("shapes").EnumerateArray().ToDictionary(shape => shape.GetProperty("name").GetString()!);
+        Assert.True(shapes["public"].GetProperty("allowed").GetBoolean());
+        Assert.Equal(completion, shapes["public"].GetProperty("completion").GetString());
+        Assert.Equal(webAllowed, shapes["web"].GetProperty("allowed").GetBoolean());
     }
 
     [Fact]

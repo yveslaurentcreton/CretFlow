@@ -436,6 +436,30 @@ describe('Attention list', () => {
     expect([...row(page, /re-authorization/).querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent)).toContain('The authorization expired or was revoked.');
   });
 
+  // S-053: an item does not say which provider its connection is of, so the reason that a provider refused the client
+  // is given in words that hold for a Google OAuth client as well as for a Microsoft 365 app registration.
+  it('render_ClientRejectedOfAGoogleConnection_SaysWhatWasRefusedWithoutMicrosoftsTerm', async () => {
+    // Arrange
+    const refused = item({
+      id: '00000000-0000-0000-0000-0000000000ab',
+      kind: 'connection.reauthorizationRequired',
+      subject: { kind: 'connection', id: googleId, label: 'My Google' },
+      details: { ...noDetails, reason: 'clientRejected', providerError: 'invalid_client', stage: 'refresh' },
+      explanation: { text: 'Google does not accept the OAuth client: its client id or client secret is wrong, or the client was deleted.', action: null, guideSection: null },
+      action: { kind: 'reauthorize', connectionId: googleId, flowId: null },
+      actions: [{ kind: 'reauthorize', connectionId: googleId, flowId: null }],
+    });
+    server({ 'GET /api/attention?state=open': open(refused) });
+
+    // Act
+    const page = await renderAt('/');
+
+    // Assert
+    const body = [...row(page, /re-authorization/).querySelectorAll('.attention-body')].map((paragraph) => paragraph.textContent ?? '');
+    expect(body[0]).toBe('The provider refused the client ID or the client secret. Update the secret or re-authorize with corrected app details.');
+    expect(body.filter((paragraph) => /app registration|tenant/i.test(paragraph))).toEqual([]);
+  });
+
   it('render_LateFlow_SaysSoInItsOwnWordsAndOffersOnlyItsFlow', async () => {
     // Arrange
     server({ 'GET /api/attention?state=open': open(late) });
