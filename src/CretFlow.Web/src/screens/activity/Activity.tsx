@@ -6,7 +6,7 @@ import { Link } from '../../app/Link';
 import { navigate, replace, subscribe } from '../../app/router';
 import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { t } from '../../messages/messages';
-import { EmptyState } from '../NothingYet';
+import { EmptyState } from '../EmptyState';
 import { usePolling } from '../flows/parts';
 import { appendPage, browserTimeZone, dayHeading, entryDayKey, entryMoment, foldQuiet } from './describe';
 import { HistoryPanel } from './History';

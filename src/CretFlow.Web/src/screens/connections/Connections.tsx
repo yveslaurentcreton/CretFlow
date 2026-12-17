@@ -6,7 +6,7 @@ import { Icon } from '../../app/Icon';
 import { replace, usePathname } from '../../app/router';
 import { formatDate } from '../../messages/format';
 import { t } from '../../messages/messages';
-import { EmptyState } from '../NothingYet';
+import { EmptyState } from '../EmptyState';
 import { CalendarDialog } from './CalendarStep';
 import { ConnectionTable, type RowAction } from './ConnectionTable';
 import { ConnectionWizard, type WizardStart } from './ConnectionWizard';

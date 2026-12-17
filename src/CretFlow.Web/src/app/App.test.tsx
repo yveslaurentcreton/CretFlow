@@ -163,6 +163,23 @@ describe('App', () => {
     expect(document.title).toBe('CretFlow · Activity');
   });
 
+  // S-056: the not-found screen says its heading and its text once, not in the page head and again in its card.
+  it('render_UnknownAddress_ShowsTheNotFoundHeadingAndTextOnce', async () => {
+    // Arrange
+    server({ 'GET /api/session': { status: 200, body: owner } });
+
+    // Act
+    const page = await renderAt('/no-such-page');
+    await settle();
+    const main = page.querySelector('.page') ?? page;
+
+    // Assert
+    expect([...main.querySelectorAll('h1, h2')].map((heading) => heading.textContent)).toEqual(['Page not found']);
+    expect(main.querySelector('h1')?.textContent).toBe('Page not found');
+    expect(main.textContent?.split('There is no page at this address.')).toHaveLength(2);
+    expect(main.querySelector<HTMLAnchorElement>('a.btn')?.getAttribute('href')).toBe('/');
+  });
+
   it('render_SessionAtRootWithoutFlows_ShowsTheEmptyOverview', async () => {
     // Arrange
     server({ 'GET /api/session': { status: 200, body: owner }, 'GET /api/flows': { status: 200, body: { flows: [] } } });

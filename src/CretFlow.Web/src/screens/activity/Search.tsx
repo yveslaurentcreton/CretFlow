@@ -2,7 +2,7 @@ import type { SearchMatch } from '../../api/runs';
 import { Icon } from '../../app/Icon';
 import { Link } from '../../app/Link';
 import { t } from '../../messages/messages';
-import { EmptyState } from '../NothingYet';
+import { EmptyState } from '../EmptyState';
 import { dayHeading, describeItem, formatClock } from './describe';
 import { ActionIcon, eventTime } from './items';
 

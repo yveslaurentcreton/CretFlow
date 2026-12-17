@@ -393,8 +393,6 @@
   "settings.backups.unconfirmed": "CretFlow did not confirm the backup. Try again in a moment; if it happens again, reload the page.",
   "screen.notFound.title": "Page not found",
   "screen.notFound.intro": "There is no page at this address.",
-  "empty.title": "Nothing here yet",
-  "empty.body": "This part of CretFlow arrives in a later version.",
   "empty.backToOverview": "Back to the overview",
   "signIn.title": "Sign in",
   "signIn.intro": "Sign in to manage your flows and connections.",

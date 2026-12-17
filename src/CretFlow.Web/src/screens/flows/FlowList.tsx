@@ -7,7 +7,7 @@ import { useFocusAfterRender } from '../../app/useFocusAfterRender';
 import { formatMoment } from '../../messages/format';
 import { t } from '../../messages/messages';
 import { InactiveNotice } from '../connections/parts';
-import { EmptyState } from '../NothingYet';
+import { EmptyState } from '../EmptyState';
 import { FailedNotice, LoadingLine, momentOrNever, Route, StateBadge, usePolling } from './parts';
 
 export type ListState =
