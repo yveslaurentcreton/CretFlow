@@ -71,7 +71,11 @@ docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.0.0
 only a release carries a released version. [`compose.yaml`](compose.yaml) is the example
 users start from; [`docs/`](docs/README.md) describes it. The image's health
 check runs `dotnet CretFlow.Api.dll healthcheck`, which asks `/healthz` on
-the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
+the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1. An argument that
+is neither a command (`healthcheck`, `migrate`, `reset-password`) nor a
+setting the host reads from the command line (`key=value`, `--key value`)
+stops the application with exit code 2 and a message, before a host is built
+(`CommandLine`, S-056).
 
 `tests/CretFlow.EndToEnd` is a Playwright project, outside `dotnet test` and
 the frontend's `npm test`. It starts an image with the compose example on

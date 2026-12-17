@@ -10,6 +10,12 @@ CretFlow checks the variables at start. A missing or invalid value stops the
 start: the container exits with code 1 and logs `CretFlow did not start:`
 followed by the name of the variable and the form it expects.
 
+Besides its commands `healthcheck`, `migrate` ([Upgrade](upgrade.md)) and
+`reset-password` ([Resetting the password](reset-password.md)), CretFlow
+needs no arguments: its settings are the variables below. An argument it does
+not know, such as `--help`, does not start it: the container exits with code 2
+and names the commands.
+
 ## Variables
 
 | Variable | Required | Default | Meaning |
