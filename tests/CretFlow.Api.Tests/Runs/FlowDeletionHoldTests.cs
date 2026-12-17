@@ -1,4 +1,5 @@
 using CretFlow.Api.Attention;
+using CretFlow.Api.Data;
 using CretFlow.Api.Flows;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Flows;
@@ -187,6 +188,58 @@ public sealed class FlowDeletionHoldTests : IDisposable
         Assert.False(Progress.IsActive(flowId));
     }
 
+    // A delete whose request is cancelled while it waits for a hold ends there: it claims nothing and changes nothing, and
+    // the gate it waited under is free again, so the next delete is applied once the hold ends. Bounded: a wait that did
+    // not end on the cancellation would wait for ever here, since the clock does not move.
+    [Fact]
+    public async Task Delete_CancelledWhileItWaitsForAHold_EndsWithoutAClaimAndLeavesTheGateFree()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(2);
+        Assert.True(Progress.TryHold(flowId));
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var deleting = SendDeleteAsync(flowId, DeletionChoice.Keep, request.Token);
+        await WaitingAsync(flowId);
+
+        // Act
+        await request.CancelAsync();
+        var cancelled = await Record.ExceptionAsync(() => deleting.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken));
+        var heldAfterTheCancel = Progress.Holder(flowId);
+        var flowAfterTheCancel = await _world.FlowAsync(flowId);
+        Progress.Finish(flowId);
+        var next = await DeleteAsync(flowId, DeletionChoice.Keep).WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsAssignableFrom<OperationCanceledException>(cancelled);
+        Assert.Equal((null, false), (heldAfterTheCancel?.RunId, heldAfterTheCancel?.Writes ?? true));
+        Assert.Equal(FlowState.Active, flowAfterTheCancel.State);
+        Assert.IsType<FlowDeletionOutcome.Deleted>(next);
+        Assert.False(Progress.IsActive(flowId));
+    }
+
+    // The instance lease lost while a delete waits for a hold: once the hold ends, the delete is refused as on an instance
+    // without the lease, and claims and changes nothing.
+    [Fact]
+    public async Task Delete_LeaseLostWhileItWaitsForAHold_IsRefusedAsInactiveAndClaimsNothing()
+    {
+        // Arrange
+        var flowId = await MirroredFlowAsync(2);
+        Assert.True(Progress.TryHold(flowId));
+        var deleting = DeleteAsync(flowId, DeletionChoice.Remove);
+        await WaitingAsync(flowId);
+
+        // Act
+        await _world.Application.Services.GetRequiredService<InstanceLeaseHolder>().ReleaseAsync(TestContext.Current.CancellationToken);
+        Progress.Finish(flowId);
+        var outcome = await deleting.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<FlowDeletionOutcome.InstanceNotActive>(outcome);
+        Assert.Equal(FlowState.Active, (await _world.FlowAsync(flowId)).State);
+        Assert.Equal(2, (await _world.LinksAsync(flowId)).Count);
+        Assert.False(Progress.IsActive(flowId));
+    }
+
     // An active flow whose source has the given number of events, run once, so that it holds as many mirrors.
     private async Task<Guid> MirroredFlowAsync(int count)
     {
@@ -217,10 +270,13 @@ public sealed class FlowDeletionHoldTests : IDisposable
         Eventually.WaitUntilAsync("a deletion waiting for its flow", () => _world.Application.Logs.Entries.Any(entry =>
             entry.Category == typeof(FlowRunClaim).FullName && entry.Message.Contains(flowId.ToString(), StringComparison.Ordinal) && entry.Message.Contains("waits", StringComparison.Ordinal)));
 
-    private async Task<FlowDeletionOutcome> DeleteAsync(Guid flowId, DeletionChoice choice)
+    private Task<FlowDeletionOutcome> DeleteAsync(Guid flowId, DeletionChoice choice) => SendDeleteAsync(flowId, choice, TestContext.Current.CancellationToken);
+
+    // A delete with a request token of its own, which a test cancels.
+    private async Task<FlowDeletionOutcome> SendDeleteAsync(Guid flowId, DeletionChoice choice, CancellationToken request)
     {
         await using var scope = _world.Application.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<DeleteFlow>().ExecuteAsync(flowId, choice, TestContext.Current.CancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<DeleteFlow>().ExecuteAsync(flowId, choice, request);
     }
 
     private async Task<FlowDeletionOutcome> RetryAsync(Guid flowId)
