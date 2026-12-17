@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { PauseReason } from '../../api/flows';
 import { Icon } from '../../app/Icon';
 import { t } from '../../messages/messages';
-import type { FlowActionKind, Later } from './actions';
+import type { FlowActionKind, HeldAnswer, HeldRefusal, Later } from './actions';
 import { HeldRemovalsDialog, type HeldChoice } from './HeldRemovals';
 
 type Props = {
@@ -14,8 +14,10 @@ type Props = {
   // The action under way, if any.
   busy: FlowActionKind | null;
   disabled: boolean;
-  // The owner chose an action, confirmed where it asks first; the flow page sends it and shows its answer.
-  onAct: (kind: FlowActionKind, count: number | null) => void;
+  // The owner chose an action, confirmed where it asks first; the flow page sends it and shows its answer. held: for
+  // the held removals' two answers, the links the dialog listed. The answer is the refusal the dialog shows itself while
+  // it is still open (S-055: other links are held, or a run of the flow is in progress), else null.
+  onAct: (kind: FlowActionKind, count: number | null, held?: HeldAnswer) => Promise<HeldRefusal | null>;
   // The held removals were resolved meanwhile.
   onGone: () => void;
   onSessionEnded: () => void;
@@ -52,10 +54,13 @@ export function FlowPauseActions({ flowId, flowName, reason, later = null, busy,
               opener={dialog.opener}
               onClose={() => setDialog(null)}
               onGone={onGone}
-              onConfirm={(count) => {
-                const { choice } = dialog;
-                setDialog(null);
-                onAct(choice, count);
+              onConfirm={async (count, held) => {
+                const refusal = await onAct(dialog.choice, count, held);
+                if (refusal === null) {
+                  setDialog(null);
+                }
+
+                return refusal;
               }}
               onSessionEnded={onSessionEnded}
             />
@@ -66,7 +71,7 @@ export function FlowPauseActions({ flowId, flowName, reason, later = null, busy,
     case 'definitionNotRunnable':
     case 'targetCalendarMissing':
       return (
-        <button type="button" className="btn sm primary" disabled={disabled} onClick={() => onAct('resumeFlow', null)}>
+        <button type="button" className="btn sm primary" disabled={disabled} onClick={() => void onAct('resumeFlow', null)}>
           {spin('resumeFlow') ?? <Icon name={reason === 'targetCalendarMissing' ? 'refresh' : 'play'} size="xs" />}
           {t(reason === 'targetCalendarMissing' ? 'flows.pause.tryAgain' : 'attention.action.resumeFlow')}
         </button>

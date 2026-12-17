@@ -218,8 +218,7 @@ internal sealed partial class ApplyStep(
             Count(run, recorded);
         }
 
-        await RemoveRetryItemAsync(run, sourceKey);
-        await SaveAsync(run);
+        await SaveAsync(run, () => RemoveRetryItemAsync(run, sourceKey));
         await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
         return true;
     }
@@ -242,8 +241,7 @@ internal sealed partial class ApplyStep(
 
         _runs.AddItem(NewItem(run, RunItemAction.Removed, link?.Id, run.Chain!.Action.Id, sourceKey, eventStart, Now));
         Count(run, RunItemAction.Removed);
-        await RemoveRetryItemAsync(run, sourceKey);
-        await SaveAsync(run);
+        await SaveAsync(run, () => RemoveRetryItemAsync(run, sourceKey));
         await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
         return true;
     }
@@ -259,23 +257,24 @@ internal sealed partial class ApplyStep(
         var now = Now;
         var code = RunValues.Code(errorCode);
         var sourceKey = item.Source.SourceKey;
-        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
-        {
-            retry.RecordFailure(operation, code, eventStart, now);
-            await _attention.FailedAsync(retry, now, CancellationToken.None);
-        }
-        else
-        {
-            _retryItems.Add(RetryItem.Create(Guid.NewGuid(), run.FlowId, sourceKey, operation, code, eventStart, now));
-        }
-
         var runItem = NewItem(run, RunItemAction.Failed, active?.Id, nodeId, sourceKey, eventStart, now);
         runItem.ErrorCode = code;
         runItem.Title = _recordsContent ? mirror?.RecordedTitle : null;
         _runs.AddItem(runItem);
         run.Tally(nodeId).Counts.Failed++;
         run.Total.Failed++;
-        await SaveAsync(run);
+        await SaveAsync(run, async () =>
+        {
+            if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is { } retry)
+            {
+                retry.RecordFailure(operation, code, eventStart, now);
+                await _attention.FailedAsync(retry, now, CancellationToken.None);
+            }
+            else
+            {
+                _retryItems.Add(RetryItem.Create(Guid.NewGuid(), run.FlowId, sourceKey, operation, code, eventStart, now));
+            }
+        });
         await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
         return true;
     }
@@ -292,8 +291,7 @@ internal sealed partial class ApplyStep(
         _runs.AddItem(NewItem(run, RunItemAction.Skipped, null, nodeId, sourceKey, eventStart, Now));
         run.Tally(nodeId).Counts.Skipped++;
         run.Total.Skipped++;
-        await RemoveRetryItemAsync(run, sourceKey);
-        await SaveAsync(run);
+        await SaveAsync(run, () => RemoveRetryItemAsync(run, sourceKey));
         await _hooks.AtAsync(RunHook.AfterLinkSaved, run.FlowId, cancellationToken);
         return true;
     }
@@ -302,7 +300,7 @@ internal sealed partial class ApplyStep(
     // is recorded; an earlier failure of the key leaves the retry set, since nothing is left to try again.
     private async Task<bool> SettleAsync(RunState run, string sourceKey)
     {
-        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is not { } retry)
+        if (await _retryItems.FindAsync(run.FlowId, sourceKey, CancellationToken.None) is null)
         {
             _unitOfWork.DiscardChanges();
             return true;
@@ -314,9 +312,7 @@ internal sealed partial class ApplyStep(
             return false;
         }
 
-        _retryItems.Remove(retry);
-        await _attention.SettledAsync(retry, Now, CancellationToken.None);
-        await SaveAsync(run);
+        await SaveAsync(run, () => RemoveRetryItemAsync(run, sourceKey));
         return true;
     }
 
@@ -330,15 +326,32 @@ internal sealed partial class ApplyStep(
     }
 
     // One transaction per item; the run's row goes with its first item. Not cancelled: what the target holds now must
-    // reach the link store.
-    private async Task SaveAsync(RunState run)
+    // reach the link store. retrySet is what the item does to the retry set and, with it, to the flow's attention item
+    // for its abandoned items. That item is the only row of the save with a version check (S-055), so a save that loses
+    // met an answer of the owner: "Retry" resolved the item at this moment and reset the abandoned items with it. What
+    // the item read of the retry set and of the attention items is then forgotten, its part in them is made again on
+    // what is stored now, and the save is made once more, with the item's link and its entry in the activity as they
+    // are. The write to the target is not repeated. A save that loses again is not the attention item's: the flow's
+    // rows are gone with the flow, which ends the run (ExecuteRun).
+    private async Task SaveAsync(RunState run, Func<Task> retrySet)
     {
         if (!run.RunSaved)
         {
             _runs.Add(run.Run);
         }
 
-        await _unitOfWork.SaveChangesAsync(CancellationToken.None);
+        await retrySet();
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (ConcurrentUpdateException)
+        {
+            _attention.Forget();
+            await retrySet();
+            await _unitOfWork.SaveChangesAsync(CancellationToken.None);
+        }
+
         run.RunSaved = true;
         _unitOfWork.DiscardChanges();
     }

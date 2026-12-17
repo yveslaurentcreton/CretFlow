@@ -72,6 +72,7 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
     {
         AdvanceConnectionVersions();
         AdvanceFlowVersions();
+        AdvanceAttentionItemVersions();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -79,6 +80,7 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
     {
         AdvanceConnectionVersions();
         AdvanceFlowVersions();
+        AdvanceAttentionItemVersions();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
@@ -120,6 +122,22 @@ internal sealed class CretFlowDbContext(DbContextOptions<CretFlowDbContext> opti
         {
             var version = flow.Property(entry => entry.Version);
             version.CurrentValue = version.OriginalValue + 1;
+        }
+    }
+
+    // And for attention items (S-055): a run, a check and an answer of the owner write the same item. An item that was
+    // resolved, opened again or says something else gets the next version. A change of when it was last seen alone
+    // keeps the version: every writer decides on whether the item is open and on what it says, never on that time, so
+    // such an update makes no other writer lose, while its own save still checks the version and loses to a change.
+    private void AdvanceAttentionItemVersions()
+    {
+        foreach (var item in ChangeTracker.Entries<AttentionItem>().Where(entry => entry.State is EntityState.Modified))
+        {
+            if (item.Properties.Any(property => property.IsModified && property.Metadata.Name is not (nameof(AttentionItem.LastSeenAt) or nameof(AttentionItem.Version))))
+            {
+                var version = item.Property(entry => entry.Version);
+                version.CurrentValue = version.OriginalValue + 1;
+            }
         }
     }
 

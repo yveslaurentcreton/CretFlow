@@ -302,7 +302,7 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         await StuckAsync(application, flowId);
 
         // Act
-        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}");
+        using var response = await browser.SendAsync(HttpMethod.Post, $"/api/flows/{flowId}/held-removals/{choice}", new { linkIds = Array.Empty<Guid>() });
 
         // Assert
         Assert.Equal((HttpStatusCode.Conflict, "nothingHeld"), (response.StatusCode, await ReasonAsync(response)));

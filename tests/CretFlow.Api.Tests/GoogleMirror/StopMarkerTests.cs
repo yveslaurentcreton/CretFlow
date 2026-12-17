@@ -154,7 +154,7 @@ public sealed class StopMarkerTests
         Assert.Single(world.VisibleMarkers());
         await using (var scope = world.World.Application.Services.CreateAsyncScope())
         {
-            await scope.ServiceProvider.GetRequiredService<ResolveHeldRemovals>().ExecuteAsync(world.FlowId, Enum.Parse<HeldRemovalsChoice>(choice), Token);
+            await scope.ServiceProvider.GetRequiredService<ResolveHeldRemovals>().ExecuteAsync(world.FlowId, Enum.Parse<HeldRemovalsChoice>(choice), shown: [], Token);
         }
 
         // Act

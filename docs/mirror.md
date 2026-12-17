@@ -193,6 +193,21 @@ the item's buttons on **Needs your attention**, or on the flow page:
 
 Until you choose, the flow stays paused and its mirrors stay as they were.
 
+Your choice covers exactly the events you were shown. The request names them
+(`{ "linkIds": [...] }`, the `linkId` the attention list gives with each held
+event), and CretFlow compares them with the events held when it takes the
+request. When a run has held others in the meantime, nothing is changed, the
+answer is `409` with the reason `heldRemovalsChanged`, and the dialog shows
+the events as they are now, to check again.
+
+A choice is never applied while a run of the flow is under way, since that
+run may be writing the very events you decide on. Such a request changes
+nothing and is answered `409` with the reason `runInProgress`; the dialog says
+so and keeps what it shows, so you confirm again once the run has ended. This
+happens only for a flow that runs while it waits for your choice, such as one
+you disabled and enabled again: a flow paused for its held removals has no
+runs.
+
 ## Pauses, late flows and the stop marker
 
 A flow pauses when it cannot go on without you: the guard held removals, the

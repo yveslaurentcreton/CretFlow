@@ -215,6 +215,8 @@ internal sealed class RunWorld : IDisposable
         public void Add(Flow flow) => flows.Add(flow);
 
         public void AddVersion(FlowVersion version) => flows.AddVersion(version);
+
+        public void MarkChanged(Flow flow) => flows.MarkChanged(flow);
     }
 
     private sealed class Relay(RunWorld world, IServiceProvider services) : IRunHooks

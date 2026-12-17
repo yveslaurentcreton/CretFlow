@@ -215,13 +215,28 @@ internal sealed partial class RefreshAccessToken(
     }
 
     // Only when the item was last seen: the answer stays "re-authorization required" whether or not that is recorded.
+    // The item may change between this read and its save, as when a re-authorization completes at that moment and
+    // resolves it; the save then loses on the item's version (S-055), and the item is read once more: still open, it is
+    // seen now; resolved, nothing is left to note.
     private async Task SeeAgainAsync(Connection connection, CancellationToken cancellationToken)
     {
         try
         {
-            if (await _attention.StillNeedsReauthorizationAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+            for (var attempt = 1; ; attempt++)
             {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    if (await _attention.StillNeedsReauthorizationAsync(connection, _timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+                    {
+                        await _unitOfWork.SaveChangesAsync(cancellationToken);
+                    }
+
+                    return;
+                }
+                catch (ConcurrentUpdateException) when (attempt < 2)
+                {
+                    _unitOfWork.DiscardChanges();
+                }
             }
         }
         catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException or ConcurrentUpdateException)

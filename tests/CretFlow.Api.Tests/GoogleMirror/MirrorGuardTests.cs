@@ -175,7 +175,7 @@ public sealed class MirrorGuardTests
 
         // Act
         var postedAt = world.World.Clock.GetUtcNow().UtcDateTime;
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/held-removals/remove");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, world.FlowId, "remove");
         var resumed = await world.World.FlowAsync(world.FlowId);
         Run? waived = null;
         var reads = await GraphReadsByIdDuringAsync(world, async () => waived = await world.RunExpectingAsync());
@@ -227,7 +227,7 @@ public sealed class MirrorGuardTests
 
         // Act
         var postedAt = world.World.Clock.GetUtcNow().UtcDateTime;
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/held-removals/keep");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, world.FlowId, "keep");
         var resumed = await world.World.FlowAsync(world.FlowId);
         var openAfterKeep = await AttentionItemsAsync(browser);
         var requests = await world.GoogleRequestsDuringAsync(() => world.RunExpectingAsync());
@@ -245,6 +245,81 @@ public sealed class MirrorGuardTests
         Assert.Equal((FlowState.Active, (PauseReason?)null), (flow.State, flow.PauseReason));
         Assert.Empty(await AttentionItemsAsync(browser));
         Assert.Single(await AttentionItemsAsync(browser, "resolved"));
+    }
+
+    // S-055: an answer covers the held removals that were shown, and nothing else. The list showed 30; the flow was
+    // disabled and enabled without a decision, and a run then held 35. The request names the 30 that were shown, so it
+    // is refused: nothing is sent to Google, nothing changes, and the item stays open for a decision on the 35.
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("keep")]
+    public async Task HeldRemovals_AnsweredWithASetThatDiffersFromTheStoredMarks_AnswerConflictSendNothingToGoogleAndLeaveTheItemOpen(string choice)
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        var (singles, _, _) = Seed100(world);
+        await world.RunExpectingAsync();
+        await NextRebaselineAsync(world);
+        foreach (var id in singles.Take(30))
+        {
+            world.Graph.Delete(id);
+        }
+
+        await world.RunExpectingAsync(RunOutcome.Held);
+        var shown = await HeldRemovalsApi.ShownAsync(browser, world.FlowId);
+        await world.ChangeFlowAsync(flow => flow.Disable());
+        await world.ChangeFlowAsync(flow => flow.Enable(world.World.Clock.GetUtcNow().UtcDateTime));
+        foreach (var id in singles.Skip(30).Take(5))
+        {
+            world.Graph.Delete(id);
+        }
+
+        await world.RunExpectingAsync(RunOutcome.Held);
+        var before = await world.World.FlowAsync(world.FlowId);
+
+        // Act
+        HttpStatusCode? status = null;
+        string? reason = null;
+        string? answer = null;
+        RunExecution? afterwards = null;
+        var logged = world.World.Application.Logs.Entries.Count;
+        var requests = await world.GoogleRequestsDuringAsync(async () =>
+        {
+            using var response = await HeldRemovalsApi.SendAsync(browser, world.FlowId, choice, shown);
+            status = response.StatusCode;
+            reason = await HeldRemovalsApi.ReasonAsync(response);
+            answer = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            afterwards = await world.RunAsync();
+        });
+
+        // Assert
+        Assert.Equal(30, shown.Count);
+        Assert.Equal((HttpStatusCode.Conflict, HeldRemovalsApi.Changed), (status, reason));
+        Assert.Empty(requests);
+        Assert.Equal(new RunExecution.NotStarted(RunNotStartedReason.FlowNotActive), afterwards);
+        Assert.Equal(100, world.Visible.Count);
+        var flow = await world.World.FlowAsync(world.FlowId);
+        Assert.Equal(
+            (before.Version, FlowState.Paused, (PauseReason?)PauseReason.RemovalsHeld, false, before.NextDueAt),
+            (flow.Version, flow.State, flow.PauseReason, flow.GuardWaivedForNextRun, flow.NextDueAt));
+        var links = await world.World.LinksAsync(world.FlowId);
+        Assert.Equal((100, 35), (links.Count(link => link.State == LinkState.Active), links.Count(link => link.HeldForRemovalAt is not null)));
+        var item = Assert.Single(await AttentionItemsAsync(browser));
+        Assert.Equal(35, item.GetProperty("details").GetProperty("count").GetInt32());
+
+        // The refusal and what was logged for it name no appointment: the held events' titles are in the list only.
+        Assert.Contains(item.GetProperty("heldRemovals").EnumerateArray().SelectMany(group => group.GetProperty("events").EnumerateArray()), held => held.GetProperty("title").GetString()?.StartsWith("Contoso review", StringComparison.Ordinal) == true);
+        Assert.DoesNotContain("Contoso review", answer, StringComparison.Ordinal);
+        var refusal = Assert.Single(world.World.Application.Logs.Entries.Skip(logged), entry => entry.Category == typeof(ResolveHeldRemovals).FullName);
+        Assert.Contains("named 30 held links, and 35 are held now", refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(world.World.Application.Logs.Entries.Skip(logged), entry => entry.Message.Contains("Contoso review", StringComparison.Ordinal) || entry.Exception is not null);
+
+        // The answer for the 35 the list shows now is taken.
+        Assert.Equal(HttpStatusCode.NoContent, await HeldRemovalsApi.AnswerAsync(browser, world.FlowId, choice));
+        await world.RunExpectingAsync();
+        Assert.Equal(choice == "remove" ? 65 : 100, world.Visible.Count);
+        Assert.Empty(await AttentionItemsAsync(browser));
     }
 
     // REQ-027, first scenario.
@@ -461,7 +536,7 @@ public sealed class MirrorGuardTests
         world.World.Restart(TimeSpan.FromMinutes(5));
         using var browser = await Browser.WithOwnerAsync(world.World.Application);
         var held = Assert.Single(await AttentionItemsAsync(browser));
-        var status = await browser.StatusAsync(HttpMethod.Post, $"/api/flows/{world.FlowId}/held-removals/remove");
+        var status = await HeldRemovalsApi.AnswerAsync(browser, world.FlowId, "remove");
         await world.RunExpectingAsync();
 
         // Assert
