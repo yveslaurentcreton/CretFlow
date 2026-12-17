@@ -359,13 +359,15 @@ describe('every text the setup guides quote from the wizard', () => {
     `| "${text('connections.signIn.expired')}" | Select ${label('connections.signIn.startAgain')}.`,
     `| "${text('connections.inactive.title')}" |`,
     `The step ${label('connections.wizard.step.calendar')} and the dialog ${label('connections.calendar.title')} show what went wrong`,
-    `| Select ${label('connections.retry')}. |`,
-    `| Select ${label('connections.retry')}; if it comes back, re-authorize. |`,
-    `| Select ${label('connections.action.reauthorize')} ([Re-authorization](#re-authorization)). |`,
-    `| Select ${label('connections.action.signIn')}. |`,
-    `| Select ${label('connections.calendar.openGoogle')} and look for the calendar. When it is not there, tick ${label('connections.calendar.looked')}; only then does ${label('connections.calendar.create')} work again. |`,
-    `| Delete that calendar in Google Calendar, tick ${label('connections.calendar.deleted')}, and create it again. |`,
-    `| Select ${label('connections.retry')}; the list is read again. |`,
+    // Each row's advice after the end of the message it answers, so that it stays in that row; the messages are the
+    // server's (SetupGuideMessagesTests).
+    `Try again in a moment." | Select ${label('connections.retry')}. |`,
+    `re-authorize the connection." | Select ${label('connections.retry')}; if it comes back, re-authorize. |`,
+    `must be re-authorized." | Select ${label('connections.action.reauthorize')} ([Re-authorization](#re-authorization)). |`,
+    `Authorize it first." | Select ${label('connections.action.signIn')}. |`,
+    `Look in Google Calendar before you try again." | Select ${label('connections.calendar.openGoogle')} and look for the calendar. When it is not there, tick ${label('connections.calendar.looked')}; only then does ${label('connections.calendar.create')} work again. |`,
+    `Find it in Google Calendar before you try again." | Delete that calendar in Google Calendar, tick ${label('connections.calendar.deleted')}, and create it again. |`,
+    `Reload it and try again." | Select ${label('connections.retry')}; the list is read again. |`,
   ];
 
   // Bold texts of the pages that are not the wizard's: labels of Microsoft's and Google's consoles, the providers' own
