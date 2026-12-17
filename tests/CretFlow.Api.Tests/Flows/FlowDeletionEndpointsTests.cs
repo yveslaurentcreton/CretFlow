@@ -387,7 +387,42 @@ public sealed class FlowDeletionEndpointsTests : IDisposable
         Assert.Single(await ReadAsync(application, database => database.AttentionItems.Where(item => item.SubjectId == flowId && item.ResolvedAt == null).ToListAsync()));
     }
 
+    // S-056: a body over the limit that is sent without its length (chunked) fails while the delete reads it. It is
+    // answered 413 as a refused request, not through the path for unhandled exceptions: nothing is logged as an error,
+    // and the flow stays.
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("remove")]
+    public async Task Delete_BodyOverTheLimitSentWithoutItsLength_IsAnsweredPayloadTooLargeAndChangesNothing(string mirrors)
+    {
+        // Arrange
+        using var application = Application();
+        using var browser = await Browser.WithOwnerAsync(application);
+        var (flowId, _, _, _) = await FlowSeed.MirrorAsync(application);
+        await MirrorsAsync(application, flowId, 2);
+        var body = System.Text.Json.JsonSerializer.Serialize(new { mirrors, padding = new string('x', 300 * 1024) });
+        using var content = new StreamContent(new UnknownLengthStream(System.Text.Encoding.UTF8.GetBytes(body))) { Headers = { { "Content-Type", "application/json" } } };
+        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri($"/api/flows/{flowId}", UriKind.Relative)) { Content = content };
+
+        // Act
+        using var response = await browser.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(body.Length > FlowRoutes.MaximumRequestBodySize);
+        Assert.Null(content.Headers.ContentLength);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.DoesNotContain(application.Logs.Entries, entry => entry.Level >= Microsoft.Extensions.Logging.LogLevel.Error || entry.Exception is not null);
+        var flow = Assert.Single(await FlowManagementSeed.FlowsAsync(browser), flow => flow.GetProperty("id").GetGuid() == flowId);
+        Assert.Equal(("disabled", 2), (flow.GetProperty("state").GetString(), flow.GetProperty("linkCount").GetInt32()));
+    }
+
     private CretFlowApplication Application() => new CretFlowApplication(_directory).WithSyntheticProfiles().WithTimeProvider(_clock);
+
+    // A request body whose length is not known in advance, so that it is sent chunked.
+    private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
 
     private static async Task<string?> ReasonAsync(HttpResponseMessage response) => (await FlowManagementSeed.JsonAsync(response)).GetProperty("reason").GetString();
 

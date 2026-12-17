@@ -140,7 +140,8 @@ export function doneText(kind: FlowActionKind, count: number | null, later: Late
     case 'retryDeletion':
       return t('attention.done.retryDeletion');
     case 'keepRemaining':
-      return t('attention.done.keepRemaining');
+      // A removal that stopped with no event left stopped at the flow's stop marker: no event stays.
+      return t(count === 0 ? 'attention.done.keepRemaining.marker' : 'attention.done.keepRemaining');
   }
 }
 

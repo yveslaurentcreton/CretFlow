@@ -47,7 +47,8 @@
 .switch[aria-pressed="true"] .switch-track::after { transform: translateX(14px); }
 
 /* Notices */
-.flow-notices:empty { display: none; }
+/* The region of the page's notices (aria-live) is never hidden while empty, so that its first notice is announced: a
+   hidden element is not in the accessibility tree. Empty, it takes no room. */
 .flow-notice:focus { outline: none; }
 .flow-notice:focus-visible { box-shadow: var(--cf-focus-ring); }
 .banner.ok { background: var(--cf-ok-soft); border-color: var(--cf-ok-line); }
@@ -105,6 +106,7 @@
 .flow-fixed-connection b { font-weight: 600; font-size: var(--cf-text-md); color: var(--cf-text); }
 .flow-fixed-connection small { font-size: var(--cf-text-xs); color: var(--cf-text-muted); overflow-wrap: anywhere; }
 .flow-empty-choice { font-size: var(--cf-text-sm); padding: 10px var(--cf-space-3); border: 1px dashed var(--cf-line-strong); border-radius: var(--cf-radius-md); }
+.flow-choice-hint { margin-top: var(--cf-space-2); }
 .flow-grid { display: grid; gap: var(--cf-space-4); align-items: start; }
 .flow-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 720px; }
 .flow-grid .field + .field { margin-top: 0; }

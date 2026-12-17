@@ -138,7 +138,9 @@ button { cursor: pointer; }
 .dialog > header { display: flex; align-items: center; gap: var(--cf-space-3); padding: var(--cf-space-5) var(--cf-space-6) 0; }
 .dialog > header h2 { font-size: var(--cf-text-xl); }
 .dialog .body { padding: var(--cf-space-5) var(--cf-space-6); overflow: auto; min-height: 0; }
-.dialog footer { display: flex; align-items: center; gap: var(--cf-space-2); padding: var(--cf-space-4) var(--cf-space-6); border-top: 1px solid var(--cf-line); }
+.dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--cf-space-2); padding: var(--cf-space-4) var(--cf-space-6); border-top: 1px solid var(--cf-line); }
+/* A footer that does not fit wraps its last buttons onto a line of their own, at the right; its counter stays on one line. */
+.dialog footer > .xsmall { white-space: nowrap; }
 .dialog .banner { align-items: flex-start; }
 .dialog .banner > .ic { margin-top: 1px; }
 

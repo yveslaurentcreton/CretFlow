@@ -341,31 +341,36 @@ public sealed class HeldRemovalsDuringARunTests : IDisposable
         Assert.False(Progress.IsActive(flowId));
     }
 
-    // The owner starts the removal of the flow while an answer holds it: the deletion claims the flow as the answer does
-    // and is refused (409 runInProgress), and the answer is applied.
+    // The owner starts the removal of the flow while an answer holds it: the deletion claims the flow as the answer does,
+    // and since the answer is no run, the deletion waits for it (S-056). The answer is applied first, and then the
+    // removal starts.
     [Fact]
-    public async Task Delete_StartedWhileAnAnswerHoldsTheFlow_IsRefusedAndTheAnswerIsApplied()
+    public async Task Delete_StartedWhileAnAnswerHoldsTheFlow_WaitsForTheAnswerWhichIsAppliedAndThenStarts()
     {
         // Arrange
         using var browser = await Browser.WithOwnerAsync(_world.Application);
         var flowId = await HeldAsync();
         var shown = await HeldRemovalsApi.ShownAsync(browser, flowId);
-        string? removal = null;
+        Task<HttpResponseMessage>? removalSent = null;
         _beforeSave.Once(async () =>
         {
-            using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
-            removal = $"{(int)response.StatusCode} {await HeldRemovalsApi.ReasonAsync(response)}";
+            removalSent = browser.SendAsync(HttpMethod.Delete, $"/api/flows/{flowId}", new { mirrors = "remove" });
+            await Eventually.WaitUntilAsync("the removal waiting for the answer", () => _world.Application.Logs.Entries.Any(entry =>
+                entry.Category == typeof(FlowRunClaim).FullName && entry.Message.Contains(flowId.ToString(), StringComparison.Ordinal) && entry.Message.Contains("waits", StringComparison.Ordinal)));
         });
 
         // Act
         using var answer = await HeldRemovalsApi.SendAsync(browser, flowId, "keep", shown);
+        Assert.NotNull(removalSent);
+        using var removal = await removalSent.WaitAsync(Eventually.Timeout, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal("409 runInProgress", removal);
         Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, removal.StatusCode);
         var flow = await _world.FlowAsync(flowId);
-        Assert.Equal(FlowState.Active, flow.State);
+        Assert.Equal(FlowState.Deleting, flow.State);
         Assert.Equal(30, (await _world.LinksAsync(flowId)).Count(link => link.State == LinkState.Retired));
+        Assert.Empty(await OpenItemsAsync());
         Assert.False(Progress.IsActive(flowId));
     }
 

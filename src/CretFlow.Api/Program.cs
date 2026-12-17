@@ -2,6 +2,13 @@ using CretFlow.Api;
 using CretFlow.Api.Access;
 using CretFlow.Api.Data;
 
+// An argument the application does not know starts nothing: it is named, with the commands there are.
+if (CommandLine.UnknownArgument(args) is { } unknown)
+{
+    await Console.Error.WriteLineAsync(CommandLine.Refusal(unknown));
+    return CommandLine.UsageExitCode;
+}
+
 if (args is [HealthCheckCommand.Name])
 {
     return await HealthCheckCommand.RunAsync(Environment.GetEnvironmentVariable(HealthCheckCommand.PortsVariable), CancellationToken.None);

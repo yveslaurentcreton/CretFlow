@@ -71,7 +71,11 @@ docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.0.0
 only a release carries a released version. [`compose.yaml`](compose.yaml) is the example
 users start from; [`docs/`](docs/README.md) describes it. The image's health
 check runs `dotnet CretFlow.Api.dll healthcheck`, which asks `/healthz` on
-the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1.
+the first port of `ASPNETCORE_HTTP_PORTS` and exits 0 or 1. An argument that
+is neither a command (`healthcheck`, `migrate`, `reset-password`) nor a
+setting the host reads from the command line (`key=value`, `--key value`)
+stops the application with exit code 2 and a message, before a host is built
+(`CommandLine`, S-056).
 
 `tests/CretFlow.EndToEnd` is a Playwright project, outside `dotnet test` and
 the frontend's `npm test`. It starts an image with the compose example on
@@ -80,7 +84,10 @@ Chromium through first start (with the setup code read from the container
 log, after a wrong code), sign-out, sign-in and a reload on a deep route, the
 version and **Back up now** on the Settings page (a backup written into the
 image's data volume), and the connection wizard of both providers up to their
-sign-in links:
+sign-in links, with no field error on arriving at "App details".
+`flow-page.spec.mjs` opens a flow page of the image's build with the API
+answered in the browser (the image holds no flow) and asks Chromium's
+accessibility tree for the empty notices region:
 
 ```sh
 docker buildx build --build-arg VERSION=0.0.0-dev -t cretflow:e2e --load .
@@ -287,6 +294,9 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   The lint rule `cretflow/no-literal-ui-text` (in `eslint/`) fails on text
   written straight into JSX: text between tags and strings in attributes a
   user reads, such as `aria-label`, `title`, `alt` and `placeholder`.
+  `messages.test.ts` fails on a key that no source of the product names, whole
+  or by the literal prefix it is built from (`'flows.state.' + state`), so
+  remove a key with the last screen that uses it.
 - A text of the wizard that a page in `docs/` quotes, as a label in bold or
   as a sentence between quotation marks, changes on both sides at once:
   `src/screens/connections/guide.test.ts` compares the setup guides and
@@ -305,6 +315,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   sends the anti-forgery token from the `XSRF-TOKEN` cookie in the
   `X-XSRF-TOKEN` header. `GET /api/session` renews that cookie, so check the
   session again after signing in or out.
+- A wrapper in `src/api` that answers from the status alone still uses the
+  body of the answer (`discardBody`, without waiting for it): a browser keeps
+  a request unfinished, and its connection busy, while that body is unread.
+  `bodies.test.ts` holds every wrapper and status that does so.
 - The router is a small module over the History API (`src/app/router.ts`);
   no router package. Links use the `Link` component.
 - Styles use the `--cf-` custom properties of `src/styles/tokens.css`. The
@@ -333,6 +347,10 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   opens that connection's re-authorization asking for `Calendars.Read`; the
   sign-in starts only when the owner continues, and no other value is taken
   from the address.
+- The flow page's notices stand in an `aria-live` region (`.flow-notices`)
+  that is on the page from the start and never hidden while empty (no
+  `display: none`), so that its first notice is announced; the end-to-end test
+  holds it.
 - The flow page's menu beside **Run now** holds **Delete** (`FlowDeletion.tsx`):
   a dialog with "remove" or "keep" for the flow's events and their count
   (`linkCount`), nothing chosen at first and nothing sent until a choice is
@@ -385,6 +403,8 @@ in `Directory.Packages.props`, style rules in `.editorconfig`.
   while its request is on its way leaves either refusal to the screen behind
   it. An item resolved on the screen stays in place as resolved; any other 409
   reloads the list and either marks it resolved or says why nothing changed.
+  After a refusal, as after a success, the focus goes to the item's row, since
+  the action's button is disabled while its request is on its way.
   An open item can always be answered (S-054): for a flow that is disabled or
   paused for another reason (`laterOf`) the item and the dialog say that the
   answer is applied when the flow runs again, and the flow page shows such items
@@ -981,8 +1001,12 @@ catalogue and the endpoints.
   rest kept (`204`); both answer `409 notDeleting` for any other flow. Each
   claims the flow in `RunProgress` (`FlowRunClaim`) under the instance lease
   before it reads it, so no run starts between the check and the change and
-  a run in progress makes it answer `409 runInProgress`; delete and keep run
-  under `ConnectionUseGate`. The list answers `linkCount` (every link, active
+  a run in progress, or the removal of the mirrors (`TryStartRemoval`), makes
+  it answer `409 runInProgress` at once; a hold that is neither (the
+  stop-marker check, an answer to held removals) is waited for, up to
+  `FlowRunClaim.MaximumWait` (10 s, as an answer waits), and refused as during
+  a run when it lasts longer (S-056); delete and keep run under
+  `ConnectionUseGate`. The list answers `linkCount` (every link, active
   or retired) and `deletionStuck`. Runs keep the deleted flow's name until
   their retention.
 - Stopped flows (S-039): `StopMarkerService` checks every flow once a minute
@@ -992,8 +1016,8 @@ catalogue and the endpoints.
   that became due less than one interval ago waits for its run first
   (`FlowStop.AwaitsItsRun`). The check holds each flow in `RunProgress`
   (`TryHold`, which shows no progress) while it looks at it, so no run, delete
-  or removal meets a marker write; a delete then answers `409 runInProgress`,
-  and an answer to held removals waits for the hold. `StopMarker` keeps the stop marker on the Google target calendar
+  or removal meets a marker write; a delete and an answer to held removals
+  wait for the hold. `StopMarker` keeps the stop marker on the Google target calendar
   (REQ-078): one all-day, transparent event for today in the calendar's time
   zone (`GoogleCalendar.TimeZone`, UTC when unknown), without reminders or
   attendees, tagged `MirrorTags.ForMarker`, id
@@ -1012,13 +1036,19 @@ catalogue and the endpoints.
   the target connection cannot be used the flow is deleted and the answer is
   `200 { "markerLeft": true }` instead of `204`, which the dialogs show), and
   `DeletionRun` before the flow goes (stuck with
-  `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`). Tests use
-  `MarkerWorld` over `MirrorWorld`.
+  `deletion.markerNotRemoved` or `deletion.markerTargetUnusable`; a rate limit
+  on that delete waits within the removal's throttle budget, as a mirror's
+  does, through `GoogleRateLimitWait`, and a spent budget makes the removal
+  due again after an interval, S-056). Tests use `MarkerWorld` over
+  `MirrorWorld`.
 - `GET /api/flows/{id}/versions?before=&limit=` answers the earlier versions
   newest first, 50 a page (at most 100), with `nextBefore`. No count limits
   the earlier versions; S-028's retention removes them by age.
 - The flows group reads at most 256 KB of a request body
-  (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`.
+  (`FlowRoutes.MaximumRequestBodySize`); a larger one is answered `413`. An
+  endpoint that reads its body itself (the delete, the answers to held
+  removals) answers that `413` itself for a body sent without its length,
+  which fails while it is read.
   The limit is `IRequestSizeLimitMetadata`, which Kestrel applies and
   `UseRequestBodyLimit()` enforces on any server, the in-memory test server
   included.

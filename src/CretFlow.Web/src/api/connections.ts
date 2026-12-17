@@ -1,4 +1,4 @@
-import { sendJson } from './http';
+import { discardBody, sendJson } from './http';
 
 // Typed wrappers for the endpoints under /api/connections. Every call answers an ApiAnswer instead of throwing, so a
 // screen shows a state for each answer of the server. A secret goes out in a request body only: never in an address,
@@ -235,7 +235,10 @@ export async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function nothing(): Promise<void> {}
+// For an answer without a value: a body, if any, is used all the same.
+export async function nothing(response: Response): Promise<void> {
+  discardBody(response);
+}
 
 // Sends a request and turns every answer into an ApiAnswer; the flows wrappers use it too.
 export async function call<T>(send: () => Promise<Response>, read: (response: Response) => Promise<T>): Promise<ApiAnswer<T>> {
@@ -249,8 +252,10 @@ export async function call<T>(send: () => Promise<Response>, read: (response: Re
       case 400:
         return { kind: 'invalid', problem: await problemOf(response) };
       case 401:
+        discardBody(response);
         return { kind: 'signed-out' };
       case 404:
+        discardBody(response);
         return { kind: 'not-found' };
       case 409:
         return { kind: 'conflict', problem: await problemOf(response) };

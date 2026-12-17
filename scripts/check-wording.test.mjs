@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 
-import { findWording } from "./check-wording.mjs";
+import { findPronouns, findWording } from "./check-wording.mjs";
 
 const SCRIPT = join(import.meta.dirname, "check-wording.mjs");
 
@@ -61,6 +61,35 @@ describe("findWording", () => {
       "The personal appointments of an automation are consulted freely.",
     ].join("\n");
     assert.deepEqual(findWording(text), []);
+  });
+});
+
+describe("findPronouns", () => {
+  test("finds a person named as he or she in a comment, with its line", () => {
+    const text = [
+      "// Everything the owner enters about his app registration.",
+      "const label = connection.label; // until he types one",
+      "/* An appointment the owner organized",
+      "   himself. She, her, hers and herself as well. */",
+    ].join("\n");
+    assert.deepEqual(findPronouns(text), [
+      { line: 1, found: "his" },
+      { line: 2, found: "he" },
+      { line: 4, found: "himself" },
+      { line: 4, found: "She" },
+      { line: 4, found: "her" },
+      { line: 4, found: "hers" },
+      { line: 4, found: "herself" },
+    ]);
+  });
+
+  test("leaves code and words that only contain them alone", () => {
+    const text = [
+      "const his = 1; const label = 'he';",
+      "// The owner chooses; they see the other history here, in the shell.",
+      "/* Their own theme and others' hereafter. */",
+    ].join("\n");
+    assert.deepEqual(findPronouns(text), []);
   });
 });
 
@@ -119,6 +148,18 @@ describe("the program", () => {
     assert.equal(result.status, 1);
     assert.match(result.stdout, /^website\/scripts\/check-wording\.mjs:1: "consultant" is wording that REQ-082 refuses$/m);
     write("website/scripts/check-wording.mjs", "// nothing\n");
+  });
+
+  test("fails on a comment of a source file that names a person as he, and names the file and the line", () => {
+    write("src/Contoso/Connection.cs", "namespace Contoso;\n\n// The owner enters his app registration.\npublic sealed class Connection;\n");
+    write("src/web/app.ts", "const his = 'he'; // the label they type\n");
+    write("docs/note.md", "A page that quotes his words is not a comment of the code.\n");
+    const result = run();
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^src\/Contoso\/Connection\.cs:3: "his" in a comment names a person as he or she; .*$/m);
+    assert.doesNotMatch(result.stdout, /app\.ts|note\.md/);
+    write("src/Contoso/Connection.cs", "namespace Contoso;\n\n// The owner enters their app registration.\npublic sealed class Connection;\n");
+    assert.equal(run().status, 0, run().stdout);
   });
 
   test("a binary file is not read as text", () => {

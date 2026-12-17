@@ -490,6 +490,43 @@ describe('Add connection wizard', () => {
     expect(dialog().textContent).toContain('Copied');
   });
 
+  // S-056: the button that leaves the first step and the one that sends "App details" are two elements. As one element,
+  // React turned the clicked button into the submit button of the next step's form while the click was handled, and a
+  // browser then submitted that empty form: every field showed its error on arrival. jsdom does not submit there, so
+  // this checks the elements; the end-to-end test checks the arrival in a real browser, for both providers.
+  it('appDetails_ContinueOfTheFirstStep_IsNotTheButtonThatSendsTheDetails', async () => {
+    // Arrange
+    const page = await renderAt('/connections');
+    await click(button(page, 'Add connection'));
+    const leaving = button(dialog(), 'Continue');
+
+    // Act
+    await click(leaving);
+
+    // Assert
+    const sending = button(dialog(), 'Continue');
+    expect(sending.getAttribute('type')).toBe('submit');
+    expect(sending).not.toBe(leaving);
+    expect(leaving.isConnected).toBe(false);
+    expect(dialog().querySelectorAll('.field-error')).toHaveLength(0);
+  });
+
+  // Since the first step's button goes with its step, the focus it held would fall to the page behind the dialog. It
+  // goes to the first control of "App details", as at every other change of step.
+  it('appDetails_ReachedFromTheFirstStep_TheFocusGoesToItsFirstControl', async () => {
+    // Arrange
+    const page = await renderAt('/connections');
+    await click(button(page, 'Add connection'));
+    const leaving = button(dialog(), 'Continue');
+    act(() => leaving.focus());
+
+    // Act
+    await click(leaving);
+
+    // Assert
+    expect(document.activeElement).toBe(field(dialog(), 'Connection name'));
+  });
+
   it('appDetails_PublicShape_HasNoSecretFieldAndShowsItsRedirectUri', async () => {
     // Arrange
     const page = await renderAt('/connections');

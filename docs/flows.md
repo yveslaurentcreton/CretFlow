@@ -16,6 +16,9 @@ defaults:
 - **Microsoft 365 connection**: the calendar to mirror. A connection feeds one
   flow only, so a connection that another flow reads cannot be chosen ("Used
   by …"); neither can one that needs re-authorization or is not connected yet.
+  When no connection of a kind can be chosen and one of them waits for its
+  sign-in, because its wizard was closed before it, the form names it and
+  links to it on the **Connections** page, where **Sign in** finishes it.
 - **Google connection**: the target. Its target calendar is shown; a Google
   connection without a target calendar cannot be chosen until you choose one
   on the **Connections** page.
@@ -50,6 +53,7 @@ of them are unanswered invitations. The states:
 | **Disabled** | Switched off. It keeps its mirrors and continues where it stopped when you enable it again. |
 | **Deleting: 25 events left** | Being deleted: its events are being removed from Google, and the flow goes once they are. |
 | **Deletion stopped: 25 events left** | The removal stopped; the flow page offers **Retry** and **Keep the rest**. |
+| **Deletion stopped: stop marker left** | The flow's events are removed, but its stop marker could not be removed from the calendar; the flow page offers **Retry** and **Keep the rest**. |
 
 The list reads the states again every 5 seconds while a run is under way, and
 every 30 seconds otherwise. The **Overview** shows the same cards below its

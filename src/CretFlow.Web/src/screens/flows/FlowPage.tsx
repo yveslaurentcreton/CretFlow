@@ -26,7 +26,7 @@ import { doneText, failedTexts, heldRefusalOf, refusalText, sendFlowAction, type
 import { FlowOpenItems } from '../attention/FlowOpenItems';
 import { FlowPauseActions } from '../attention/FlowPauseActions';
 import { InactiveNotice } from '../connections/parts';
-import { EmptyState } from '../NothingYet';
+import { EmptyState } from '../EmptyState';
 import { DeleteFlowDialog, DeletionNotice, FlowMenu, KeepRestDialog, type DeletionOutcome } from './FlowDeletion';
 import { FlowForm, fieldToFocus } from './FlowForm';
 import { connectionLabel, ReauthorizeNotice, reauthorizeHref, type ReauthorizeVariant } from './notices';

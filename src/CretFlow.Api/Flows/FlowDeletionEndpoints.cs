@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CretFlow.Api.Connections;
 using CretFlow.Api.Runs;
@@ -32,7 +33,9 @@ internal static class FlowDeletionEndpoints
     }
 
     // The body is read here rather than bound, so that a request without one (which no endpoint would match as JSON)
-    // meets the instance lease's gate first and is then refused with the field it lacks.
+    // meets the instance lease's gate first and is then refused with the field it lacks. A body beyond the flows group's
+    // limit that was sent without its length fails while it is read (RequestBodyLimit); read here, that is answered here,
+    // as the binding would (S-056).
     private static async Task<Results<NoContent, Ok<FlowDeletedResponse>, Accepted<FlowRemovalResponse>, ValidationProblem, NotFound, ProblemHttpResult>> DeleteAsync(
         Guid id,
         HttpRequest http,
@@ -48,6 +51,12 @@ internal static class FlowDeletionEndpoints
             }
             catch (JsonException)
             {
+            }
+            catch (BadHttpRequestException tooLarge) when (tooLarge.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                return TypedResults.Problem(
+                    title: string.Create(CultureInfo.InvariantCulture, $"The request body is larger than {FlowRoutes.MaximumRequestBodySize} bytes."),
+                    statusCode: StatusCodes.Status413PayloadTooLarge);
             }
         }
 

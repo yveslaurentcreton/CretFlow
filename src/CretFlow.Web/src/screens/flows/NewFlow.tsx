@@ -321,7 +321,7 @@ function prefilled(template: FlowTemplate, connections: Connection[]): FormValue
   return { ...values, name: suggestedName(values, connections) };
 }
 
-// "Contoso → Clients": the source and the target calendar, until the owner types a name of his own.
+// "Contoso → Clients": the source and the target calendar, until the owner types a name of their own.
 function suggestedName(values: FormValues, connections: Connection[]): string {
   const source = connections.find((connection) => connection.id === values.sourceConnectionId);
   const target = connections.find((connection) => connection.id === values.targetConnectionId);

@@ -13,9 +13,10 @@ namespace CretFlow.Api.Flows;
 //
 // The check for a run in progress and the change are one step: the use case claims the flow in RunProgress, under the
 // instance lease, before it reads the flow, so no run can start between the check and the delete (ExecuteRun and the
-// run slots refuse a flow that is claimed), and a run that holds the claim makes the delete answer runInProgress. A
-// delete changes which connections are used, so it runs under ConnectionUseGate, as creating a flow, saving a definition
-// and removing a connection do. A save that loses to another writer of the flow is made once more on fresh data.
+// run slots refuse a flow that is claimed), and a run or the removal of the mirrors that holds the flow makes the delete
+// answer runInProgress; a hold that is neither, such as the stop-marker check's, is waited for (FlowRunClaim). A delete
+// changes which connections are used, so it runs under ConnectionUseGate, as creating a flow, saving a definition and
+// removing a connection do. A save that loses to another writer of the flow is made once more on fresh data.
 //
 // "Keep" removes the flow's stop marker from Google first (S-039), since nothing would know of it afterwards: a delete
 // that Google does not carry out answers markerNotRemoved and changes nothing. A target connection that cannot be used
@@ -45,11 +46,11 @@ internal sealed partial class DeleteFlow(
 
     // DELETE /api/flows/{id}: keep or remove the mirrors.
     public Task<FlowDeletionOutcome> ExecuteAsync(Guid id, DeletionChoice choice, CancellationToken cancellationToken) =>
-        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => choice is DeletionChoice.Keep ? KeepAsync(id, onlyDeleting: false, cancellationToken) : RemoveAsync(id, cancellationToken))), cancellationToken);
+        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => choice is DeletionChoice.Keep ? KeepAsync(id, onlyDeleting: false, cancellationToken) : RemoveAsync(id, cancellationToken)), cancellationToken), cancellationToken);
 
     // POST /api/flows/{id}/deletion/keep: a flow in Deleting is deleted, and the mirrors that remain stay.
     public Task<FlowDeletionOutcome> KeepRemainingAsync(Guid id, CancellationToken cancellationToken) =>
-        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => KeepAsync(id, onlyDeleting: true, cancellationToken))), cancellationToken);
+        _gate.RunAsync(() => _claim.RunAsync(id, () => TwiceAsync(() => KeepAsync(id, onlyDeleting: true, cancellationToken)), cancellationToken), cancellationToken);
 
     // POST /api/flows/{id}/deletion/retry: a stuck removal is due now, and its attention item is resolved.
     public Task<FlowDeletionOutcome> RetryAsync(Guid id, CancellationToken cancellationToken) =>
@@ -72,7 +73,7 @@ internal sealed partial class DeleteFlow(
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             LogRetried(_logger, id);
             return new FlowDeletionOutcome.RemovalStarted(await RemainingAsync(id, cancellationToken));
-        }));
+        }), cancellationToken);
 
     private async Task<FlowDeletionOutcome> KeepAsync(Guid id, bool onlyDeleting, CancellationToken cancellationToken)
     {
@@ -92,8 +93,8 @@ internal sealed partial class DeleteFlow(
             flow.Disable();
         }
 
-        var marker = await _marker.RemoveForDeletionAsync(flow, cancellationToken);
-        if (marker is MarkerRemoval.Failed)
+        var marker = await _marker.RemoveForDeletionAsync(flow, throttle: null, cancellationToken);
+        if (marker is MarkerRemoval.Failed or MarkerRemoval.Throttled)
         {
             _unitOfWork.DiscardChanges();
             return new FlowDeletionOutcome.MarkerNotRemoved();
@@ -182,22 +183,26 @@ internal sealed class FlowDeletion(CretFlowDbContext database, IUnitOfWork unitO
 }
 
 // The claim of a flow in RunProgress for a change that must not meet a run of the flow: while it is held, ExecuteRun and
-// the run slots start no run of the flow, and a run that holds it makes the claim fail. Only under the instance lease.
-internal sealed class FlowRunClaim(RunProgress progress, InstanceLeaseHolder lease)
+// the run slots start no run of the flow. Only under the instance lease. A run of the flow, or the removal of its
+// mirrors, makes the claim fail at once (runInProgress): a deletion never starts while either is under way. A hold that
+// is neither, such as the stop-marker check's for a moment every minute or an answer to held removals, is waited for, as
+// an answer waits for one (S-055), up to MaximumWait; a hold that lasts longer refuses as a run does (S-056). The claim
+// is released however the change ends.
+internal sealed partial class FlowRunClaim(RunProgress progress, InstanceLeaseHolder lease, TimeProvider timeProvider, ILogger<FlowRunClaim> logger)
 {
+    // As long as an answer to held removals waits.
+    public static readonly TimeSpan MaximumWait = ResolveHeldRemovals.MaximumWait;
+
     private readonly RunProgress _progress = progress;
     private readonly InstanceLeaseHolder _lease = lease;
+    private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ILogger<FlowRunClaim> _logger = logger;
 
-    public async Task<FlowDeletionOutcome> RunAsync(Guid flowId, Func<Task<FlowDeletionOutcome>> work)
+    public async Task<FlowDeletionOutcome> RunAsync(Guid flowId, Func<Task<FlowDeletionOutcome>> work, CancellationToken cancellationToken)
     {
-        if (!_lease.IsHeld)
+        if (await ClaimAsync(flowId, cancellationToken) is { } refused)
         {
-            return new FlowDeletionOutcome.InstanceNotActive();
-        }
-
-        if (!_progress.TryStart(flowId))
-        {
-            return new FlowDeletionOutcome.RunInProgress();
+            return refused;
         }
 
         try
@@ -209,6 +214,59 @@ internal sealed class FlowRunClaim(RunProgress progress, InstanceLeaseHolder lea
             _progress.Finish(flowId);
         }
     }
+
+    // Null once the flow is claimed; otherwise why the change is refused, with nothing claimed.
+    private async Task<FlowDeletionOutcome?> ClaimAsync(Guid flowId, CancellationToken cancellationToken)
+    {
+        var waitingSince = _timeProvider.GetTimestamp();
+        while (true)
+        {
+            if (!_lease.IsHeld)
+            {
+                return new FlowDeletionOutcome.InstanceNotActive();
+            }
+
+            if (_progress.TryStart(flowId))
+            {
+                return null;
+            }
+
+            if (_progress.Holder(flowId) is not { } holder)
+            {
+                // Released between the two looks: claim it now.
+                continue;
+            }
+
+            if (holder.Writes)
+            {
+                return new FlowDeletionOutcome.RunInProgress();
+            }
+
+            var left = MaximumWait - _timeProvider.GetElapsedTime(waitingSince);
+            if (left <= TimeSpan.Zero)
+            {
+                LogHoldOutlastedTheWait(_logger, flowId);
+                return new FlowDeletionOutcome.RunInProgress();
+            }
+
+            LogWaiting(_logger, flowId);
+            try
+            {
+                await holder.Released.WaitAsync(left, _timeProvider, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                LogHoldOutlastedTheWait(_logger, flowId);
+                return new FlowDeletionOutcome.RunInProgress();
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A deletion of flow {FlowId} waits for a hold of the flow that is not a run")]
+    private static partial void LogWaiting(ILogger logger, Guid flowId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A deletion of flow {FlowId} is refused: a hold of the flow did not end in time")]
+    private static partial void LogHoldOutlastedTheWait(ILogger logger, Guid flowId);
 }
 
 internal abstract record FlowDeletionOutcome

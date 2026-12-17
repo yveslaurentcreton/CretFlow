@@ -171,7 +171,7 @@ export function describeItem(item: AttentionItem, later: Later = null): Describe
               ? t('attention.flow.deletionIncomplete.bodyOne')
               : t('attention.flow.deletionIncomplete.body', { count: count ?? 0 }),
         ],
-        next: t('attention.flow.deletionIncomplete.next'),
+        next: t(count === 0 ? 'attention.flow.deletionIncomplete.nextMarker' : 'attention.flow.deletionIncomplete.next'),
         code: item.details.reason,
         known: true,
       };

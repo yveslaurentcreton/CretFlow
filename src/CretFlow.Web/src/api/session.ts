@@ -1,4 +1,4 @@
-import { invalidFields, sendJson } from './http';
+import { discardBody, invalidFields, sendJson } from './http';
 
 export type Owner = {
   userName: string;
@@ -27,10 +27,12 @@ export type ChangePasswordOutcome =
 export async function getSession(): Promise<Session> {
   const response = await fetch('/api/session', { headers: { Accept: 'application/json' } });
   if (response.status === 401) {
+    discardBody(response);
     return { kind: 'signed-out' };
   }
 
   if (!response.ok) {
+    discardBody(response);
     throw new Error(`GET /api/session answered ${response.status}`);
   }
 
@@ -41,6 +43,11 @@ export async function getSession(): Promise<Session> {
 export async function signIn(userName: string, password: string, keepSignedIn: boolean): Promise<SignInOutcome> {
   try {
     const response = await sendJson('POST', '/api/session', { userName, password, keepSignedIn });
+    if (response.status === 423) {
+      return { kind: 'locked', until: await lockedUntil(response) };
+    }
+
+    discardBody(response);
     if (response.ok) {
       return { kind: 'signed-in' };
     }
@@ -48,8 +55,6 @@ export async function signIn(userName: string, password: string, keepSignedIn: b
     switch (response.status) {
       case 401:
         return { kind: 'rejected' };
-      case 423:
-        return { kind: 'locked', until: await lockedUntil(response) };
       case 429:
         return { kind: 'rate-limited' };
       default:
@@ -63,6 +68,7 @@ export async function signIn(userName: string, password: string, keepSignedIn: b
 export async function signOut(): Promise<boolean> {
   try {
     const response = await sendJson('DELETE', '/api/session');
+    discardBody(response);
     return response.ok || response.status === 401;
   } catch {
     return false;
@@ -72,6 +78,14 @@ export async function signOut(): Promise<boolean> {
 export async function changePassword(currentPassword: string, newPassword: string): Promise<ChangePasswordOutcome> {
   try {
     const response = await sendJson('PUT', '/api/session/password', { currentPassword, newPassword });
+    if (response.status === 423) {
+      return { kind: 'locked', until: await lockedUntil(response) };
+    }
+
+    if (response.status !== 400) {
+      discardBody(response);
+    }
+
     if (response.ok) {
       return { kind: 'changed' };
     }
@@ -79,8 +93,6 @@ export async function changePassword(currentPassword: string, newPassword: strin
     switch (response.status) {
       case 401:
         return { kind: 'signed-out' };
-      case 423:
-        return { kind: 'locked', until: await lockedUntil(response) };
       case 429:
         return { kind: 'rate-limited' };
     }

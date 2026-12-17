@@ -359,6 +359,16 @@ describe('Attention list', () => {
       href: `/flows/${oldFlow}`,
     },
     {
+      // S-056: a removal stopped with only the flow's stop marker left: no event stays, whatever the owner chooses.
+      name: 'render_DeletionIncompleteAtTheStopMarker_SaysWhatHappensToTheMarker',
+      item: { ...deletion, details: { ...deletion.details, reason: 'deletion.markerNotRemoved', count: 0 } },
+      title: 'Old flow: deletion incomplete',
+      body: "The flow's events are removed, but its stop marker is still on the Google calendar. CretFlow keeps the flow until it can remove the marker or you decide.",
+      next: 'Retry to remove the marker again, for example once the Google connection is signed in again, or keep the rest: the flow is deleted, and CretFlow removes the marker too or tells you to delete it yourself.',
+      actions: ['Retry', 'Keep the rest'],
+      href: `/flows/${oldFlow}`,
+    },
+    {
       name: 'render_OrphansKept_ShowsTitleBodyFirstAndLastSeenAndOnlyTheLinkToItsFlow',
       item: orphans,
       title: 'Contoso to Clients: 23 events left on Google',
@@ -749,6 +759,34 @@ describe('Attention actions', () => {
     expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted. Its remaining events stay on Google.');
   });
 
+  // S-056: a removal stuck with only the flow's stop marker left has no events that could stay: the dialog asks to delete
+  // the flow, and the item then says only that it is deleted.
+  it('keepRemaining_OnlyTheStopMarkerLeft_AsksToDeleteTheFlowAndSaysItIsDeleted', async () => {
+    // Arrange
+    let items = [{ ...deletion, details: { ...deletion.details, reason: 'deletion.markerNotRemoved', count: 0 } }];
+    server({
+      'GET /api/attention?state=open': () => open(...items),
+      [`POST /api/flows/${oldFlow}/deletion/keep`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /deletion incomplete/), 'Keep the rest'));
+    const asked = [dialog().querySelector('h2')?.textContent, dialog().querySelector('.body')?.textContent];
+
+    // Act
+    await click(button(dialog(), 'Delete the flow'));
+
+    // Assert
+    expect(asked).toEqual([
+      'Delete the flow now?',
+      'Old flow is deleted now. Its events are already removed from Google; CretFlow removes its stop marker too, or tells you when the marker has to stay.',
+    ]);
+    expect(calls(`POST /api/flows/${oldFlow}/deletion/keep`)).toBe(1);
+    expect(page.querySelector('.attention-item.resolved .attention-body')?.textContent).toBe('The flow is deleted.');
+  });
+
   // S-039: the flow is deleted, and its stop marker stays because the Google connection must be signed in again.
   it('keepRemaining_AnsweredMarkerLeft_SaysToDeleteTheMarkerInGoogleBeforeTheItemResolves', async () => {
     // Arrange
@@ -800,6 +838,51 @@ describe('Attention actions', () => {
 
     // Assert
     expect(row(page, /could not be mirrored/).querySelector('[role="alert"]')?.textContent).toBe('Could not retry the events. Try again.');
+  });
+
+  // S-056: while its request is on its way an action's button is disabled, which takes the focus off it. After a
+  // refusal the focus goes to the item's row, as after a success, so that the keyboard goes on from the item that says
+  // why nothing changed.
+  it.each([
+    { name: 'action_Conflict_FocusesTheItemsRow', answer: { status: 409, body: { reason: 'notPaused', state: 'disabled', pauseReason: null } } },
+    { name: 'action_NoLease_FocusesTheItemsRow', answer: { status: 503, body: { title: 'This CretFlow instance is not active.', reason: 'instanceNotActive' } } },
+    { name: 'action_Failed_FocusesTheItemsRow', answer: { status: 500 } },
+  ])('$name', async ({ answer }) => {
+    // Arrange
+    server({ 'GET /api/attention?state=open': open(failed, quota), [`POST /api/flows/${northwindFlow}/resume`]: answer });
+    const page = await renderAt('/');
+    const resume = button(row(page, /usage limit/), 'Resume');
+    act(() => resume.focus());
+
+    // Act
+    await click(resume);
+
+    // Assert
+    const item = row(page, /usage limit/);
+    expect(item.querySelector('.attention-notice')).not.toBeNull();
+    expect(document.activeElement).toBe(item);
+  });
+
+  it('keepHeld_DialogClosedWhileTheRequestIsOnItsWayAndRefused_FocusesTheItemsRow', async () => {
+    // Arrange
+    let answer: (value: Answer) => void = () => undefined;
+    server({
+      'GET /api/attention?state=open': open(held),
+      [`POST /api/flows/${contosoFlow}/held-removals/keep`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+    });
+    const page = await renderAt('/');
+    await click(button(row(page, /removals held/), 'Keep them'));
+    await click(button(dialog(), 'Keep 5 events'));
+    await click(button(dialog(), 'Cancel'));
+
+    // Act
+    await act(async () => answer(runInProgress));
+    await settle();
+
+    // Assert
+    const item = row(page, /removals held/);
+    expect(item.querySelector('.attention-notice')?.textContent).toBe('A run of this flow is in progress. Try again when it has ended.');
+    expect(document.activeElement).toBe(item);
   });
 
   it('action_SignedOut_EndsTheSession', async () => {

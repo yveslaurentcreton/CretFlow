@@ -70,6 +70,14 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
     [open, resolved, focusAfterRender],
   );
 
+  // A refused action says why at its item. Its button was disabled while the request was on its way, which takes the
+  // focus off it, and a dialog closed meanwhile gives the focus back to that button: the focus goes to the item's row,
+  // as after a success.
+  const refused = (item: AttentionItem, next: Notice) => {
+    notice(item.id, next);
+    focusAfterRender(() => document.getElementById(rowId(item.id)));
+  };
+
   const changed = () => {
     announceAttentionChanged();
     announceFlowsChanged();
@@ -119,19 +127,19 @@ export function AttentionList({ onSessionEnded, flows }: { onSessionEnded: () =>
             markResolved(item, t('attention.alreadyResolved'));
             changed();
           } else {
-            notice(item.id, { tone: 'warn', text: refusalText(answer.problem, flowState(item)) });
+            refused(item, { tone: 'warn', text: refusalText(answer.problem, flowState(item)) });
           }
 
           return null;
         }
         case 'inactive':
-          notice(item.id, { tone: 'danger', text: t('attention.inactive') });
+          refused(item, { tone: 'danger', text: t('attention.inactive') });
           return null;
         case 'signed-out':
           onSessionEnded();
           return null;
         default:
-          notice(item.id, { tone: 'danger', text: failedText(kind) });
+          refused(item, { tone: 'danger', text: failedText(kind) });
           return null;
       }
     } finally {

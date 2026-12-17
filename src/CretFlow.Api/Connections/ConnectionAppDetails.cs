@@ -2,7 +2,7 @@ using CretFlow.Connectors.Authorization;
 
 namespace CretFlow.Api.Connections;
 
-// Everything the owner enters about his app registration: the settings, the client secret and its expiry date.
+// Everything the owner enters about their app registration: the settings, the client secret and its expiry date.
 internal sealed record ConnectionAppDetails(ProviderSettings Settings, ProtectedCredential? ClientSecret, DateOnly? SecretExpiresOn)
 {
     public SecretCheck CheckSecret(string provider) =>

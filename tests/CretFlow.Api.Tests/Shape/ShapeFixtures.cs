@@ -40,7 +40,7 @@ internal static class ShapeFixtures
     // An invitation of Robin Sample's that the owner has not answered.
     public static CalendarEvent Invitation() => Meeting() with { ResponseStatus = ResponseStatus.NotResponded };
 
-    // An appointment the owner organized himself.
+    // An appointment the owner organized.
     public static CalendarEvent OwnMeeting() => Meeting() with { ResponseStatus = ResponseStatus.Organizer, IsOrganizer = true, OrganizerName = "Alex Example" };
 
     public static string OutlookLink => MirrorShaping.OutlookItemAddress + SourceKey;

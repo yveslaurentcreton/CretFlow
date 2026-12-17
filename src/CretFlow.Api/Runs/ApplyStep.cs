@@ -328,11 +328,14 @@ internal sealed partial class ApplyStep(
     // One transaction per item; the run's row goes with its first item. Not cancelled: what the target holds now must
     // reach the link store. retrySet is what the item does to the retry set and, with it, to the flow's attention item
     // for its abandoned items. That item is the only row of the save with a version check (S-055), so a save that loses
-    // met an answer of the owner: "Retry" resolved the item at this moment and reset the abandoned items with it. What
-    // the item read of the retry set and of the attention items is then forgotten, its part in them is made again on
-    // what is stored now, and the save is made once more, with the item's link and its entry in the activity as they
-    // are. The write to the target is not repeated. A save that loses again is not the attention item's: the flow's
-    // rows are gone with the flow, which ends the run (ExecuteRun).
+    // has most often met an answer of the owner: "Retry" resolved the item at this moment and reset the abandoned items
+    // with it. What the item read of the retry set and of the attention items is then forgotten, its part in them is
+    // made again on what is stored now, and the save is made once more, with the item's link and its entry in the
+    // activity as they are. The write to the target is not repeated. A save also loses when a row it updates or deletes
+    // is gone, and then it loses again: the flow's rows went with the flow, which ends the run as interrupted
+    // (ExecuteRun), or the daily retention deleted at that moment the generation kept for a removed mirror of the item's
+    // key (RemovedMirror), which the save forgets or updates. Then the run ends past the executor, and the next run
+    // applies the item once more (RunItemLostSaveTests).
     private async Task SaveAsync(RunState run, Func<Task> retrySet)
     {
         if (!run.RunSaved)

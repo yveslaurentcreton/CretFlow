@@ -6,6 +6,7 @@ using CretFlow.Api.Connections;
 using CretFlow.Api.Data;
 using CretFlow.Api.Runs;
 using CretFlow.Connectors.Authorization;
+using CretFlow.Connectors.Flows;
 using CretFlow.Connectors.Google;
 using CretFlow.Connectors.Google.Events;
 using CretFlow.Connectors.Google.Flows;
@@ -85,7 +86,7 @@ internal sealed partial class StopMarker(
 
         if (!wanted)
         {
-            if (await DeleteAsync(flow, session, cancellationToken) is MarkerRemoval.Removed)
+            if (await DeleteAsync(flow, session, throttle: null, cancellationToken) is MarkerRemoval.Removed)
             {
                 flow.MarkerRemoved();
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -100,8 +101,11 @@ internal sealed partial class StopMarker(
     }
 
     // For a deletion of the flow: removes the marker the flow knows of from Google, and changes nothing on the flow,
-    // which the caller deletes. TargetUnusable when the target connection cannot be used, so nothing was sent.
-    public async Task<MarkerRemoval> RemoveForDeletionAsync(Flow flow, CancellationToken cancellationToken)
+    // which the caller deletes. TargetUnusable when the target connection cannot be used, so nothing was sent. With the
+    // removal's run context (throttle), a rate limit is waited for against that run's throttle budget, as a mirror's
+    // removal is (S-056), and Throttled when the budget cannot pay the wait; without it, as for "keep", a rate limit
+    // fails the removal at once like any other refusal.
+    public async Task<MarkerRemoval> RemoveForDeletionAsync(Flow flow, INodeRunContext? throttle, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flow);
         if (flow.MarkerEventId is null)
@@ -114,7 +118,7 @@ internal sealed partial class StopMarker(
             return MarkerRemoval.TargetUnusable;
         }
 
-        var removal = await DeleteAsync(flow, session, cancellationToken);
+        var removal = await DeleteAsync(flow, session, throttle, cancellationToken);
         if (removal is MarkerRemoval.Removed)
         {
             _contents.Forget(flow.Id);
@@ -241,18 +245,34 @@ internal sealed partial class StopMarker(
     }
 
     // The marker's id is the flow's own by construction, so it is deleted without a read. 410 is done; 404 is a marker
-    // that was never written or a calendar that is gone: either way none is there.
-    private async Task<MarkerRemoval> DeleteAsync(Flow flow, Session session, CancellationToken cancellationToken)
+    // that was never written or a calendar that is gone: either way none is there. With throttle, a rate limit waits
+    // against its budget and the delete is sent again.
+    private async Task<MarkerRemoval> DeleteAsync(Flow flow, Session session, INodeRunContext? throttle, CancellationToken cancellationToken)
     {
         var id = flow.MarkerEventId!;
-        var deleted = await CallAsync(session, write: true, token => _events.DeleteAsync(token, session.Target.CalendarId, id, cancellationToken), cancellationToken);
-        if (deleted is not (GoogleEventAnswer.Deleted or GoogleEventAnswer.Gone or GoogleEventAnswer.NotFound))
+        var backoffs = 0;
+        while (true)
         {
-            return MarkerRemoval.Failed;
-        }
+            var deleted = await CallAsync(session, write: true, token => _events.DeleteAsync(token, session.Target.CalendarId, id, cancellationToken), cancellationToken);
+            if (deleted is GoogleEventAnswer.RateLimited limited && throttle is not null)
+            {
+                var wait = GoogleRateLimitWait.AtLeastMinimum(limited.RetryAfter ?? GoogleRateLimitWait.Backoff(backoffs++));
+                if (!await throttle.WaitForThrottleAsync(wait, cancellationToken))
+                {
+                    return MarkerRemoval.Throttled;
+                }
 
-        await _hooks.AtAsync(RunHook.AfterMarkerWrite, flow.Id, cancellationToken);
-        return MarkerRemoval.Removed;
+                continue;
+            }
+
+            if (deleted is not (GoogleEventAnswer.Deleted or GoogleEventAnswer.Gone or GoogleEventAnswer.NotFound))
+            {
+                return MarkerRemoval.Failed;
+            }
+
+            await _hooks.AtAsync(RunHook.AfterMarkerWrite, flow.Id, cancellationToken);
+            return MarkerRemoval.Removed;
+        }
     }
 
     // A token for a connected Google connection; null when the connection is not connected (nothing is sent) or no token
@@ -272,7 +292,8 @@ internal sealed partial class StopMarker(
     }
 
     // One request; a write waits on the pacer first. A 401 gets one fresh token and the same request once more. Any other
-    // failure, a rate limit included, is the end of this check for the flow.
+    // failure, a rate limit included, is the end of this check for the flow; only a deletion's removal of the marker waits
+    // for a rate limit (DeleteAsync).
     private async Task<T> CallAsync<T>(Session session, bool write, Func<string, Task<T>> send, CancellationToken cancellationToken)
         where T : class
     {
@@ -381,8 +402,13 @@ internal enum MarkerRemoval
     // Google holds no marker of the flow any more, or the flow had none.
     Removed,
 
-    // Google did not carry the delete out (throttled, unavailable, refused): tried again later.
+    // Google did not carry the delete out (unavailable, refused, or throttled outside a deletion's removal): tried again
+    // later.
     Failed,
+
+    // A deletion's removal: Google asked to wait longer than the removal's throttle budget allows. The removal goes on
+    // after an interval, as for a mirror.
+    Throttled,
 
     // The target connection needs re-authorization or is gone: nothing was sent.
     TargetUnusable,

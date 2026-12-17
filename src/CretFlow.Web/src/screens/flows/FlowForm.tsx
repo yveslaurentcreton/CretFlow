@@ -374,6 +374,9 @@ function ConnectionChoice(props: {
     );
   }
 
+  // When none can be chosen and one waits for its sign-in (its wizard was closed before it), that is what to do next.
+  const signInPending = firstChoosable === undefined ? choices.find((connection) => connection.state === 'pending') : undefined;
+
   return (
     <fieldset className="field radio-group flow-choice" aria-describedby={error === undefined ? undefined : errorId}>
       <legend className="field-label">
@@ -413,6 +416,11 @@ function ConnectionChoice(props: {
             );
           })}
         </div>
+      )}
+      {signInPending === undefined ? null : (
+        <p className="flow-empty-choice flow-choice-hint">
+          {t('flows.form.connection.signInPending', { connection: signInPending.label })} <Link href={`/connections/${signInPending.id}`}>{t('flows.form.connection.signInLink')}</Link>
+        </p>
       )}
       <FieldError id={errorId} message={error} />
     </fieldset>

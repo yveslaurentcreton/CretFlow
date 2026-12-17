@@ -21,7 +21,7 @@ namespace CretFlow.Api.Runs;
 // answers 404 or 410 the second time, which is done. When no link is left, the flow, its retry items and its attention
 // items are deleted in one transaction, under ConnectionUseGate. Runs and run items stay until their retention. The
 // flow's stop marker is removed from Google just before (S-039); a marker that cannot be removed makes the removal stuck,
-// like a mirror.
+// like a mirror, and a rate limit on it waits within the same throttle budget.
 //
 // A stop or a failure of the action ends the removal with the flow still Deleting and not due ("stuck"), and raises or
 // updates one attention item flow.deletionIncomplete with the number of mirrors that remain; the owner retries or keeps
@@ -76,7 +76,7 @@ internal sealed partial class DeletionRun(
 
     public async Task<DeletionRunEnd> ExecuteAsync(Guid flowId, CancellationToken cancellationToken)
     {
-        if (!_lease.IsHeld || !_progress.TryStart(flowId))
+        if (!_lease.IsHeld || !_progress.TryStartRemoval(flowId))
         {
             return DeletionRunEnd.NotStarted;
         }
@@ -121,7 +121,7 @@ internal sealed partial class DeletionRun(
                 .FirstOrDefaultAsync(CancellationToken.None);
             if (link is null)
             {
-                return await DeleteFlowAsync(flowId);
+                return await DeleteFlowAsync(flowId, context);
             }
 
             if (action is null)
@@ -176,15 +176,18 @@ internal sealed partial class DeletionRun(
         }
     }
 
-    // Every mirror is removed: the stop marker goes, and then the flow, with what belongs to it, in one transaction.
-    private async Task<DeletionRunEnd> DeleteFlowAsync(Guid flowId)
+    // Every mirror is removed: the stop marker goes, and then the flow, with what belongs to it, in one transaction. The
+    // marker's delete waits for a rate limit within the same throttle budget as the mirrors' (S-056).
+    private async Task<DeletionRunEnd> DeleteFlowAsync(Guid flowId, NodeRunContext context)
     {
         var flow = await _flows.FindAsync(flowId, CancellationToken.None);
         _unitOfWork.DiscardChanges();
         if (flow is not null)
         {
-            switch (await _marker.RemoveForDeletionAsync(flow, CancellationToken.None))
+            switch (await _marker.RemoveForDeletionAsync(flow, context, CancellationToken.None))
             {
+                case MarkerRemoval.Throttled:
+                    return await LaterAsync(flowId);
                 case MarkerRemoval.Failed:
                     return await StuckAsync(flowId, MarkerNotRemoved);
                 case MarkerRemoval.TargetUnusable:

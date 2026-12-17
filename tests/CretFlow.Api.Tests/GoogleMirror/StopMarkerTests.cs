@@ -545,38 +545,43 @@ public sealed class StopMarkerTests
     }
 
     // A delete with "keep" that the owner sends while the check writes the marker (its id saved, the insert not yet
-    // sent) must not leave a marker that nothing knows of: the check holds the flow as a run does, so the delete waits for
-    // it, and the delete that follows removes the marker.
+    // sent) must not leave a marker that nothing knows of: the check holds the flow, so the delete cannot meet the
+    // write. It is not refused either, as if a run were in progress (S-056): it waits for the check's hold, and then
+    // removes the marker the check wrote, and the flow.
     [Fact]
-    public async Task DeleteKeep_WhileTheCheckWritesTheMarker_NoMarkerStaysBehind()
+    public async Task DeleteKeep_WhileTheCheckWritesTheMarker_WaitsForTheCheckAndLeavesNoMarkerBehind()
     {
         // Arrange
         using var world = await MirrorWorld.StartAsync();
         await world.PauseAsync(PauseReason.RemovalsHeld);
         using var browser = await Browser.WithOwnerAsync(world.World.Application);
-        HttpStatusCode? duringTheWrite = null;
+        Task<HttpResponseMessage>? sent = null;
         world.World.AtHook = async (hook, _) =>
         {
-            if (hook == RunHook.MarkerIntended && duringTheWrite is null)
+            if (hook == RunHook.MarkerIntended && sent is null)
             {
-                using var response = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
-                duringTheWrite = response.StatusCode;
+                sent = browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
+                await Eventually.WaitUntilAsync("the delete waiting for the check's hold", () => world.World.Application.Logs.Entries.Any(entry =>
+                    entry.Category == typeof(FlowRunClaim).FullName && entry.Message.Contains("waits", StringComparison.Ordinal)));
             }
         };
 
         // Act
         await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
         world.World.AtHook = null;
-        if (duringTheWrite != HttpStatusCode.NoContent)
+        Assert.NotNull(sent);
+        while (await Task.WhenAny(sent, Task.Delay(TimeSpan.FromMilliseconds(10), Token)) != sent)
         {
-            using var again = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "keep" });
-            Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+            world.PacerTime.AdvanceToNextDue(world.World.Clock);
         }
 
+        using var response = await sent.WaitAsync(Eventually.Timeout, Token);
+
         // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Single(world.Markers());
         Assert.Empty(world.VisibleMarkers());
         Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
-        Assert.Equal(HttpStatusCode.Conflict, duringTheWrite);
     }
 
     // "Remove" whose marker Google does not remove stops like a removal of its events: the flow stays, its item says the
@@ -607,14 +612,88 @@ public sealed class StopMarkerTests
         Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
     }
 
-    // The deletion run removes the mirrors, then the marker, then the flow.
-    private static async Task<DeletionRunEnd> DeletionAsync(MirrorWorld world, DeletionRunEnd expected = DeletionRunEnd.Deleted)
+    // S-056: Google asks to wait when the removal deletes the marker (429, with Retry-After or without, the backoff then).
+    // The removal waits within its throttle budget, as it does for a mirror, and the flow goes without the owner: no
+    // stuck removal, no item.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(null)]
+    public async Task DeleteRemove_MarkerDeleteRateLimited_WaitsWithinTheBudgetAndTheFlowIsDeleted(int? retryAfterSeconds)
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.RemovalsHeld);
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        var markerId = Assert.Single(world.VisibleMarkers()).Id;
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        using var started = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "remove" });
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        var retryAfter = retryAfterSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
+        world.Google.FailNext(GoogleFault.RateLimited, HttpMethod.Delete, times: 2, retryAfter: retryAfter);
+        var requestsBefore = world.Google.Requests.Count;
+        var before = world.World.Clock.GetUtcNow();
+
+        // Act
+        var end = await DeletionAsync(world, stepThroughWaits: true);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Deleted, end);
+        var deletes = world.Google.Requests.Skip(requestsBefore).Where(request => request.Method == HttpMethod.Delete).ToList();
+        Assert.Equal(3, deletes.Count);
+        Assert.All(deletes, request => Assert.EndsWith($"/events/{markerId}", request.Address.AbsolutePath, StringComparison.Ordinal));
+        Assert.True(world.World.Clock.GetUtcNow() - before >= (retryAfter ?? TimeSpan.FromSeconds(1)) * 2);
+        Assert.Empty(world.VisibleMarkers());
+        Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
+    }
+
+    // A wait longer than the removal's throttle budget: the removal stops for now and is due again after an interval,
+    // as for a mirror. It is not stuck and raises no item; the next removal deletes the marker and the flow.
+    [Fact]
+    public async Task DeleteRemove_MarkerDeleteRateLimitedBeyondTheBudget_DueAgainAfterAnIntervalWithoutAnItem()
+    {
+        // Arrange
+        using var world = await MirrorWorld.StartAsync();
+        await world.PauseAsync(PauseReason.RemovalsHeld);
+        await world.CheckAfterAsync(TimeSpan.FromMinutes(31));
+        using var browser = await Browser.WithOwnerAsync(world.World.Application);
+        using var started = await browser.SendAsync(HttpMethod.Delete, $"/api/flows/{world.FlowId}", new { mirrors = "remove" });
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        world.Google.FailNext(GoogleFault.RateLimited, HttpMethod.Delete, retryAfter: TimeSpan.FromDays(1));
+
+        // Act
+        var throttled = await DeletionAsync(world, expected: DeletionRunEnd.Throttled);
+        var flow = await world.World.FlowAsync(world.FlowId);
+        var items = await world.AttentionAsync(AttentionKinds.FlowDeletionIncomplete);
+        var markersMeanwhile = world.VisibleMarkers().Count;
+        world.World.Clock.Advance(flow.NextDueAt!.Value - world.World.Clock.GetUtcNow().UtcDateTime);
+        await world.World.Application.Services.GetRequiredService<InstanceLeaseHolder>().TakeOrRenewAsync(Token);
+        await DeletionAsync(world);
+
+        // Assert
+        Assert.Equal(DeletionRunEnd.Throttled, throttled);
+        Assert.Equal((FlowState.Deleting, false), (flow.State, flow.IsDeletionStuck));
+        Assert.Empty(items);
+        Assert.Equal(1, markersMeanwhile);
+        Assert.Empty(world.VisibleMarkers());
+        Assert.Empty(await world.World.ReadAsync(database => Task.FromResult(database.Flows.ToList())));
+    }
+
+    // The deletion run removes the mirrors, then the marker, then the flow. The clock moves to each write's slot; with
+    // stepThroughWaits also a step at a time while no request comes, so that a wait for Google's rate limit passes.
+    private static async Task<DeletionRunEnd> DeletionAsync(MirrorWorld world, DeletionRunEnd expected = DeletionRunEnd.Deleted, bool stepThroughWaits = false)
     {
         await using var scope = world.World.Application.Services.CreateAsyncScope();
         var running = scope.ServiceProvider.GetRequiredService<DeletionRun>().ExecuteAsync(world.FlowId, Token);
+        var requests = -1;
         while (await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(10), Token)) != running)
         {
-            world.PacerTime.AdvanceToNextDue(world.World.Clock);
+            var now = world.Google.Requests.Count;
+            if (!world.PacerTime.AdvanceToNextDue(world.World.Clock) && stepThroughWaits && now == requests)
+            {
+                world.PacerTime.Advance(world.World.Clock, TimeSpan.FromMilliseconds(200));
+            }
+
+            requests = now;
         }
 
         Assert.Equal(expected, await running);

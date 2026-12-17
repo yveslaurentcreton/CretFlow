@@ -5,7 +5,7 @@ import { AttentionList } from './attention/AttentionList';
 import { InactiveNotice } from './connections/parts';
 import { FlowCards, useFlowList } from './flows/FlowList';
 import { FailedNotice, LoadingLine } from './flows/parts';
-import { EmptyState } from './NothingYet';
+import { EmptyState } from './EmptyState';
 
 type Stat = { label: MessageKey; value: string; detail: MessageKey };
 

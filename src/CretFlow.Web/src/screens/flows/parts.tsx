@@ -36,8 +36,9 @@ export function stateBadge({ state, late, running, progress, lastRunAt, lastSucc
     }
 
     const one = linkCount === 1;
+    // A removal that stopped with no event left stopped at the flow's stop marker, which goes last.
     return deletionStuck === true
-      ? { text: one ? t('flows.state.deletionStuck.one') : t('flows.state.deletionStuck', { remaining: linkCount }), tone: 'warn' }
+      ? { text: linkCount === 0 ? t('flows.state.deletionStuck.marker') : one ? t('flows.state.deletionStuck.one') : t('flows.state.deletionStuck', { remaining: linkCount }), tone: 'warn' }
       : { text: one ? t('flows.state.deletingLeft.one') : t('flows.state.deletingLeft', { remaining: linkCount }), tone: 'neutral' };
   }
 

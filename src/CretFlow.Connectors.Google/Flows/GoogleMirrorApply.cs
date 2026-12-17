@@ -33,10 +33,10 @@ internal sealed class GoogleMirrorApply(
     GoogleCalendarMirrorSettings settings)
 {
     // The least a throttled answer costs the run's budget, so that Retry-After: 0 without end still ends the run.
-    public static readonly TimeSpan MinimumThrottleWait = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan MinimumThrottleWait = GoogleRateLimitWait.Minimum;
 
     // Google's backoff for a rate limit without Retry-After: 1 s, doubling, at most 64 s, with up to a second of jitter.
-    public static readonly TimeSpan MaximumBackoff = TimeSpan.FromSeconds(64);
+    public static readonly TimeSpan MaximumBackoff = GoogleRateLimitWait.MaximumBackoff;
 
     // Generations one apply tries past an id that exists cancelled or as another's event, before the item fails.
     public const int MaximumGenerationsTried = 20;
@@ -463,12 +463,7 @@ internal sealed class GoogleMirrorApply(
         }
     }
 
-    private TimeSpan Backoff()
-    {
-        var doubled = TimeSpan.FromSeconds(Math.Pow(2, Math.Min(_backoffs++, 6)));
-        var jittered = doubled + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 1000));
-        return jittered > MaximumBackoff ? MaximumBackoff : jittered;
-    }
+    private TimeSpan Backoff() => GoogleRateLimitWait.Backoff(_backoffs++);
 
     private bool IsOwn(GoogleEvent found) =>
         found.Tags.TryGetValue(MirrorTags.FlowKey, out var flow) && flow == MirrorTags.FlowValue(_request.FlowId)
